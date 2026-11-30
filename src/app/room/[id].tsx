@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -20,7 +20,10 @@ const sendLabel = (link: Link, first: string) =>
         : `send ${first} a song`;
 
 export default function RoomScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // show=guestbook: opened from a "signed your guestbook" notification, so scroll straight to it
+  const { id, show } = useLocalSearchParams<{ id: string; show?: string }>();
+  const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const scrolled = useRef(false);
   const insets = useSafeAreaInsets();
   const { width: screen } = useWindowDimensions();
 
@@ -67,6 +70,7 @@ export default function RoomScreen() {
       <RoomLookupProvider value={lookup}>
         <Paper texture={room.theme.texture}>
           <ScrollView
+            ref={scroller}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{
               paddingTop: insets.top + 8,
@@ -158,13 +162,25 @@ export default function RoomScreen() {
             </View>
 
             {room.sections.map((s, i) => (
-              <RoomSectionView
+              <View
                 key={s.kind + i}
-                section={s}
-                room={room}
-                width={width}
-                onSign={mine ? undefined : () => router.push({ pathname: '/sign/[id]', params: { id: who.id } })}
-              />
+                onLayout={
+                  show === s.kind
+                    ? (e) => {
+                        if (scrolled.current) return; // only the first time it's laid out
+                        scrolled.current = true;
+                        scroller.current?.scrollTo({ y: Math.max(0, e.nativeEvent.layout.y - 12), animated: true });
+                      }
+                    : undefined
+                }
+              >
+                <RoomSectionView
+                  section={s}
+                  room={room}
+                  width={width}
+                  onSign={mine ? undefined : () => router.push({ pathname: '/sign/[id]', params: { id: who.id } })}
+                />
+              </View>
             ))}
           </ScrollView>
         </Paper>

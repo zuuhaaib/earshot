@@ -15,6 +15,8 @@ import { LastfmCard } from '@/ui/LastfmCard';
 import { SPOTIFY_ENABLED } from '@/spotify/config';
 import { SpotifyCard } from '@/ui/SpotifyCard';
 import { SongMatchesCard } from '@/ui/SongMatchesCard';
+import { NotificationsCard } from '@/ui/NotificationsCard';
+import { pushSupported } from '@/backend/push';
 import { DashedRule } from '@/ui/SongCard';
 
 /** You: your room, your crate, and who's holding the phone. */
@@ -119,7 +121,14 @@ export default function YouScreen() {
         <Heading style={{ marginTop: 34 }}>what you’re playing</Heading>
         {SPOTIFY_ENABLED ? <SpotifyCard userId={me.id} /> : null}
         <LastfmCard userId={me.id} />
-        <SongMatchesCard />
+
+        {onServer && pushSupported() ? (
+          <>
+            <Heading style={{ marginTop: 34 }}>notifications</Heading>
+            <NotificationsCard />
+            <SongMatchesCard />
+          </>
+        ) : null}
 
         <Heading style={{ marginTop: 34 }}>your crate</Heading>
         {crate?.length ? (

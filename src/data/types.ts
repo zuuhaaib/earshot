@@ -127,7 +127,12 @@ export type Session = {
   needsProfile: boolean;
   /** Opted in to "songs that found each other" notifications. */
   songMatches: boolean;
+  /** Which other notifications are on. Off only stops the buzz; things still show in the app. */
+  notify: Record<NotifyKind, boolean>;
 };
+
+export type NotifyKind = 'songs' | 'messages' | 'guestbook';
+export const NOTIFY_ALL_ON: Record<NotifyKind, boolean> = { songs: true, messages: true, guestbook: true };
 
 // ---- rooms ----------------------------------------------------------------
 

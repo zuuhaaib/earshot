@@ -60,6 +60,10 @@ alter table app.profiles add column if not exists area_id text;
 alter table app.profiles add column if not exists area_source text;
 -- "songs that found each other": off until the person turns it on
 alter table app.profiles add column if not exists song_matches boolean not null default false;
+-- Which notifications you want. Turning one off only stops the buzz; everything still shows in the app.
+alter table app.profiles add column if not exists notify_songs boolean not null default true;
+alter table app.profiles add column if not exists notify_messages boolean not null default true;
+alter table app.profiles add column if not exists notify_guestbook boolean not null default true;
 -- Last.fm, followed by the server so your song keeps up while the app is closed: the
 -- username you linked, the Last.fm song last acted on, the track that put on, and when it was last checked.
 alter table app.profiles add column if not exists lastfm_user text;
@@ -553,7 +557,20 @@ begin
     order by pl.started_at desc, pl.id desc limit 1;
   return jsonb_build_object(
     'me', app.person_json(p), 'sharing', p.sharing, 'areaId', p.area_id, 'areaSource', p.area_source,
-    'nowPlaying', np, 'needsProfile', not p.onboarded, 'songMatches', p.song_matches);
+    'nowPlaying', np, 'needsProfile', not p.onboarded, 'songMatches', p.song_matches,
+    'notify', jsonb_build_object('songs', p.notify_songs, 'messages', p.notify_messages, 'guestbook', p.notify_guestbook));
+end $$;
+
+-- Turn one kind of notification on or off: 'songs', 'messages' or 'guestbook'.
+create or replace function public.set_notify(p_kind text, p_on boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); on_ boolean := coalesce(p_on, true);
+begin
+  if p_kind = 'songs' then update app.profiles set notify_songs = on_ where id = v;
+  elsif p_kind = 'messages' then update app.profiles set notify_messages = on_ where id = v;
+  elsif p_kind = 'guestbook' then update app.profiles set notify_guestbook = on_ where id = v;
+  else raise exception 'bad-kind';
+  end if;
 end $$;
 
 -- Finish a profile that was started by a Google sign-in.
@@ -1120,6 +1137,7 @@ end $$;
 create or replace function public.sign_guestbook(p_person text, p_track jsonb, p_why text) returns void
 language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); why text := trim(coalesce(p_why, '')); doc jsonb; s jsonb; sections jsonb := '[]'::jsonb; done boolean := false; tid text; entry jsonb;
+  last_signed bigint; signer text;
 begin
   if p_person = v then raise exception 'own-guestbook'; end if;
   if why = '' then raise exception 'say-why'; end if;
@@ -1129,6 +1147,7 @@ begin
   entry := jsonb_build_object('fromId', v, 'trackId', tid, 'why', left(why, 280), 'at', app.now_ms());
   for s in select value from jsonb_array_elements(doc -> 'sections') loop
     if not done and s ->> 'kind' = 'guestbook' then
+      select max((e.value ->> 'at')::bigint) into last_signed from jsonb_array_elements(coalesce(s -> 'entries', '[]'::jsonb)) e where e.value ->> 'fromId' = v;
       -- one entry per visitor: signing again replaces the last one
       s := jsonb_set(s, '{entries}', jsonb_build_array(entry) || (
         select coalesce(jsonb_agg(e.value), '[]'::jsonb) from jsonb_array_elements(coalesce(s -> 'entries', '[]'::jsonb)) e where e.value ->> 'fromId' <> v));
@@ -1138,6 +1157,14 @@ begin
   end loop;
   if not done then raise exception 'no-guestbook'; end if;
   update app.rooms as r set doc = jsonb_set(r.doc, '{sections}', sections), updated_at = app.now_ms() where r.user_id = p_person;
+  -- tell the owner, unless they've turned it off; re-signing within the hour doesn't buzz again
+  if (last_signed is null or last_signed < app.now_ms() - 3600000)
+     and (select notify_guestbook from app.profiles where id = p_person) then
+    select name into signer from app.profiles where id = v;
+    perform app.push(p_person, coalesce(signer, 'Someone') || ' signed your guestbook',
+      case when length(why) > 180 then left(why, 179) || '…' else why end,
+      '/room/' || p_person || '?show=guestbook');
+  end if;
 end $$;
 
 -- ---------------------------------------------------------------------------
@@ -1637,10 +1664,12 @@ declare sender text; receiver text; song text;
 begin
   select coalesce(t.title, 'a song') into song from app.tracks t where t.id = new.track_id;
   if tg_op = 'INSERT' then
+    if not (select notify_songs from app.profiles where id = new.to_id) then return null; end if;
     select name into sender from app.profiles where id = new.from_id;
     perform app.push(new.to_id, coalesce(sender, 'Someone') || ' sent you a song', coalesce(song, 'a song') || '. Yes, or let it pass.', '/inbox');
   elsif old.status = 'pending' and new.status = 'accepted' then
     -- a no is never announced; only a yes is
+    if not (select notify_songs from app.profiles where id = new.from_id) then return null; end if;
     select name into receiver from app.profiles where id = new.to_id;
     perform app.push(new.from_id, coalesce(receiver, 'They') || ' said yes', 'To ' || coalesce(song, 'your song') || '. Your chat is open.', '/chat/' || new.id);
   end if;
@@ -1654,6 +1683,7 @@ begin
   select * into q from app.requests where id = new.request_id;
   other := case when new.from_id = q.from_id then q.to_id else q.from_id end;
   if app.i_blocked(other, new.from_id) then return null; end if; -- blocked people's messages are never shown, so never announced
+  if not (select notify_messages from app.profiles where id = other) then return null; end if;
   -- every message buzzes, except rapid-fire ones: anything within 10 seconds of their last is part of the same burst
   if exists (select 1 from app.messages m where m.request_id = new.request_id and m.from_id = new.from_id and m.id <> new.id
              and m.created_at > new.created_at - 10000 and m.created_at <= new.created_at) then

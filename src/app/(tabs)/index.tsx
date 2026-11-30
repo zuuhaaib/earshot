@@ -188,24 +188,33 @@ export default function NearbyScreen() {
     }, [pulse]),
   );
 
+  // If you gave location permission, see whether you've moved: when the app opens, comes back, or you pull.
+  const checkMoved = useCallback(async () => {
+    if (areaSource !== 'gps') return;
+    const area = await relocateQuietly();
+    if (area && area.id !== areaId) {
+      // too many moves just now: stay where you were rather than fail
+      if (await api.setArea(area.id, 'gps').then(() => true, () => false)) slip(`You’ve moved. Now around ${area.name}.`);
+    }
+  }, [api, areaId, areaSource, slip]);
+
+  useEffect(() => {
+    checkMoved();
+    const sub = AppState.addEventListener('change', (s) => s === 'active' && checkMoved());
+    return () => sub.remove();
+  }, [checkMoved]);
+
   const onPull = useCallback(async () => {
     setPulling(true);
     try {
-      // If you gave location permission, pulling also checks whether you've moved.
-      if (areaSource === 'gps') {
-        const area = await relocateQuietly();
-        if (area && area.id !== areaId) {
-          // too many moves just now: stay where you were rather than fail the refresh
-          if (await api.setArea(area.id, 'gps').then(() => true, () => false)) slip(`You’ve moved. Now around ${area.name}.`);
-        }
-      }
+      await checkMoved();
       await api.refreshNearby();
     } catch {
       slip('Couldn’t refresh just then. Give it another pull.');
     } finally {
       setPulling(false);
     }
-  }, [api, areaId, areaSource, slip]);
+  }, [api, checkMoved, slip]);
 
   const flick = useCallback(async () => {
     if (!session) return;

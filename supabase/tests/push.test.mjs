@@ -112,3 +112,43 @@ describe('push notifications', () => {
     assert.equal(await api.fails('send_song', { p_to: ben, p_track: track('t1'), p_note: null }), null);
   });
 });
+
+describe('guestbook notifications and notification settings', () => {
+  test('signing a guestbook tells its owner and opens it at the guestbook; re-signing within the hour stays quiet', async () => {
+    const { api, anna, ben } = await twoPhones();
+    await api.as(ben);
+    await api.rpc('sign_guestbook', { p_person: anna, p_track: track('t1'), p_why: 'your wall is unreal' });
+    assert.deepEqual(await pushes(api), [[TOKEN_A, 'Ben Ito signed your guestbook', 'your wall is unreal', `/room/${anna}?show=guestbook`]]);
+
+    await api.clock.advance(10 * MIN);
+    await api.rpc('sign_guestbook', { p_person: anna, p_track: track('t2'), p_why: 'actually this one' });
+    assert.deepEqual(await pushes(api), [], 'a quick re-sign does not buzz again');
+
+    await api.clock.advance(2 * 60 * MIN);
+    await api.rpc('sign_guestbook', { p_person: anna, p_track: track('t3'), p_why: 'back again' });
+    assert.equal((await pushes(api)).length, 1);
+  });
+
+  test('each kind can be turned off on its own, and still shows in the app', async () => {
+    const { api, anna, ben } = await twoPhones();
+    await api.as(anna);
+    assert.deepEqual((await api.rpc('get_session')).notify, { songs: true, messages: true, guestbook: true });
+    await api.rpc('set_notify', { p_kind: 'guestbook', p_on: false });
+    await api.rpc('set_notify', { p_kind: 'songs', p_on: false });
+    assert.deepEqual((await api.rpc('get_session')).notify, { songs: false, messages: true, guestbook: false });
+    assert.equal(await api.fails('set_notify', { p_kind: 'everything', p_on: false }), 'bad-kind');
+
+    await api.as(ben);
+    await api.rpc('sign_guestbook', { p_person: anna, p_track: track('t1'), p_why: 'hi' });
+    const sent = await api.rpc('send_song', { p_to: anna, p_track: track('t2'), p_note: null });
+    assert.deepEqual(await pushes(api), [], 'guestbook and songs are off for Anna');
+    assert.ok(sent.id, 'the song still arrived');
+
+    await api.as(anna);
+    await api.rpc('answer_song', { p_request: sent.id, p_accept: true });
+    assert.equal((await pushes(api)).length, 1, 'Ben still hears the yes: his settings are on');
+    await api.as(ben);
+    await api.rpc('send_message', { p_chat: sent.id, p_body: 'hey' });
+    assert.deepEqual((await pushes(api)).map((p) => p[0]), [TOKEN_A], 'messages are still on for Anna');
+  });
+});

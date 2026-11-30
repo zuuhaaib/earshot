@@ -9,6 +9,7 @@
 import type { Track } from '@/music/types';
 import { AuthError, SendError, type EarshotApi, type Topic } from '../api';
 import { areaById } from '../areas';
+import { NOTIFY_ALL_ON } from '../types';
 import type {
   AdoptedAccount,
   ArtistSpace,
@@ -17,6 +18,7 @@ import type {
   Inbox,
   Link,
   NewAccount,
+  NotifyKind,
   NowPlaying,
   Person,
   ProfileEdit,
@@ -79,6 +81,7 @@ type ServerSession = {
   nowPlaying: NowPlaying | null;
   needsProfile: boolean;
   songMatches: boolean;
+  notify?: Record<NotifyKind, boolean>;
 };
 
 export class CloudApi implements EarshotApi {
@@ -176,7 +179,7 @@ export class CloudApi implements EarshotApi {
   async getSession(): Promise<Session> {
     if (!(await this.loggedIn())) {
       this.tune(null, null);
-      return { me: null, sharing: false, area: null, areaSource: null, nowPlaying: null, needsPassword: false, needsProfile: false, songMatches: false };
+      return { me: null, sharing: false, area: null, areaSource: null, nowPlaying: null, needsPassword: false, needsProfile: false, songMatches: false, notify: NOTIFY_ALL_ON };
     }
     const s = await this.read<ServerSession>('get_session');
     this.tune(s.me, s.areaId);
@@ -189,6 +192,7 @@ export class CloudApi implements EarshotApi {
       needsPassword: false,
       needsProfile: s.needsProfile,
       songMatches: !!s.songMatches,
+      notify: s.notify ?? NOTIFY_ALL_ON, // an older server without the settings: everything is on
     };
   }
 
@@ -250,6 +254,9 @@ export class CloudApi implements EarshotApi {
 
   setSongMatches(on: boolean) {
     return this.write<void>('set_song_matches', { p_on: on }, 'session');
+  }
+  setNotify(kind: NotifyKind, on: boolean) {
+    return this.write<void>('set_notify', { p_kind: kind, p_on: on }, 'session');
   }
   setSharing(on: boolean) {
     return this.write<void>('set_sharing', { p_on: on }, 'session', 'nearby');
