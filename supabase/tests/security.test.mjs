@@ -74,3 +74,31 @@ describe('changing area', () => {
     assert.equal(await api.fails('set_area', { p_area: 'to-annex', p_source: 'picked' }), null, 'a new day');
   });
 });
+
+describe('room links', () => {
+  test('a handle only finds a room once its owner turns links on, never through a block, and only for signed-in people', async () => {
+    const api = await freshDb({ seed: false });
+    const anna = await api.signUp({ handle: 'anna.lee' });
+    const ben = await api.signUp({ handle: 'ben' });
+    assert.equal(await api.rpc('find_by_handle', { p_handle: 'anna.lee' }), null, 'off by default');
+
+    await api.as(anna);
+    await api.rpc('set_findable', { p_on: true });
+    assert.equal((await api.rpc('get_session')).findable, true);
+    await api.as(ben);
+    assert.equal(await api.rpc('find_by_handle', { p_handle: 'Anna.Lee ' }), anna, 'any case, stray spaces');
+    assert.equal(await api.rpc('find_by_handle', { p_handle: 'nobody' }), null);
+
+    await api.rpc('block_person', { p_person: anna });
+    assert.equal(await api.rpc('find_by_handle', { p_handle: 'anna.lee' }), null, 'blocked');
+    await api.rpc('unblock_person', { p_person: anna });
+
+    await api.as(anna);
+    await api.rpc('set_findable', { p_on: false });
+    await api.as(ben);
+    assert.equal(await api.rpc('find_by_handle', { p_handle: 'anna.lee' }), null, 'turned off again');
+
+    await api.as(null);
+    assert.equal(await api.fails('find_by_handle', { p_handle: 'anna.lee' }), 'not-signed-in');
+  });
+});

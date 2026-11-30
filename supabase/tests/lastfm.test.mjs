@@ -66,3 +66,26 @@ describe('Last.fm, checked by the server', () => {
     assert.deepEqual(await api.rpc('lastfm_due', { p_limit: 10 }), []);
   });
 });
+
+describe('busier areas, for an empty Nearby', () => {
+  test('counts only, at least two people, never your own area', async () => {
+    const api = await freshDb({ seed: false });
+    const onAir = async (handle, area) => {
+      await api.signUp({ handle });
+      await api.rpc('set_area', { p_area: area, p_source: 'picked' });
+      await api.rpc('set_sharing', { p_on: true });
+      await api.rpc('set_now_playing', { p_track: track(`t-${handle}`), p_note: null });
+    };
+    await onAir('k1', 'to-kensington');
+    await onAir('k2', 'to-kensington');
+    await onAir('k3', 'to-kensington');
+    await onAir('d1', 'to-downtown');
+    await onAir('d2', 'to-downtown');
+    await onAir('lonely', 'to-junction');
+
+    await onAir('me', 'to-downtown');
+    assert.deepEqual(await api.rpc('get_busy_areas'), [{ areaId: 'to-kensington', onAir: 3 }], 'not my own area, and not the Junction with one person');
+    const text = JSON.stringify(await api.rpc('get_busy_areas'));
+    assert.ok(!text.includes('k1'), 'never who');
+  });
+});

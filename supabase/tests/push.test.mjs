@@ -152,3 +152,37 @@ describe('guestbook notifications and notification settings', () => {
     assert.deepEqual((await pushes(api)).map((p) => p[0]), [TOKEN_A], 'messages are still on for Anna');
   });
 });
+
+describe('muting a chat', () => {
+  test('a muted chat stops buzzing for you only, nobody is told, and only your own chats can be muted', async () => {
+    const { api, anna, ben } = await twoPhones();
+    await api.as(anna);
+    const chat = await api.rpc('send_song', { p_to: ben, p_track: track('t1'), p_note: null });
+    await api.as(ben);
+    await api.rpc('answer_song', { p_request: chat.id, p_accept: true });
+    await pushes(api);
+
+    await api.as(anna);
+    await api.rpc('set_chat_muted', { p_chat: chat.id, p_on: true });
+    assert.equal((await api.rpc('get_chat', { p_chat: chat.id })).muted, true);
+    await api.as(ben);
+    assert.equal((await api.rpc('get_chat', { p_chat: chat.id })).muted, false, 'Ben is not told');
+    await api.rpc('send_message', { p_chat: chat.id, p_body: 'you there?' });
+    assert.deepEqual(await pushes(api), [], 'Anna muted it');
+    await api.as(anna);
+    assert.equal((await api.rpc('get_chat', { p_chat: chat.id })).messages.length, 1, 'the message still arrived');
+
+    await api.clock.advance(MIN);
+    await api.rpc('send_message', { p_chat: chat.id, p_body: 'yes!' });
+    assert.equal((await pushes(api)).length, 1, 'Ben still hears Anna');
+
+    await api.rpc('set_chat_muted', { p_chat: chat.id, p_on: false });
+    await api.as(ben);
+    await api.clock.advance(MIN);
+    await api.rpc('send_message', { p_chat: chat.id, p_body: 'great' });
+    assert.equal((await pushes(api)).length, 1, 'unmuted, it buzzes again');
+
+    await api.signUp({ handle: 'stranger' });
+    assert.equal(await api.fails('set_chat_muted', { p_chat: chat.id, p_on: true }), 'not-your-chat');
+  });
+});

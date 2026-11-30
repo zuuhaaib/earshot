@@ -15,7 +15,10 @@
       },
       "bundleIdentifier": "lol.earshot.app",
       "usesAppleSignIn": true,
-      "requireFullScreen": true
+      "requireFullScreen": true,
+      "associatedDomains": [
+        "applinks:earshot.lol"
+      ]
     },
     "android": {
       "adaptiveIcon": {

@@ -89,6 +89,8 @@ export type Chat = {
   other: Person;
   opener: SongRequest;
   messages: ChatMessage[];
+  /** You've muted this chat's notifications. Only the backend sends notifications, so phone-only chats never are. */
+  muted?: boolean;
 };
 
 export type ChatSummary = {
@@ -129,6 +131,8 @@ export type Session = {
   songMatches: boolean;
   /** Which other notifications are on. Off only stops the buzz; things still show in the app. */
   notify: Record<NotifyKind, boolean>;
+  /** earshot.lol/@handle opens your room. Off until you turn it on; backend only. */
+  findable: boolean;
 };
 
 export type NotifyKind = 'songs' | 'messages' | 'guestbook';

@@ -160,4 +160,38 @@ writeFileSync(
   ),
 );
 writeFileSync(join(out, 'CNAME'), 'earshot.lol'); // tells GitHub Pages which domain these pages belong to
-console.log('Wrote docs/: index, privacy, terms, support, delete-account, CNAME');
+
+// Room links, earshot.lol/@handle. On an iPhone with earshot, iOS opens the app straight away (it checks the
+// apple-app-site-association file below). Everyone else gets 404.html, which GitHub Pages serves for any address
+// it doesn't have: for an @handle it offers to open earshot; for anything else it says the page isn't there.
+const ROOM_LINK = `<p id="room" hidden><a id="open" href="earshot://">Open it in earshot</a></p>
+<script>
+  var m = /^\\/@([a-z0-9._]{2,28})\\/?$/i.exec(location.pathname);
+  if (m) {
+    var h = m[1].toLowerCase();
+    document.title = 'earshot: @' + h;
+    document.querySelector('h1').textContent = '@' + h + '\\u2019s room';
+    document.querySelector('h1').nextElementSibling.textContent = 'This is a room on earshot, a social music app. Open it in the app to see what they play and send them a song.';
+    document.getElementById('open').href = 'earshot://@' + h;
+    document.getElementById('room').hidden = false;
+  }
+</script>`;
+writeFileSync(
+  join(out, '404.html'),
+  page(
+    {
+      title: 'Nothing playing here.',
+      intro: 'That page isn’t on earshot.lol.',
+      sections: [{ heading: 'No earshot yet?', points: ['It’s coming soon to iPhone and Android. Questions in the meantime go to {email}.'] }],
+    },
+    [home, ...all],
+    ROOM_LINK,
+  ),
+);
+mkdirSync(join(out, '.well-known'), { recursive: true });
+writeFileSync(
+  join(out, '.well-known', 'apple-app-site-association'),
+  JSON.stringify({ applinks: { details: [{ appIDs: ['M4ASC3FD97.lol.earshot.app'], components: [{ '/': '/@*', comment: 'room links' }] }] } }, null, 2),
+);
+writeFileSync(join(out, '.nojekyll'), ''); // without it, GitHub Pages hides folders starting with a dot, like .well-known
+console.log('Wrote docs/: index, privacy, terms, support, delete-account, 404 (room links), .well-known/apple-app-site-association, CNAME');

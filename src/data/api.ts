@@ -94,6 +94,10 @@ export interface EarshotApi {
   setSongMatches(on: boolean): Promise<void>;
   /** Turn one kind of notification on or off. Only the backend sends notifications. */
   setNotify(kind: NotifyKind, on: boolean): Promise<void>;
+  /** Let earshot.lol/@yourhandle open your room, or stop it. */
+  setFindable(on: boolean): Promise<void>;
+  /** The person a room link points at, or null if they haven't turned links on (or a block is in the way). */
+  findByHandle(handle: string): Promise<string | null>;
   /** Place this phone in a coarse area. The id is all that's kept. */
   setArea(areaId: string, source: 'gps' | 'picked'): Promise<void>;
 
@@ -104,6 +108,8 @@ export interface EarshotApi {
   // ---- nearby -----------------------------------------------------------
   /** People sharing in your current area, most present first. */
   getNearby(): Promise<Sighting[]>;
+  /** Up to three other areas with at least two people on air right now, busiest first. Counts only. */
+  getBusyAreas(): Promise<{ areaId: string; onAir: number }[]>;
   /**
    * Ask for anything new: nearby listeners, and songs or messages sent to you.
    * Locally, this is what moves the simulation on.
@@ -132,6 +138,8 @@ export interface EarshotApi {
    * comes back with only the new messages.
    */
   deleteChat(chatId: string): Promise<void>;
+  /** Stop (or restart) notifications for one chat. The other person isn't told. */
+  setChatMuted(chatId: string, on: boolean): Promise<void>;
 
   // ---- city -------------------------------------------------------------
   /**

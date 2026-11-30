@@ -5,6 +5,7 @@ import * as Haptics from 'expo-haptics';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApi, useLive, useSession, type Session, type Sighting } from '@/data';
+import { areaById } from '@/data/areas';
 import { relocateQuietly } from '@/data/locate';
 import { colors, fonts, type } from '@/theme';
 import { Card, InkLink, Paper, PosterButton, Stamp, Txt } from '@/ui/print';
@@ -143,6 +144,36 @@ function NoPlaceYet() {
       <View style={{ gap: 10, marginTop: 16 }}>
         <PosterButton label="turn on sharing" onPress={() => router.push({ pathname: '/place', params: { share: '1' } })} />
         <PosterButton label="just look around for now" kind="plain" onPress={() => router.push('/place')} />
+      </View>
+    </Card>
+  );
+}
+
+/** Shown when you're placed but nobody near you is on air: somewhere to go instead of a dead end. */
+function QuietHere() {
+  const busy = useLive((a) => a.getBusyAreas(), ['nearby']);
+  const spots = busy.data ?? [];
+  return (
+    <Card rotate={-0.8} innerStyle={{ padding: 18 }}>
+      <Txt variant="title">Nobody’s sharing around here.</Txt>
+      <Txt variant="body" tone="soft" style={{ marginTop: 6 }}>
+        Either it’s just you, or everyone within earshot has something to hide. Pull down to check again.
+      </Txt>
+      {spots.length ? (
+        <View style={{ marginTop: 14 }}>
+          <Txt variant="label" tone="soft" style={{ marginBottom: 6 }}>
+            Busier right now
+          </Txt>
+          {spots.map((s) => (
+            <Txt key={s.areaId} variant="body">
+              {areaById(s.areaId).name}: {s.onAir} on air
+            </Txt>
+          ))}
+        </View>
+      ) : null}
+      <View style={{ gap: 10, marginTop: 16 }}>
+        <PosterButton label="see the City board" onPress={() => router.navigate('/city')} />
+        <PosterButton label="pick a different spot" kind="plain" onPress={() => router.push('/place')} />
       </View>
     </Card>
   );
@@ -306,13 +337,7 @@ export default function NearbyScreen() {
               holding a glass to the wall…
             </Txt>
           ) : (
-            <Card rotate={-0.8} innerStyle={{ padding: 18 }}>
-              <Txt variant="title">Nobody’s sharing around here.</Txt>
-              <Txt variant="body" tone="soft" style={{ marginTop: 6 }}>
-                Either it’s just you, or everyone within earshot has something to hide. Pull down to check again, or go and
-                stand somewhere with more people in it.
-              </Txt>
-            </Card>
+            <QuietHere />
           )
         }
         ListFooterComponent={

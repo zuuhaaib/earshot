@@ -64,6 +64,8 @@ alter table app.profiles add column if not exists song_matches boolean not null 
 alter table app.profiles add column if not exists notify_songs boolean not null default true;
 alter table app.profiles add column if not exists notify_messages boolean not null default true;
 alter table app.profiles add column if not exists notify_guestbook boolean not null default true;
+-- Whether earshot.lol/@yourhandle finds your room. Off until you turn it on.
+alter table app.profiles add column if not exists findable boolean not null default false;
 -- Last.fm, followed by the server so your song keeps up while the app is closed: the
 -- username you linked, the Last.fm song last acted on, the track that put on, and when it was last checked.
 alter table app.profiles add column if not exists lastfm_user text;
@@ -192,6 +194,13 @@ create table if not exists app.chat_hides (
   primary key (request_id, user_id)
 );
 
+-- Chats you've muted: messages still arrive, they just don't buzz. The other person isn't told.
+create table if not exists app.chat_mutes (
+  request_id bigint not null references app.requests (id) on delete cascade,
+  user_id text not null references app.profiles (id) on delete cascade,
+  primary key (request_id, user_id)
+);
+
 create table if not exists app.rooms (
   user_id text primary key references app.profiles (id) on delete cascade,
   doc jsonb not null,
@@ -296,7 +305,7 @@ create table if not exists app.waitlist (
 do $$
 declare t text;
 begin
-  foreach t in array array['profiles','tracks','plays','saves','requests','messages','chat_reads','rooms','posts','threads','replies','presence','tastes','openers','sim_state','blocks','reports','chat_hides','push_tokens','song_matches','area_moves','waitlist']
+  foreach t in array array['profiles','tracks','plays','saves','requests','messages','chat_reads','rooms','posts','threads','replies','presence','tastes','openers','sim_state','blocks','reports','chat_hides','push_tokens','song_matches','area_moves','waitlist','chat_mutes']
   loop
     execute format('alter table app.%I enable row level security', t);
   end loop;
@@ -558,7 +567,29 @@ begin
   return jsonb_build_object(
     'me', app.person_json(p), 'sharing', p.sharing, 'areaId', p.area_id, 'areaSource', p.area_source,
     'nowPlaying', np, 'needsProfile', not p.onboarded, 'songMatches', p.song_matches,
-    'notify', jsonb_build_object('songs', p.notify_songs, 'messages', p.notify_messages, 'guestbook', p.notify_guestbook));
+    'notify', jsonb_build_object('songs', p.notify_songs, 'messages', p.notify_messages, 'guestbook', p.notify_guestbook),
+    'findable', p.findable);
+end $$;
+
+-- Let earshot.lol/@yourhandle open your room (or stop it).
+create or replace function public.set_findable(p_on boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me();
+begin
+  update app.profiles set findable = coalesce(p_on, false) where id = v;
+end $$;
+
+-- Who a room link points at: their id, or null if nobody by that handle has turned links on
+-- (or either of you blocked the other). Signed-in people only.
+create or replace function public.find_by_handle(p_handle text) returns text
+language plpgsql stable security definer set search_path = '' as $$
+declare v text := app.need_me(); found text;
+begin
+  select id into found from app.profiles
+    where lower(handle) = lower(trim(coalesce(p_handle, ''))) and findable and not seeded;
+  if found is null or found = v then return found; end if;
+  if app.blocked(v, found) then return null; end if;
+  return found;
 end $$;
 
 -- Turn one kind of notification on or off: 'songs', 'messages' or 'guestbook'.
@@ -680,6 +711,21 @@ begin
   insert into app.plays (user_id, track_id, kind, note, area_id, started_at, on_air)
   values (v, tid, case when note is null then 'play' else 'share' end, left(note, 280), case when p.sharing then p.area_id end, at, p.sharing and p.area_id is not null);
 end $$;
+
+-- Where people are on air right now, for when your own area is quiet: counts only, never who,
+-- and only where at least two people are, so nobody can be singled out.
+create or replace function public.get_busy_areas() returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('areaId', area_id, 'onAir', n) order by n desc, area_id), '[]'::jsonb)
+  from (
+    select pl.area_id, count(distinct pl.user_id)::int as n
+    from app.plays pl join app.profiles u on u.id = pl.user_id
+    where pl.area_id is not null and pl.started_at > app.now_ms() - 7200000 and u.sharing and not u.seeded
+      and pl.area_id is distinct from (select area_id from app.profiles where id = app.me())
+    group by pl.area_id having count(distinct pl.user_id) >= 2
+    order by n desc, pl.area_id limit 3
+  ) busy
+$$;
 
 create or replace function public.get_nearby() returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
@@ -961,6 +1007,7 @@ begin
     'id', q.id::text,
     'other', app.person_by_id(case when q.from_id = v then q.to_id else q.from_id end),
     'opener', app.request_json(q),
+    'muted', exists (select 1 from app.chat_mutes cm where cm.request_id = q.id and cm.user_id = v),
     'messages', (select coalesce(jsonb_agg(
         jsonb_build_object('id', m.id::text, 'fromId', m.from_id, 'body', m.body, 'track', app.track_by_id(m.track_id), 'sentAt', m.created_at)
         order by m.created_at, m.id), '[]'::jsonb) from app.messages m where m.request_id = q.id
@@ -1022,6 +1069,21 @@ begin
   -- what neither person can see any more has no reason to exist
   select min(h.hidden_at) into seen_by_all from app.chat_hides h where h.request_id = rid having count(*) = 2;
   if seen_by_all is not null then delete from app.messages where request_id = rid and created_at <= seen_by_all; end if;
+end $$;
+
+-- Mute or unmute a chat for yourself. Only the buzz stops; the other person isn't told.
+create or replace function public.set_chat_muted(p_chat text, p_on boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); rid bigint;
+begin
+  if p_chat !~ '^[0-9]+$' then raise exception 'not-your-chat'; end if;
+  select id into rid from app.requests where id = p_chat::bigint and status = 'accepted' and (from_id = v or to_id = v);
+  if rid is null then raise exception 'not-your-chat'; end if;
+  if coalesce(p_on, false) then
+    insert into app.chat_mutes (request_id, user_id) values (rid, v) on conflict do nothing;
+  else
+    delete from app.chat_mutes where request_id = rid and user_id = v;
+  end if;
 end $$;
 
 -- ---------------------------------------------------------------------------
@@ -1684,6 +1746,7 @@ begin
   other := case when new.from_id = q.from_id then q.to_id else q.from_id end;
   if app.i_blocked(other, new.from_id) then return null; end if; -- blocked people's messages are never shown, so never announced
   if not (select notify_messages from app.profiles where id = other) then return null; end if;
+  if exists (select 1 from app.chat_mutes where request_id = new.request_id and user_id = other) then return null; end if;
   -- every message buzzes, except rapid-fire ones: anything within 10 seconds of their last is part of the same burst
   if exists (select 1 from app.messages m where m.request_id = new.request_id and m.from_id = new.from_id and m.id <> new.id
              and m.created_at > new.created_at - 10000 and m.created_at <= new.created_at) then

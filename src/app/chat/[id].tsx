@@ -183,6 +183,15 @@ export default function ChatScreen() {
     }
   };
 
+  const toggleMute = async () => {
+    try {
+      await api.setChatMuted(chat.id, !chat.muted);
+      slip(chat.muted ? `Unmuted. You’ll hear when ${first} writes.` : `Muted. ${first}’s messages still arrive, just quietly. They aren’t told.`);
+    } catch {
+      slip('That didn’t save. Try again.');
+    }
+  };
+
   return (
     <Paper>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
@@ -233,6 +242,9 @@ export default function ChatScreen() {
           {menu ? (
             <View style={{ paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 2, borderBottomColor: colors.ink, backgroundColor: colors.paper }}>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+                {api.kind === 'server' ? (
+                  <PosterButton label={chat.muted ? 'unmute' : 'mute'} kind="plain" small onPress={toggleMute} />
+                ) : null}
                 <PosterButton label={sure ? 'tap again to delete' : 'delete chat'} kind={sure ? 'primary' : 'plain'} small onPress={remove} />
                 <PosterButton
                   label="block or report"

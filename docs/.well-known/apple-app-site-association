@@ -1,0 +1,17 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": [
+          "M4ASC3FD97.lol.earshot.app"
+        ],
+        "components": [
+          {
+            "/": "/@*",
+            "comment": "room links"
+          }
+        ]
+      }
+    ]
+  }
+}

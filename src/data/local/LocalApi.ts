@@ -298,10 +298,10 @@ export class LocalApi implements EarshotApi, SimHost {
     const areaId = await this.meta('area_id');
     const source = (await this.meta('area_source')) as Session['areaSource'];
     const area = areaId ? areaById(areaId) : null;
-    if (!meId) return { me: null, sharing: false, area, areaSource: source, nowPlaying: null, needsPassword: false, needsProfile: false, songMatches: false, notify: NOTIFY_ALL_ON };
+    if (!meId) return { me: null, sharing: false, area, areaSource: source, nowPlaying: null, needsPassword: false, needsProfile: false, songMatches: false, notify: NOTIFY_ALL_ON, findable: false };
 
     const rows = await this.db.all<UserRow & { pass_hash: string | null }>('SELECT * FROM users WHERE id = ?', [meId]);
-    if (!rows[0]) return { me: null, sharing: false, area, areaSource: source, nowPlaying: null, needsPassword: false, needsProfile: false, songMatches: false, notify: NOTIFY_ALL_ON };
+    if (!rows[0]) return { me: null, sharing: false, area, areaSource: source, nowPlaying: null, needsPassword: false, needsProfile: false, songMatches: false, notify: NOTIFY_ALL_ON, findable: false };
 
     const open = await this.db.all<TrackRow & { note: string | null; started_at: number }>(
       `SELECT ${TRACK_COLS}, p.note, p.started_at FROM plays p JOIN tracks t ON t.id = p.track_id
@@ -318,6 +318,7 @@ export class LocalApi implements EarshotApi, SimHost {
       needsProfile: false,
       songMatches: false,
       notify: NOTIFY_ALL_ON, // phone-only accounts get no notifications to turn off
+      findable: false, // room links need the backend
     };
   }
 
@@ -548,6 +549,10 @@ export class LocalApi implements EarshotApi, SimHost {
   /** With no server there's nothing to send a notification, so this does nothing. */
   async setSongMatches(): Promise<void> {}
   async setNotify(): Promise<void> {}
+  async setFindable(): Promise<void> {}
+  async findByHandle(): Promise<string | null> {
+    return null; // room links need the backend
+  }
 
   async setSharing(on: boolean): Promise<void> {
     const me = await this.meId();
@@ -602,6 +607,11 @@ export class LocalApi implements EarshotApi, SimHost {
   }
 
   // ---- nearby -------------------------------------------------------------
+
+  /** Phone-only Nearby is never empty for long (the residents keep it going), so there's no "busier elsewhere". */
+  async getBusyAreas(): Promise<{ areaId: string; onAir: number }[]> {
+    return [];
+  }
 
   async getNearby(): Promise<Sighting[]> {
     const area = await this.meta('area_id');
@@ -902,6 +912,9 @@ export class LocalApi implements EarshotApi, SimHost {
     if (!text) return;
     await this.say(chatId, await this.meId(), text);
   }
+
+  /** Phone-only earshot sends no notifications, so there's nothing to mute. */
+  async setChatMuted(): Promise<void> {}
 
   /** When this person deleted this chat, or 0 if they haven't. */
   private async hiddenAt(requestId: number, userId: string): Promise<number> {
