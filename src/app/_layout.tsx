@@ -18,6 +18,7 @@ import { useCloudSessionSync } from '@/backend/sync';
 import { DataProvider, useApi } from '@/data';
 import { stopPreview } from '@/music';
 import { colors } from '@/theme';
+import { Offline } from '@/ui/Offline';
 import { PreviewLink } from '@/ui/PreviewLink';
 import { SlipProvider } from '@/ui/Slip';
 
@@ -87,6 +88,7 @@ export default function RootLayout() {
               <Stack.Screen name="terms" options={{ presentation: 'modal' }} />
             </Stack>
             <PreviewLink />
+            <Offline />
           </SlipProvider>
         </DataProvider>
       </SafeAreaProvider>

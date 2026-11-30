@@ -112,6 +112,10 @@ export function useApi(): EarshotApi {
 
 type Live<T> = { data: T | undefined; error: Error | null; loading: boolean; reload: () => void };
 
+// Every live screen's reload, so all of them can fetch again at once (when the connection comes back).
+const reloaders = new Set<() => void>();
+export const reloadEverything = () => reloaders.forEach((reload) => reload());
+
 /**
  * Load something and keep it current: reloads whenever one of `topics`
  * changes, or when `deps` do.
@@ -144,9 +148,11 @@ export function useLive<T>(load: (api: EarshotApi) => Promise<T>, topics: Topic[
     alive.current = true;
     run();
     const stops = topicKey ? topicKey.split(',').map((t) => api.subscribe(t as Topic, run)) : [];
+    reloaders.add(run);
     return () => {
       alive.current = false;
       stops.forEach((stop) => stop());
+      reloaders.delete(run);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, run, topicKey, ...deps]);
