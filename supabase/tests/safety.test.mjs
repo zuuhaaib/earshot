@@ -5,7 +5,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, track } from './harness.mjs';
 
-const QW = { p_area: 'to-queen-west', p_source: 'picked' };
+const QW = { p_area: 'to-queen-west', p_source: 'gps' };
 
 /** Anna and Ben, both on air on the same street with a song on. */
 async function neighbours() {

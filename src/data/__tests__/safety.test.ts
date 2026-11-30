@@ -15,7 +15,7 @@ async function onTheStreet() {
   const api = new LocalApi(memoryDriver(), () => clock.now, rng(7), nodeSecurity);
   await api.init();
   const me = await api.createAccount(newbie);
-  await api.setArea('to-queen-west', 'picked');
+  await api.setArea('to-queen-west', 'gps');
   await api.refreshNearby();
   return { api, me, clock };
 }

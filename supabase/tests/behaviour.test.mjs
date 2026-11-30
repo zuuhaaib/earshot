@@ -7,7 +7,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, MIN, track } from './harness.mjs';
 
-const QW = { p_area: 'to-queen-west', p_source: 'picked' };
+const QW = { p_area: 'to-queen-west', p_source: 'gps' };
 
 describe('nearby', () => {
   test('is empty until placed, then busy, one card per person, never you', async () => {
@@ -98,7 +98,7 @@ describe('two real accounts', () => {
     assert.equal(feed[0].note, 'trust me');
 
     // different area: not nearby
-    await api.rpc('set_area', { p_area: 'to-annex', p_source: 'picked' });
+    await api.rpc('set_area', { p_area: 'to-annex', p_source: 'gps' });
     assert.deepEqual(await api.rpc('get_nearby'), []);
     await api.clock.advance(6 * MIN); // areas can't be hopped between faster than this
     await api.rpc('set_area', QW);

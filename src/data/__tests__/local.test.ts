@@ -41,11 +41,13 @@ describe('areas', () => {
     expect(JSON.stringify(a)).not.toMatch(/43\.|79\./);
   });
 
-  it('falls back to a coarse grid square outside the GTA', () => {
+  it('names a town outside the GTA, and falls back to a coarse grid square where there is none', () => {
     const a = areaFromCoords(45.5019, -73.5674); // Montréal
-    expect(a.id).toBe('cell:45.50:-73.55');
-    expect(a.city).toBeNull();
-    expect(areaById(a.id).name).toMatch(/off our map/);
+    expect(a).toEqual({ id: 'town:montreal', name: 'Montreal', city: 'Montreal' });
+    const b = areaFromCoords(56.5, -90.5); // the Hudson Bay lowlands
+    expect(b.id).toBe('cell:56.50:-90.50');
+    expect(b.city).toBeNull();
+    expect(areaById(b.id).name).toMatch(/off our map/);
   });
 });
 
@@ -168,7 +170,7 @@ describe('nearby', () => {
   it('is busy the first time you look, with one card per person and never you', async () => {
     const { api } = await fresh();
     const me = await api.createAccount(newbie);
-    await api.setArea('to-queen-west', 'picked');
+    await api.setArea('to-queen-west', 'gps');
     await api.refreshNearby();
     const feed = await api.getNearby();
     expect(feed.length).toBeGreaterThanOrEqual(8);
@@ -186,7 +188,7 @@ describe('nearby', () => {
   it('fills the street once even if two screens ask at the same moment', async () => {
     const { api } = await fresh();
     await api.createAccount(newbie);
-    await api.setArea('to-queen-west', 'picked');
+    await api.setArea('to-queen-west', 'gps');
     await Promise.all([api.refreshNearby(), api.refreshNearby(), api.refreshNearby()]);
     const feed = await api.getNearby();
     expect(feed.length).toBeGreaterThanOrEqual(8);
@@ -196,7 +198,7 @@ describe('nearby', () => {
   it('changes as time passes', async () => {
     const { api, clock } = await fresh();
     await api.createAccount(newbie);
-    await api.setArea('to-annex', 'picked');
+    await api.setArea('to-annex', 'gps');
     await api.refreshNearby();
     const snap = async () => (await api.getNearby()).map((s) => `${s.person.id}:${s.track.id}:${s.status}`).join('|');
     const before = await snap();
@@ -215,7 +217,7 @@ describe('nearby', () => {
   it('follows you to a new area, including one off the map', async () => {
     const { api } = await fresh();
     await api.createAccount(newbie);
-    await api.setArea('to-queen-west', 'picked');
+    await api.setArea('to-queen-west', 'gps');
     await api.refreshNearby();
     await api.setArea(areaFromCoords(45.5019, -73.5674).id, 'gps');
     expect(await api.getNearby()).toEqual([]);
@@ -228,7 +230,7 @@ describe('sharing between two accounts on one phone', () => {
   it('shows your song to the other person only while you are on air', async () => {
     const { api, clock } = await fresh();
     const me = await api.createAccount(newbie);
-    await api.setArea('to-queen-west', 'picked');
+    await api.setArea('to-queen-west', 'gps');
     const song = tracks['alvvays-archie'];
 
     // off air: you can play things, and nobody sees them
@@ -261,7 +263,7 @@ describe('sharing between two accounts on one phone', () => {
   it('does not let the simulation drive whoever is signed in', async () => {
     const { api, clock } = await fresh();
     await api.signIn('maren');
-    await api.setArea('to-queen-west', 'picked');
+    await api.setArea('to-queen-west', 'gps');
     for (let i = 0; i < 40; i++) {
       clock.now += MIN;
       await api.refreshNearby();
@@ -275,7 +277,7 @@ describe('crate', () => {
   it('saves and unsaves, per account, and marks saved songs in the feed', async () => {
     const { api } = await fresh();
     await api.createAccount(newbie);
-    await api.setArea('to-queen-west', 'picked');
+    await api.setArea('to-queen-west', 'gps');
     await api.refreshNearby();
     const first = (await api.getNearby())[0];
     expect(first.saved).toBe(false);
@@ -370,7 +372,7 @@ describe('sending a song', () => {
   it('remembers what they had on when you sent it', async () => {
     const { api } = await fresh();
     await api.createAccount(newbie);
-    await api.setArea('to-queen-west', 'picked');
+    await api.setArea('to-queen-west', 'gps');
     await api.refreshNearby();
     const someone = (await api.getNearby())[0];
     const sent = await api.sendSong(someone.person.id, song);
@@ -398,7 +400,7 @@ describe('residents noticing you', () => {
   it('sends you a song once you are on air, and says one thing if you accept', async () => {
     const { api, clock } = await fresh();
     await api.createAccount(newbie);
-    await api.setArea('to-queen-west', 'picked');
+    await api.setArea('to-queen-west', 'gps');
     await api.setSharing(true);
     await api.refreshNearby();
     expect((await api.getInbox()).waiting).toEqual([]); // nothing on yet, nothing to notice
@@ -435,7 +437,7 @@ describe('residents noticing you', () => {
   it('leaves borrowed residents alone', async () => {
     const { api, clock } = await fresh();
     await api.signIn('maren');
-    await api.setArea('to-queen-west', 'picked');
+    await api.setArea('to-queen-west', 'gps');
     await api.setNowPlaying(tracks['big-thief-not']);
     for (let i = 0; i < 30; i++) {
       clock.now += 15_000;
@@ -583,7 +585,7 @@ describe('housekeeping', () => {
   it('resets to a fresh install', async () => {
     const { api } = await fresh();
     await api.createAccount(newbie);
-    await api.setArea('to-queen-west', 'picked');
+    await api.setArea('to-queen-west', 'gps');
     await api.resetEverything();
     const s = await api.getSession();
     expect(s.me).toBeNull();
@@ -665,7 +667,7 @@ describe('city', () => {
   it('posts to your home city, not to wherever you happen to be', async () => {
     const { api, clock } = await fresh();
     const me = await api.createAccount({ ...newbie, homeCity: 'Vaughan' });
-    await api.setArea('to-queen-west', 'picked'); // standing in Toronto
+    await api.setArea('to-queen-west', 'gps'); // standing in Toronto
     await expect(api.postToCity(tracks['sidhu-295'], '   ')).rejects.toThrow();
     clock.now += MIN;
     const id = await api.postToCity(tracks['sidhu-295'], ' for the 400 northbound ');
@@ -798,7 +800,7 @@ describe('seeded listening history', () => {
     const fans = (await api.getArtistSpace('Big Thief', 'Toronto')).listeners.map((p) => p.id);
     expect(fans).toEqual(expect.arrayContaining(['maren', 'tessa']));
     // but history is never "nearby"
-    await api.setArea('to-queen-west', 'picked');
+    await api.setArea('to-queen-west', 'gps');
     expect(await api.getNearby()).toEqual([]);
   });
 });
@@ -839,7 +841,7 @@ describe('accounts from the backend', () => {
     const { api, clock } = await fresh();
     const old = await api.createAccount(newbie);
     await api.updateProfile({ name: 'Test Person', tagline: 'kept my tagline', bio: 'and my bio', badge: 'TP', badgeColor: '#fff' });
-    await api.setArea('to-queen-west', 'picked');
+    await api.setArea('to-queen-west', 'gps');
     await api.setSharing(true);
     await api.setNowPlaying(tracks['sidhu-295']);
     await api.toggleSave(tracks['alvvays-archie']);
@@ -875,5 +877,20 @@ describe('accounts from the backend', () => {
 
     await expect(api.moveAccountData('maren', cloud.id)).rejects.toMatchObject({ code: 'resident' });
     await expect(api.moveAccountData('nobody', cloud.id)).rejects.toMatchObject({ code: 'no-such-account' });
+  });
+});
+
+describe('on air means really there', () => {
+  it('a picked spot is for looking around: no going on air from it, and picking one takes you off air', async () => {
+    const { api } = await fresh();
+    await api.createAccount(newbie);
+    await api.setArea('to-queen-west', 'picked');
+    await expect(api.setSharing(true)).rejects.toThrow('needs-location');
+
+    await api.setArea('to-queen-west', 'gps');
+    await api.setSharing(true);
+    expect((await api.getSession()).sharing).toBe(true);
+    await api.setArea('to-annex', 'picked');
+    expect((await api.getSession()).sharing).toBe(false);
   });
 });

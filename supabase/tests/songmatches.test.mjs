@@ -13,7 +13,7 @@ const PG_NET = `
   create function net.http_post(url text, body jsonb default '{}', params jsonb default '{}', headers jsonb default '{}', timeout_milliseconds integer default 5000)
     returns bigint language plpgsql as $$ begin insert into net.sent values (url, body); return 1; end $$;
 `;
-const QW = { p_area: 'to-queen-west', p_source: 'picked' };
+const QW = { p_area: 'to-queen-west', p_source: 'gps' };
 const SONG = track('wind', 'Big Thief', 'I Want Wind to Blow');
 
 /** Someone in Queen West with a phone that can be notified. */
@@ -118,7 +118,7 @@ describe('songs that found each other', () => {
     n = await neighbours();
     await play(n.api, n.ben);
     await n.api.as(n.anna);
-    await n.api.rpc('set_area', { p_area: 'to-annex', p_source: 'picked' });
+    await n.api.rpc('set_area', { p_area: 'to-annex', p_source: 'gps' });
     await n.api.clock.advance(MIN);
     await play(n.api, n.anna);
     assert.deepEqual(await matches(n.api), [], 'different area');

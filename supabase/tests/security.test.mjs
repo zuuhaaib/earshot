@@ -6,7 +6,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, MIN, track } from './harness.mjs';
 
-const QW = { p_area: 'to-queen-west', p_source: 'picked' };
+const QW = { p_area: 'to-queen-west', p_source: 'gps' };
 
 describe('song links come only from the services earshot uses', () => {
   test('artwork or audio from anywhere else is refused, so a real song cannot be planted for everyone', async () => {
@@ -60,18 +60,18 @@ describe('changing area', () => {
     await api.rpc('set_area', QW); // the first placing isn't a move
     await api.rpc('set_area', QW); // nor is staying put
     await api.rpc('set_area', { p_area: 'to-annex', p_source: 'gps' });
-    assert.equal(await api.fails('set_area', { p_area: 'to-danforth', p_source: 'picked' }), 'moving-too-fast');
+    assert.equal(await api.fails('set_area', { p_area: 'to-danforth', p_source: 'gps' }), 'moving-too-fast');
     assert.equal(await api.fails('set_area', { p_area: 'to-danforth', p_source: 'gps' }), 'moving-too-fast', 'claiming GPS does not get round it');
 
     const areas = ['to-downtown', 'to-kensington', 'to-yorkville', 'to-little-italy', 'to-liberty', 'to-parkdale', 'to-roncy', 'to-junction', 'to-st-clair', 'to-leslieville', 'to-danforth', 'to-beaches'];
     let moved = 1;
     for (const area of areas) {
       await api.clock.advance(6 * MIN);
-      if ((await api.fails('set_area', { p_area: area, p_source: 'picked' })) === null) moved++;
+      if ((await api.fails('set_area', { p_area: area, p_source: 'gps' })) === null) moved++;
     }
     assert.equal(moved, 12, 'twelve moves in a day');
     await api.clock.advance(24 * 60 * MIN);
-    assert.equal(await api.fails('set_area', { p_area: 'to-annex', p_source: 'picked' }), null, 'a new day');
+    assert.equal(await api.fails('set_area', { p_area: 'to-annex', p_source: 'gps' }), null, 'a new day');
   });
 });
 
@@ -100,5 +100,26 @@ describe('room links', () => {
 
     await api.as(null);
     assert.equal(await api.fails('find_by_handle', { p_handle: 'anna.lee' }), 'not-signed-in');
+  });
+});
+
+describe('on air means really there', () => {
+  test('a picked spot is for looking around: no going on air from it, and picking one takes you off air', async () => {
+    const api = await freshDb({ seed: false });
+    const me = await api.signUp({ handle: 'visitor' });
+    await api.rpc('set_area', { p_area: 'to-kensington', p_source: 'picked' });
+    assert.equal(await api.fails('set_sharing', { p_on: true }), 'needs-location');
+
+    await api.clock.advance(10 * MIN);
+    await api.rpc('set_area', { p_area: 'to-downtown', p_source: 'gps' });
+    await api.rpc('set_sharing', { p_on: true });
+    await api.rpc('set_now_playing', { p_track: track('t1'), p_note: null });
+
+    await api.clock.advance(10 * MIN);
+    await api.rpc('set_area', { p_area: 'to-kensington', p_source: 'picked' });
+    const session = await api.rpc('get_session');
+    assert.equal(session.sharing, false, 'off air once you only picked the spot');
+    const where = await api.db.query('select area_id from app.plays where user_id = $1', [me]);
+    assert.deepEqual(where.rows.map((r) => r.area_id), [null], 'and the song left Nearby');
   });
 });

@@ -5,7 +5,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, track } from './harness.mjs';
 
-const QW = { p_area: 'to-queen-west', p_source: 'picked' };
+const QW = { p_area: 'to-queen-west', p_source: 'gps' };
 const sorted = (list) => [...list].sort();
 
 async function twoPeople() {
@@ -57,7 +57,7 @@ describe('change notices', () => {
     await api.rpc('set_now_playing', { p_track: track('t2'), p_note: null });
     assert.deepEqual(await api.notices(), ['area:to-queen-west nearby'], 'once per change, not once per row');
 
-    await api.rpc('set_area', { p_area: 'to-annex', p_source: 'picked' });
+    await api.rpc('set_area', { p_area: 'to-annex', p_source: 'gps' });
     assert.deepEqual(sorted(await api.notices()), ['area:to-annex nearby', 'area:to-queen-west nearby']);
 
     await api.rpc('set_sharing', { p_on: false });

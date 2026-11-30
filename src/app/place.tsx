@@ -38,9 +38,16 @@ export default function PlaceScreen() {
   const settle = async (area: Area, source: 'gps' | 'picked') => {
     try {
       await api.setArea(area.id, source);
-      if (goingOnAir) await api.setSharing(true);
+      const onAir = goingOnAir && source === 'gps'; // a picked spot is for visiting, never for going on air
+      if (onAir) await api.setSharing(true);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      slip(goingOnAir ? 'You’re on air. Act natural.' : `Nearby is now around ${area.name}.`);
+      slip(
+        onAir
+          ? 'You’re on air. Act natural.'
+          : source === 'picked'
+            ? `Visiting ${area.name}. Look around all you like; to go on air, use your location.`
+            : `Nearby is now around ${area.name}.`,
+      );
       goBack();
     } catch (e) {
       setNotice(
@@ -61,7 +68,7 @@ export default function PlaceScreen() {
     setMode('pick');
     setNotice(
       result.reason === 'denied'
-        ? 'No location, no problem. Pick a spot below and everything works exactly the same.'
+        ? 'No location, no problem. Pick a spot below to look around. Going on air needs your location, so people nearby are really nearby.'
         : result.reason === 'off'
           ? 'Location is switched off in your phone’s settings. Turn it on and try again, or pick a spot below.'
           : 'Your phone couldn’t work out where it is just now. Pick a spot below instead.',
@@ -121,14 +128,15 @@ export default function PlaceScreen() {
               <PosterButton label="I’ll pick a spot myself" kind="plain" disabled={busy} onPress={() => setMode('pick')} />
             </View>
             <Txt variant="small" tone="soft" style={{ marginTop: 12 }}>
-              “Use my location” is when your phone will ask for permission. Say no and you can still pick a spot.
+              “Use my location” is when your phone will ask for permission. Say no and you can still pick a spot to look around, but only your location
+              puts you on air, so everyone on Nearby is really nearby.
             </Txt>
           </>
         ) : (
           <>
             <Heading style={{ marginTop: 18 }}>pick a spot</Heading>
             <Txt variant="body" tone="soft">
-              Roughly where you are is plenty. You can move it whenever you like.
+              Have a look around anywhere on the list. You’ll be visiting, so you won’t show up on anyone’s Nearby; for that, use your location.
             </Txt>
             {notice ? (
               <View style={{ backgroundColor: colors.highlighter, padding: 12, marginTop: 14, transform: [{ rotate: '-0.6deg' }] }}>

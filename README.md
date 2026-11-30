@@ -20,7 +20,7 @@ It is one codebase, built with Expo (React Native) and TypeScript, with a Supaba
 - earshot shows that someone is nearby. It never shows where they are. There are no maps, no distances and no pins.
 - Location is only requested when you first turn sharing on, after a plain explanation.
 - Your phone turns its location into a neighbourhood name, and only that name is sent to the server. Exact coordinates are never sent, stored or shown.
-- If you decline location, you can pick a spot from a list instead.
+- If you decline location, you can pick a spot from a list to look around. Only your real location puts you on air, so everyone on Nearby is really nearby.
 - Turning sharing off removes you from other people's screens immediately.
 - You can block or report anyone, report a single message, post or reply, delete a chat from your side, and delete your account and everything attached to it from inside the app.
 - There are no ads, trackers or analytics.

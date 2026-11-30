@@ -5,6 +5,7 @@
  * moment it arrives (see `areaFromCoords`) and the coordinates are dropped.
  * Nothing finer than an area id is ever stored, compared or shown.
  */
+import { TOWNS } from './towns';
 import type { Area } from './types';
 
 type Zone = Area & { lat: number; lng: number };
@@ -55,10 +56,18 @@ export const REGION = 'GTA';
 
 const OFF_MAP_PREFIX = 'cell:';
 
+// Outside the GTA, an area is a whole town. The id is the town's name, so it never changes as the list grows.
+// (The server doesn't know town names: "songs that found each other" says "near you" for these.)
+const townId = (name: string) =>
+  `town:${name.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
+const TOWN_ZONES: Zone[] = TOWNS.map(([name, lat, lng]) => ({ id: townId(name), name, city: name, lat, lng }));
+/** How far from a town's centre still counts as that town. */
+const TOWN_KM = 40;
+
 export function areaById(id: string): Area {
-  const z = ZONES.find((a) => a.id === id);
+  const z = ZONES.find((a) => a.id === id) ?? TOWN_ZONES.find((t) => t.id === id);
   if (z) return { id: z.id, name: z.name, city: z.city };
-  // Somewhere we have no neighbourhood names for: an anonymous ~5 km square.
+  // Somewhere we have no name for: an anonymous ~5 km square.
   return { id, name: 'Somewhere off our map', city: null };
 }
 
@@ -72,20 +81,24 @@ function km(lat1: number, lng1: number, lat2: number, lng2: number) {
 /**
  * Coarsen a location reading. This is the only function in the app that takes
  * coordinates, and all it gives back is an area. Inside the GTA that's the
- * nearest named neighbourhood; anywhere else it's a ~5 km grid square, so
- * Nearby still works when you travel.
+ * nearest named neighbourhood; elsewhere it's the nearest town on earshot's list;
+ * failing both, a ~5 km grid square, so Nearby still works anywhere.
  */
 export function areaFromCoords(lat: number, lng: number): Area {
-  let best: Zone | null = null;
-  let bestKm = Infinity;
-  for (const z of ZONES) {
-    const d = km(lat, lng, z.lat, z.lng);
-    if (d < bestKm) {
-      best = z;
-      bestKm = d;
+  const nearest = (zones: Zone[], within: number) => {
+    let best: Zone | null = null;
+    let bestKm = within;
+    for (const z of zones) {
+      const d = km(lat, lng, z.lat, z.lng);
+      if (d <= bestKm) {
+        best = z;
+        bestKm = d;
+      }
     }
-  }
-  if (best && bestKm <= 8) return { id: best.id, name: best.name, city: best.city };
+    return best;
+  };
+  const found = nearest(ZONES, 8) ?? nearest(TOWN_ZONES, TOWN_KM);
+  if (found) return { id: found.id, name: found.name, city: found.city };
   const cell = (v: number) => (Math.round(v / 0.05) * 0.05).toFixed(2);
   return areaById(`${OFF_MAP_PREFIX}${cell(lat)}:${cell(lng)}`);
 }

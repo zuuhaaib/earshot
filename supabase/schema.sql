@@ -657,6 +657,8 @@ create or replace function public.set_sharing(p_on boolean) returns void
 language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); a text;
 begin
+  -- On air means really there: only a spot from your phone's location counts. A picked spot is for looking around.
+  if p_on and (select area_source from app.profiles where id = v) is distinct from 'gps' then raise exception 'needs-location'; end if;
   update app.profiles set sharing = p_on where id = v returning area_id into a;
   if not p_on then
     -- Off air means gone: pull every trace of you out of Nearby.
@@ -682,9 +684,16 @@ begin
     insert into app.area_moves (user_id, moved_at) values (v, t);
   end if;
   update app.profiles set area_id = p_area, area_source = p_source where id = v returning sharing into s;
+  -- Picking a spot is visiting, so it takes you off air.
+  -- shortcut: 'gps' is the app's word for it (coordinates never reach the server, by design), so a tampered app
+  -- could still claim it; the move limits above still apply. Fine for honest apps; revisit if it's abused.
+  if s and p_source = 'picked' then perform public.set_sharing(false); return; end if;
   -- What you've got on moves with you, if you're sharing.
   if s then update app.plays set area_id = p_area where user_id = v and ended_at is null; end if;
 end $$;
+
+-- Before the rule above, people could go on air from a picked spot: take them off air once.
+update app.profiles set sharing = false where sharing and area_source is distinct from 'gps' and not seeded;
 
 create or replace function public.set_now_playing(p_track jsonb, p_note text) returns void
 language plpgsql security definer set search_path = '' as $$

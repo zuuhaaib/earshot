@@ -249,7 +249,8 @@ export default function NearbyScreen() {
 
   const flick = useCallback(async () => {
     if (!session) return;
-    if (!session.sharing && !session.area) {
+    // Going on air needs your real location; a picked spot is only for looking around.
+    if (!session.sharing && session.areaSource !== 'gps') {
       router.push({ pathname: '/place', params: { share: '1' } });
       return;
     }
@@ -317,7 +318,7 @@ export default function NearbyScreen() {
                 </Txt>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6 }}>
                   <Txt variant="meta" tone="soft" style={{ flexShrink: 1 }} numberOfLines={1}>
-                    Roughly: {session.area.name}
+                    {session.areaSource === 'picked' ? `Visiting: ${session.area.name}` : `Roughly: ${session.area.name}`}
                   </Txt>
                   <InkLink label="move" onPress={() => router.push('/place')} />
                 </View>

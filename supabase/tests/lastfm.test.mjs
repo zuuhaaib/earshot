@@ -72,7 +72,7 @@ describe('busier areas, for an empty Nearby', () => {
     const api = await freshDb({ seed: false });
     const onAir = async (handle, area) => {
       await api.signUp({ handle });
-      await api.rpc('set_area', { p_area: area, p_source: 'picked' });
+      await api.rpc('set_area', { p_area: area, p_source: 'gps' });
       await api.rpc('set_sharing', { p_on: true });
       await api.rpc('set_now_playing', { p_track: track(`t-${handle}`), p_note: null });
     };

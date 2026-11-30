@@ -557,6 +557,8 @@ export class LocalApi implements EarshotApi, SimHost {
   async setSharing(on: boolean): Promise<void> {
     const me = await this.meId();
     const area = await this.meta('area_id');
+    // On air means really there, the same as on the server: a picked spot is for looking around.
+    if (on && (await this.meta('area_source')) !== 'gps') throw new Error('needs-location');
     await this.write(async () => {
       await this.db.run('UPDATE users SET sharing = ? WHERE id = ?', [on ? 1 : 0, me]);
       if (!on) {
@@ -583,6 +585,10 @@ export class LocalApi implements EarshotApi, SimHost {
         );
       }
     });
+    // Picking a spot is visiting, so it takes you off air.
+    if (source === 'picked' && meId && (await this.db.all<{ sharing: number }>('SELECT sharing FROM users WHERE id = ?', [meId]))[0]?.sharing) {
+      await this.setSharing(false);
+    }
     this.emit('session', 'nearby');
   }
 
