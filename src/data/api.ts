@@ -10,6 +10,7 @@ import type {
   AdoptedAccount,
   ArtistSpace,
   Chat,
+  ChartEntry,
   CityFeed,
   Inbox,
   Link,
@@ -110,6 +111,8 @@ export interface EarshotApi {
   getNearby(): Promise<Sighting[]>;
   /** Up to three other areas with at least two people on air right now, busiest first. Counts only. */
   getBusyAreas(): Promise<{ areaId: string; onAir: number }[]>;
+  /** This week's top songs in your area, by how many different people played them. No names. */
+  getAreaChart(): Promise<ChartEntry[]>;
   /**
    * Ask for anything new: nearby listeners, and songs or messages sent to you.
    * Locally, this is what moves the simulation on.

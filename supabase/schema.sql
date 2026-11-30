@@ -721,6 +721,34 @@ begin
   values (v, tid, case when note is null then 'play' else 'share' end, left(note, 280), case when p.sharing then p.area_id end, at, p.sharing and p.area_id is not null);
 end $$;
 
+-- This week's chart for your area: songs ranked by how many different people played them here on air
+-- (people, not plays, so playing one song on repeat can't push it up). No names, so it never says who was where.
+-- earlyDays is yours alone: how many days before anyone else here you played it, if you did (looking back 60 days).
+create or replace function public.get_area_chart() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare v text := app.need_me(); a text; at bigint := app.now_ms(); day bigint := 86400000; result jsonb;
+begin
+  select area_id into a from app.profiles where id = v;
+  if a is null then return '[]'::jsonb; end if;
+  select coalesce(jsonb_agg(jsonb_build_object('track', app.track_json(t), 'people', c.people, 'earlyDays', c.early_days)
+           order by c.people desc, c.last_at desc), '[]'::jsonb)
+  into result
+  from (
+    select pl.track_id, count(distinct pl.user_id)::int as people, max(pl.started_at) as last_at,
+      (select case when mine.first < theirs.first then floor((theirs.first - mine.first)::numeric / day)::int end
+         from (select min(p.started_at) as first from app.plays p
+                where p.area_id = a and p.track_id = pl.track_id and p.user_id = v and p.started_at > at - 60 * day) mine,
+              (select min(p.started_at) as first from app.plays p
+                where p.area_id = a and p.track_id = pl.track_id and p.user_id <> v and p.started_at > at - 60 * day) theirs) as early_days
+    from app.plays pl
+    where pl.area_id = a and pl.started_at > at - 7 * day and not app.blocked(v, pl.user_id)
+    group by pl.track_id
+    order by people desc, last_at desc
+    limit 10
+  ) c join app.tracks t on t.id = c.track_id;
+  return result;
+end $$;
+
 -- Where people are on air right now, for when your own area is quiet: counts only, never who,
 -- and only where at least two people are, so nobody can be singled out.
 create or replace function public.get_busy_areas() returns jsonb

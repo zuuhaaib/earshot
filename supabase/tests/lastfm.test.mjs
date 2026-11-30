@@ -89,3 +89,45 @@ describe('busier areas, for an empty Nearby', () => {
     assert.ok(!text.includes('k1'), 'never who');
   });
 });
+
+describe('the neighbourhood chart', () => {
+  test('ranks songs by people, not plays; no names; your early plays get a private stamp; only this area and this week', async () => {
+    const api = await freshDb({ seed: false });
+    const DAY = 24 * 60 * MIN;
+    const people = {};
+    for (const h of ['anna', 'ben', 'cleo', 'dev']) {
+      people[h] = await api.signUp({ handle: h });
+      await api.rpc('set_area', { p_area: h === 'dev' ? 'to-downtown' : 'to-kensington', p_source: 'gps' });
+      await api.rpc('set_sharing', { p_on: true });
+    }
+    const play = async (h, id) => {
+      await api.as(people[h]);
+      await api.rpc('set_now_playing', { p_track: track(id), p_note: null });
+    };
+
+    await play('anna', 'pink-moon'); // anna is first
+    await api.clock.advance(5 * DAY);
+    await play('ben', 'pink-moon');
+    await play('cleo', 'pink-moon');
+    for (let i = 0; i < 4; i++) {
+      await play('anna', 'repeat'); // one person on repeat
+      await play('anna', 'gap');
+    }
+    await play('dev', 'elsewhere'); // another area
+
+    await api.as(people.anna);
+    const chart = await api.rpc('get_area_chart');
+    assert.deepEqual(chart[0], { track: chart[0].track, people: 3, earlyDays: 5 });
+    assert.equal(chart[0].track.id, 'pink-moon');
+    assert.equal(chart.find((c) => c.track.id === 'repeat').people, 1, 'repeats count once');
+    assert.ok(!chart.some((c) => c.track.id === 'elsewhere'), 'only this area');
+    assert.ok(!JSON.stringify(chart).includes(people.ben), 'no names');
+
+    await api.as(people.ben);
+    assert.equal((await api.rpc('get_area_chart'))[0].earlyDays, null, 'ben was not first');
+
+    await api.clock.advance(8 * DAY);
+    await api.as(people.anna);
+    assert.deepEqual(await api.rpc('get_area_chart'), [], 'a week later the chart starts fresh');
+  });
+});

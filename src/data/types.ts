@@ -135,6 +135,15 @@ export type Session = {
   findable: boolean;
 };
 
+/** One song on your area's weekly chart. */
+export type ChartEntry = {
+  track: Track;
+  /** How many different people played it here on air this week. */
+  people: number;
+  /** Yours alone: days before anyone else here you played it, or null if you weren't first. */
+  earlyDays: number | null;
+};
+
 export type NotifyKind = 'songs' | 'messages' | 'guestbook';
 export const NOTIFY_ALL_ON: Record<NotifyKind, boolean> = { songs: true, messages: true, guestbook: true };
 

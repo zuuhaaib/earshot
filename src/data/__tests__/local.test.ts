@@ -894,3 +894,17 @@ describe('on air means really there', () => {
     expect((await api.getSession()).sharing).toBe(false);
   });
 });
+
+describe('the neighbourhood chart', () => {
+  it('ranks this area’s songs by how many people played them, at most ten, with no names', async () => {
+    const { api } = await fresh();
+    await api.createAccount(newbie);
+    await api.setArea('to-queen-west', 'gps');
+    await api.refreshNearby();
+    const chart = await api.getAreaChart();
+    expect(chart.length).toBeGreaterThan(0);
+    expect(chart.length).toBeLessThanOrEqual(10);
+    expect(chart.map((c) => c.people)).toEqual([...chart.map((c) => c.people)].sort((a, b) => b - a));
+    expect(Object.keys(chart[0]).sort()).toEqual(['earlyDays', 'people', 'track']);
+  });
+});

@@ -18,6 +18,7 @@ import type {
   AdoptedAccount,
   ArtistHeat,
   ArtistSpace,
+  ChartEntry,
   Chat,
   ChatMessage,
   ChatSummary,
@@ -617,6 +618,41 @@ export class LocalApi implements EarshotApi, SimHost {
   /** Phone-only Nearby is never empty for long (the residents keep it going), so there's no "busier elsewhere". */
   async getBusyAreas(): Promise<{ areaId: string; onAir: number }[]> {
     return [];
+  }
+
+  /** The same chart as the server's get_area_chart, worked out from this phone's plays. */
+  async getAreaChart(): Promise<ChartEntry[]> {
+    const area = await this.meta('area_id');
+    const me = await this.meta('current_user');
+    if (!area || !me) return [];
+    const day = 86_400_000;
+    const at = this.now();
+    const blocked = await this.blockedIds(me);
+    const rows = await this.db.all<TrackRow & { user_id: string; started_at: number }>(
+      `SELECT ${TRACK_COLS}, p.user_id, p.started_at FROM plays p JOIN tracks t ON t.id = p.track_id
+        WHERE p.area_id = ? AND p.started_at > ?`,
+      [area, at - 60 * day],
+    );
+    const songs = new Map<string, { track: Track; people: Set<string>; lastAt: number; mine: number; theirs: number }>();
+    for (const r of rows) {
+      const s = songs.get(r.track_id) ?? { track: toTrack(r), people: new Set(), lastAt: 0, mine: Infinity, theirs: Infinity };
+      songs.set(r.track_id, s);
+      if (r.user_id === me) s.mine = Math.min(s.mine, r.started_at);
+      else s.theirs = Math.min(s.theirs, r.started_at);
+      if (r.started_at > at - 7 * day && !blocked.has(r.user_id)) {
+        s.people.add(r.user_id);
+        s.lastAt = Math.max(s.lastAt, r.started_at);
+      }
+    }
+    return [...songs.values()]
+      .filter((s) => s.people.size > 0)
+      .sort((a, b) => b.people.size - a.people.size || b.lastAt - a.lastAt)
+      .slice(0, 10)
+      .map((s) => ({
+        track: s.track,
+        people: s.people.size,
+        earlyDays: s.mine < s.theirs && s.theirs !== Infinity ? Math.floor((s.theirs - s.mine) / day) : null,
+      }));
   }
 
   async getNearby(): Promise<Sighting[]> {

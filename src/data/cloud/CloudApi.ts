@@ -14,6 +14,7 @@ import type {
   AdoptedAccount,
   ArtistSpace,
   Chat,
+  ChartEntry,
   CityFeed,
   Inbox,
   Link,
@@ -283,6 +284,9 @@ export class CloudApi implements EarshotApi {
   }
   getBusyAreas() {
     return this.read<{ areaId: string; onAir: number }[]>('get_busy_areas');
+  }
+  getAreaChart() {
+    return this.read<ChartEntry[]>('get_area_chart');
   }
 
   refreshNearby(): Promise<void> {

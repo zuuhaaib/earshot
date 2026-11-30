@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, FlatList, Pressable, RefreshControl, View } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, type Href } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -321,6 +321,8 @@ export default function NearbyScreen() {
                     {session.areaSource === 'picked' ? `Visiting: ${session.area.name}` : `Roughly: ${session.area.name}`}
                   </Txt>
                   <InkLink label="move" onPress={() => router.push('/place')} />
+                  {/* cast: the typed route list only learns about new screens when the dev server next runs */}
+                  <InkLink label="this week’s chart" onPress={() => router.push('/chart' as Href)} />
                 </View>
               </View>
             ) : (
