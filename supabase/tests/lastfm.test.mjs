@@ -212,3 +212,29 @@ describe('taste match', () => {
     assert.equal(await api.rpc('get_taste_match', { p_person: anna }), null);
   });
 });
+
+describe('taste match, past year and all-time', () => {
+  test('70% the past year, 30% all-time, and long-time favourites get their own mention', async () => {
+    const api = await freshDb({ seed: false });
+    const fill = (tag, n) => Array.from({ length: n }, (_, i) => `${tag} ${i}`);
+    const anna = await api.signUp({ handle: 'anna' });
+    await api.rpc('set_lastfm', { p_user: 'anna_fm' });
+    const ben = await api.signUp({ handle: 'ben' });
+    await api.rpc('set_lastfm', { p_user: 'ben_fm' });
+    // this year: 5 of 25 shared. all time: 10 of 40 shared, including Radiohead, which isn't shared this year
+    const year = ['Big Thief', 'Mitski', 'Sade', 'SZA', 'Alvvays'];
+    const ever = ['Radiohead', 'Big Thief', ...fill('old', 8)];
+    await api.rpc('lastfm_set_top', { p_id: anna, p_artists: [...year, ...fill('a', 20)], p_all: [...ever, ...fill('aa', 30)] });
+    await api.rpc('lastfm_set_top', { p_id: ben, p_artists: [...year, ...fill('b', 20)], p_all: [...ever, ...fill('bb', 30)] });
+
+    const m = await api.rpc('get_taste_match', { p_person: anna });
+    const expected = Math.round(100 * (0.7 * Math.sqrt(5 / 25) + 0.3 * Math.sqrt(10 / 40)));
+    assert.equal(m.score, expected);
+    assert.equal(m.basis, 'lastfm');
+    assert.deepEqual(m.shared, ['Big Thief', 'Mitski', 'Sade']);
+    assert.deepEqual(m.roots, ['Radiohead', 'old 0'], 'all-time favourites not already in this year’s list, theirs first');
+
+    await api.rpc('lastfm_set_top', { p_id: anna, p_artists: [...year, ...fill('a', 20)], p_all: null });
+    assert.equal((await api.rpc('get_taste_match', { p_person: anna })).score, Math.round(100 * Math.sqrt(5 / 25)), 'no all-time list: the past year alone');
+  });
+});

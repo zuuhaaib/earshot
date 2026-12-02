@@ -120,24 +120,31 @@ export function readTopArtists(json: unknown): string[] {
   return artists.map((a) => (typeof a?.name === 'string' ? a.name.trim() : '')).filter(Boolean).slice(0, 50);
 }
 
-/** Refresh one person's top artists of the past year, for taste matches. */
-async function topOne(person: { id: string; user: string }, apiKey: string): Promise<void> {
-  const q = new URLSearchParams({ method: 'user.gettopartists', user: person.user, period: '12month', limit: '50', api_key: apiKey, format: 'json' });
+/** One period of someone's top artists, or null if Last.fm wouldn't say (private, gone, or a hiccup). */
+async function topArtists(user: string, period: '12month' | 'overall', apiKey: string): Promise<string[] | null> {
+  const q = new URLSearchParams({ method: 'user.gettopartists', user, period, limit: '50', api_key: apiKey, format: 'json' });
   const res = await fetch(`${LASTFM}?${q}`).catch(() => null);
   const json = res ? await res.json().catch(() => null) : null;
-  if (!json || (json as { error?: number }).error !== undefined) return; // private or gone: try again tomorrow
-  await rpc('lastfm_set_top', { p_id: person.id, p_artists: readTopArtists(json) });
+  return !json || (json as { error?: number }).error !== undefined ? null : readTopArtists(json);
 }
 
-/** Run jobs AT_ONCE at a time, at most AT_ONCE Last.fm calls a second. Resolves to how many failed. */
-async function paced<T>(items: T[], job: (item: T) => Promise<void>): Promise<number> {
+/** Refresh one person's top artists, for taste matches: the past year, and all-time for long-time favourites. */
+async function topOne(person: { id: string; user: string }, apiKey: string): Promise<void> {
+  const year = await topArtists(person.user, '12month', apiKey);
+  if (!year) return; // try again tomorrow
+  const all = await topArtists(person.user, 'overall', apiKey);
+  await rpc('lastfm_set_top', { p_id: person.id, p_artists: year, p_all: all });
+}
+
+/** Run jobs `size` at a time, one batch a second (size × calls per job ≤ AT_ONCE keeps to Last.fm's limit). Resolves to how many failed. */
+async function paced<T>(items: T[], job: (item: T) => Promise<void>, size = AT_ONCE): Promise<number> {
   let failed = 0;
-  for (let i = 0; i < items.length; i += AT_ONCE) {
+  for (let i = 0; i < items.length; i += size) {
     const started = Date.now();
-    const results = await Promise.allSettled(items.slice(i, i + AT_ONCE).map(job));
+    const results = await Promise.allSettled(items.slice(i, i + size).map(job));
     failed += results.filter((r) => r.status === 'rejected').length;
     const wait = 1000 - (Date.now() - started);
-    if (wait > 0 && i + AT_ONCE < items.length) await new Promise((r) => setTimeout(r, wait));
+    if (wait > 0 && i + size < items.length) await new Promise((r) => setTimeout(r, wait));
   }
   return failed;
 }
@@ -167,7 +174,7 @@ async function handle(req: Request): Promise<Response> {
   let failed = await paced(due, (p) => checkOne(p, apiKey));
   // shortcut: 20 taste refreshes a run (28,800 a day) on top of the checks; raise it if people wait over a day
   const tops = (await rpc('lastfm_top_due', { p_limit: 20 })) as { id: string; user: string }[];
-  failed += await paced(tops, (p) => topOne(p, apiKey));
+  failed += await paced(tops, (p) => topOne(p, apiKey), AT_ONCE / 2); // two Last.fm calls each
   return new Response(JSON.stringify({ checked: due.length, tastes: tops.length, failed }), { headers: { 'Content-Type': 'application/json' } });
 }
 

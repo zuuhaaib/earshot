@@ -75,6 +75,8 @@ alter table app.profiles add column if not exists lastfm_checked_at bigint not n
 -- Their Last.fm top artists from the past year (public on Last.fm), for taste matches. Refreshed daily.
 alter table app.profiles add column if not exists lastfm_top text[];
 alter table app.profiles add column if not exists lastfm_top_at bigint not null default 0;
+-- And their all-time top artists, the long-time favourites (30% of a Last.fm match).
+alter table app.profiles add column if not exists lastfm_top_all text[];
 alter table app.profiles drop constraint if exists handle_shape;
 alter table app.profiles add constraint handle_shape check (handle ~ '^[a-z0-9._]{2,28}$');
 create unique index if not exists profiles_handle_unique on app.profiles (lower(handle));
@@ -1976,7 +1978,7 @@ language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); u text := nullif(trim(coalesce(p_user, '')), '');
 begin
   if u is not null and u !~ '^[A-Za-z][A-Za-z0-9_-]{1,14}$' then raise exception 'bad-username'; end if;
-  update app.profiles set lastfm_user = u, lastfm_key = null, lastfm_track = null, lastfm_top = null, lastfm_top_at = 0
+  update app.profiles set lastfm_user = u, lastfm_key = null, lastfm_track = null, lastfm_top = null, lastfm_top_all = null, lastfm_top_at = 0
     where id = v and lastfm_user is distinct from u;
 end $$;
 
@@ -1996,36 +1998,59 @@ language sql stable set search_path = '' as $$
       and (not exists (select 1 from doc) or exists (select 1 from secs where s ->> 'kind' = 'recent'))
 $$;
 
--- How much your taste and theirs overlap. Each side is their Last.fm top artists of the past year when
--- they've linked it (10+ artists), else the artists they show in earshot. Score: shared artists over the
--- smaller list, square-rooted so a handful in common already reads as something. confidence says how
--- much it's based on: none (fewer than 3 artists on a side, no score), thin (under 20) or solid.
+-- Their artists that are also in yours (any case), in their order: their most-played first with Last.fm.
+create or replace function app.shared_artists(mine text[], theirs text[]) returns text[]
+language sql immutable set search_path = '' as $$
+  select coalesce(array_agg(x.name order by x.i), '{}')
+  from (select distinct on (lower(t.name)) t.name, t.i from unnest(theirs) with ordinality t(name, i)
+        where lower(t.name) in (select lower(m) from unnest(mine) m) order by lower(t.name), t.i) x
+$$;
+
+-- The overlap sum: shared artists over the shorter list, square-rooted so a handful in common already reads
+-- as something (0..1). Null when either side has fewer than 3 artists.
+create or replace function app.overlap(mine text[], theirs text[]) returns numeric
+language sql immutable set search_path = '' as $$
+  select case when s >= 3 then sqrt(cardinality(app.shared_artists(mine, theirs))::numeric / s) end
+  from (select least((select count(distinct lower(x)) from unnest(mine) x), (select count(distinct lower(x)) from unnest(theirs) x)) as s) z
+$$;
+
+-- How much your taste and theirs overlap. With Last.fm on both sides (10+ artists each): 70% the past year's
+-- top artists, 30% all-time, so long-time favourites count without old phases taking over. Otherwise the
+-- artists each person shows in earshot (or their past year on Last.fm, if only one of you linked it).
+-- confidence: none (fewer than 3 artists on a side, no score), thin (under 20) or solid.
 create or replace function public.get_taste_match(p_person text) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
-declare v text := app.need_me(); me app.profiles; them app.profiles; a text[]; b text[]; a_fm boolean; b_fm boolean;
-  shared text[]; n int; small int; same text;
+declare v text := app.need_me(); me app.profiles; them app.profiles; a text[]; b text[]; fm boolean;
+  score numeric; all_score numeric; shared text[]; roots text[] := '{}'; small int; same text;
 begin
   select * into them from app.profiles where id = p_person;
   if not found or p_person = v or app.blocked(v, p_person) then return null; end if;
   select * into me from app.profiles where id = v;
-  a_fm := coalesce(cardinality(me.lastfm_top), 0) >= 10;
-  b_fm := coalesce(cardinality(them.lastfm_top), 0) >= 10;
-  a := case when a_fm then me.lastfm_top
+  a := case when coalesce(cardinality(me.lastfm_top), 0) >= 10 then me.lastfm_top
             else array(select distinct t.artist from app.shown_tracks(v) s join app.tracks t on t.id = s) end;
-  b := case when b_fm then them.lastfm_top
+  b := case when coalesce(cardinality(them.lastfm_top), 0) >= 10 then them.lastfm_top
             else array(select distinct t.artist from app.shown_tracks(p_person) s join app.tracks t on t.id = s) end;
-  -- their artists that you have too, in their order (their most-played first, with Last.fm)
-  shared := array(select x.name from unnest(b) with ordinality x(name, i)
-                  where lower(x.name) in (select lower(y) from unnest(a) y) order by x.i);
-  n := (select count(distinct lower(s)) from unnest(shared) s);
+  fm := coalesce(cardinality(me.lastfm_top), 0) >= 10 and coalesce(cardinality(them.lastfm_top), 0) >= 10;
+  score := app.overlap(a, b);
+  shared := app.shared_artists(a, b);
+  if fm then
+    all_score := app.overlap(me.lastfm_top_all, them.lastfm_top_all);
+    if all_score is not null then
+      score := 0.7 * score + 0.3 * all_score;
+      -- long-time favourites you share that aren't in this year's shared list
+      roots := array(select r from unnest(app.shared_artists(me.lastfm_top_all, them.lastfm_top_all)) r
+                     where lower(r) not in (select lower(x) from unnest(shared) x));
+    end if;
+  end if;
   small := least((select count(distinct lower(x)) from unnest(a) x), (select count(distinct lower(x)) from unnest(b) x));
   select t.title into same from app.tracks t
     where t.id in (select * from app.shown_tracks(v)) and t.id in (select * from app.shown_tracks(p_person)) limit 1;
   return jsonb_build_object(
-    'score', case when small >= 3 then round(100 * sqrt(n::numeric / small))::int end,
-    'basis', case when a_fm and b_fm then 'lastfm' else 'earshot' end,
-    'confidence', case when small < 3 then 'none' when small < 20 then 'thin' else 'solid' end,
+    'score', round(100 * score)::int,
+    'basis', case when fm then 'lastfm' else 'earshot' end,
+    'confidence', case when score is null then 'none' when small < 20 then 'thin' else 'solid' end,
     'shared', to_jsonb(coalesce(shared[1:3], '{}'::text[])),
+    'roots', to_jsonb(coalesce(roots[1:2], '{}'::text[])),
     'sameSong', same);
 end $$;
 
@@ -2048,10 +2073,12 @@ begin
 end $$;
 
 -- Store someone's Last.fm top artists (at most 50, each trimmed).
-create or replace function public.lastfm_set_top(p_id text, p_artists text[]) returns void
+drop function if exists public.lastfm_set_top(text, text[]);
+create or replace function public.lastfm_set_top(p_id text, p_artists text[], p_all text[] default null) returns void
 language sql security definer set search_path = '' as $$
-  update app.profiles set lastfm_top = (
-      select array_agg(left(trim(a), 200) order by n) from unnest(p_artists[1:50]) with ordinality as x(a, n) where trim(a) <> '')
+  update app.profiles set
+    lastfm_top = (select array_agg(left(trim(a), 200) order by n) from unnest(p_artists[1:50]) with ordinality as x(a, n) where trim(a) <> ''),
+    lastfm_top_all = (select array_agg(left(trim(a), 200) order by n) from unnest(p_all[1:50]) with ordinality as x(a, n) where trim(a) <> '')
   where id = p_id and lastfm_user is not null
 $$;
 
@@ -2118,5 +2145,5 @@ revoke execute on function public.lastfm_due(integer) from authenticated;
 revoke execute on function public.lastfm_set(text, text, jsonb) from authenticated;
 grant execute on function public.lastfm_due(integer), public.lastfm_set(text, text, jsonb) to service_role;
 revoke execute on function public.lastfm_top_due(integer) from authenticated;
-revoke execute on function public.lastfm_set_top(text, text[]) from authenticated;
-grant execute on function public.lastfm_top_due(integer), public.lastfm_set_top(text, text[]) to service_role;
+revoke execute on function public.lastfm_set_top(text, text[], text[]) from authenticated;
+grant execute on function public.lastfm_top_due(integer), public.lastfm_set_top(text, text[], text[]) to service_role;

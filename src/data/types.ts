@@ -154,6 +154,8 @@ export type TasteMatch = {
   confidence: 'none' | 'thin' | 'solid';
   /** Up to three artists you share, theirs first. */
   shared: string[];
+  /** Up to two long-time favourites you share (Last.fm all-time) that aren't in `shared`. */
+  roots: string[];
   /** A song you both show, if any. */
   sameSong: string | null;
 };

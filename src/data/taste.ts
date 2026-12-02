@@ -15,6 +15,7 @@ export function scoreTaste(mine: string[], theirs: string[], basis: TasteMatch['
     basis,
     confidence: small < 3 ? 'none' : small < 20 ? 'thin' : 'solid',
     shared: shared.slice(0, 3),
+    roots: [], // long-time favourites need Last.fm, which phone-only earshot doesn't have
     sameSong,
   };
 }

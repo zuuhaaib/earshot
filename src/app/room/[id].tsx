@@ -35,8 +35,9 @@ function TasteLine({ personId, center }: { personId: string; center: boolean }) 
   const thin = m.confidence === 'thin';
   const says = [
     m.shared.length ? `You both play ${list(m.shared)}.` : 'No artists in common yet. Opposites attract?',
+    m.roots.length ? `And you’ve both loved ${list(m.roots)} for years.` : '',
     m.sameSong ? `Same song too: ${m.sameSong}.` : '',
-    m.basis === 'lastfm' ? 'From a year of Last.fm listening.' : thin ? 'Based on a few songs so far.' : '',
+    m.basis === 'lastfm' ? 'From your Last.fm listening.' : thin ? 'Based on a few songs so far.' : '',
   ].filter(Boolean);
   return (
     <View style={{ alignItems: center ? 'center' : 'flex-start', marginTop: 12 }}>
