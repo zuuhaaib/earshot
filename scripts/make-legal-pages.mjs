@@ -175,6 +175,15 @@ const ROOM_LINK = `<p id="room" hidden><a id="open" href="earshot://">Open it in
     document.getElementById('open').href = 'earshot://@' + h;
     document.getElementById('room').hidden = false;
   }
+  var inv = /^\\/invite\\/([A-Za-z0-9-]{4,20})\\/?$/.exec(location.pathname);
+  if (inv) {
+    var c = inv[1].replace(/-/g, '').toUpperCase();
+    document.title = 'earshot: you\\u2019re invited';
+    document.querySelector('h1').textContent = 'You\\u2019re invited.';
+    document.querySelector('h1').nextElementSibling.textContent = 'A friend sent you an invite to earshot, a social music app. Your code is ' + c + '. Open it in the app, or type it in when you sign up.';
+    document.getElementById('open').href = 'earshot://invite/' + c;
+    document.getElementById('room').hidden = false;
+  }
 </script>`;
 writeFileSync(
   join(out, '404.html'),
@@ -191,7 +200,7 @@ writeFileSync(
 mkdirSync(join(out, '.well-known'), { recursive: true });
 writeFileSync(
   join(out, '.well-known', 'apple-app-site-association'),
-  JSON.stringify({ applinks: { details: [{ appIDs: ['M4ASC3FD97.lol.earshot.app'], components: [{ '/': '/@*', comment: 'room links' }] }] } }, null, 2),
+  JSON.stringify({ applinks: { details: [{ appIDs: ['M4ASC3FD97.lol.earshot.app'], components: [{ '/': '/@*', comment: 'room links' }, { '/': '/invite/*', comment: 'invite links' }] }] } }, null, 2),
 );
 writeFileSync(join(out, '.nojekyll'), ''); // without it, GitHub Pages hides folders starting with a dot, like .well-known
 console.log('Wrote docs/: index, privacy, terms, support, delete-account, 404 (room links), .well-known/apple-app-site-association, CNAME');

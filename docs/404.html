@@ -32,6 +32,15 @@
     document.getElementById('open').href = 'earshot://@' + h;
     document.getElementById('room').hidden = false;
   }
+  var inv = /^\/invite\/([A-Za-z0-9-]{4,20})\/?$/.exec(location.pathname);
+  if (inv) {
+    var c = inv[1].replace(/-/g, '').toUpperCase();
+    document.title = 'earshot: you\u2019re invited';
+    document.querySelector('h1').textContent = 'You\u2019re invited.';
+    document.querySelector('h1').nextElementSibling.textContent = 'A friend sent you an invite to earshot, a social music app. Your code is ' + c + '. Open it in the app, or type it in when you sign up.';
+    document.getElementById('open').href = 'earshot://invite/' + c;
+    document.getElementById('room').hidden = false;
+  }
 </script>
 <h2>No earshot yet?</h2>
 <p>It’s coming soon to iPhone and Android. Questions in the meantime go to <a href="mailto:earshot.support@gmail.com">earshot.support@gmail.com</a>.</p>

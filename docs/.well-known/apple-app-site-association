@@ -9,6 +9,10 @@
           {
             "/": "/@*",
             "comment": "room links"
+          },
+          {
+            "/": "/invite/*",
+            "comment": "invite links"
           }
         ]
       }

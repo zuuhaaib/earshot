@@ -17,6 +17,7 @@ import { SpotifyCard } from '@/ui/SpotifyCard';
 import { SongMatchesCard } from '@/ui/SongMatchesCard';
 import { NotificationsCard } from '@/ui/NotificationsCard';
 import { RoomLinkCard } from '@/ui/RoomLinkCard';
+import { InviteCard } from '@/ui/InviteCard';
 import { pushSupported } from '@/backend/push';
 import { DashedRule } from '@/ui/SongCard';
 
@@ -119,6 +120,7 @@ export default function YouScreen() {
           </View>
         </Card>
         <RoomLinkCard />
+        <InviteCard />
 
         <Heading style={{ marginTop: 34 }}>what you’re playing</Heading>
         {SPOTIFY_ENABLED ? <SpotifyCard userId={me.id} /> : null}

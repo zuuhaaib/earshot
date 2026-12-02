@@ -309,10 +309,26 @@ create table if not exists app.waitlist (
   joined_at bigint not null
 );
 
+-- Invite-only: while it's on, a new account needs an invite code before it can go on air, send songs,
+-- chat, post or sign guestbooks. Turning it on (app.set_invite_only) makes every account at that moment a member.
+alter table app.profiles add column if not exists member boolean not null default false;
+create table if not exists app.config (key text primary key, value jsonb not null);
+insert into app.config (key, value) values ('invite_only', 'false') on conflict (key) do nothing;
+create table if not exists app.invites (
+  code text primary key,                                                     -- 8 characters, upper case
+  owner_id text references app.profiles (id) on delete set null,            -- null: a founder code you made
+  used_by text unique references app.profiles (id) on delete set null,
+  created_at bigint not null,
+  used_at bigint
+);
+create index if not exists invites_by_owner on app.invites (owner_id);
+-- Wrong codes, so nobody can guess their way in.
+create table if not exists app.invite_tries (user_id text not null references app.profiles (id) on delete cascade, tried_at bigint not null);
+
 do $$
 declare t text;
 begin
-  foreach t in array array['profiles','tracks','plays','saves','requests','messages','chat_reads','rooms','posts','threads','replies','presence','tastes','openers','sim_state','blocks','reports','chat_hides','push_tokens','song_matches','area_moves','waitlist','chat_mutes']
+  foreach t in array array['profiles','tracks','plays','saves','requests','messages','chat_reads','rooms','posts','threads','replies','presence','tastes','openers','sim_state','blocks','reports','chat_hides','push_tokens','song_matches','area_moves','waitlist','chat_mutes','config','invites','invite_tries']
   loop
     execute format('alter table app.%I enable row level security', t);
   end loop;
@@ -575,7 +591,8 @@ begin
     'me', app.person_json(p), 'sharing', p.sharing, 'areaId', p.area_id, 'areaSource', p.area_source,
     'nowPlaying', np, 'needsProfile', not p.onboarded, 'songMatches', p.song_matches,
     'notify', jsonb_build_object('songs', p.notify_songs, 'messages', p.notify_messages, 'guestbook', p.notify_guestbook),
-    'findable', p.findable);
+    'findable', p.findable,
+    'member', app.is_member(p.id));
 end $$;
 
 -- Let earshot.lol/@yourhandle open your room (or stop it).
@@ -664,6 +681,7 @@ create or replace function public.set_sharing(p_on boolean) returns void
 language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); a text;
 begin
+  if p_on then perform app.need_member(); end if;
   -- On air means really there: only a spot from your phone's location counts. A picked spot is for looking around.
   if p_on and (select area_source from app.profiles where id = v) is distinct from 'gps' then raise exception 'needs-location'; end if;
   update app.profiles set sharing = p_on where id = v returning area_id into a;
@@ -991,6 +1009,7 @@ create or replace function public.send_song(p_to text, p_track jsonb, p_note tex
 language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); at bigint := app.now_ms(); note text := nullif(trim(coalesce(p_note, '')), ''); link jsonb; tid text; rid bigint;
 begin
+  perform app.need_member();
   if p_to = v then raise exception 'self'; end if;
   if not exists (select 1 from app.profiles where id = p_to) then raise exception 'unknown-person'; end if;
   -- Blocked, either way round, looks exactly like someone who isn't there.
@@ -1095,6 +1114,7 @@ create or replace function public.send_message(p_chat text, p_body text) returns
 language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); at bigint := app.now_ms(); body text := trim(coalesce(p_body, ''));
 begin
+  perform app.need_member();
   if body = '' then return; end if;
   -- no limit a person would notice: only a bot sends thirty a minute or three thousand a day
   if (select count(*) from app.messages where from_id = v and created_at > at - 60000) >= 30
@@ -1278,6 +1298,7 @@ language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); why text := trim(coalesce(p_why, '')); doc jsonb; s jsonb; sections jsonb := '[]'::jsonb; done boolean := false; tid text; entry jsonb;
   last_signed bigint; signer text;
 begin
+  perform app.need_member();
   if p_person = v then raise exception 'own-guestbook'; end if;
   if why = '' then raise exception 'say-why'; end if;
   if public.get_room(p_person) is null then raise exception 'no-such-room'; end if; -- also makes sure the room exists
@@ -1354,6 +1375,7 @@ create or replace function public.post_to_city(p_track jsonb, p_note text) retur
 language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); note text := trim(coalesce(p_note, '')); tid text; pid bigint;
 begin
+  perform app.need_member();
   if note = '' then raise exception 'say-why'; end if;
   if (select count(*) from app.posts where user_id = v and created_at > app.now_ms() - 86400000) >= 10 then raise exception 'too-many'; end if;
   tid := app.put_track(p_track);
@@ -1441,6 +1463,7 @@ create or replace function public.start_thread(p_artist text, p_title text, p_bo
 language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); title text := trim(coalesce(p_title, '')); name text := trim(coalesce(p_artist, '')); tid bigint;
 begin
+  perform app.need_member();
   if title = '' or name = '' then raise exception 'needs-title'; end if;
   if (select count(*) from app.threads where user_id = v and created_at > app.now_ms() - 86400000) >= 5 then raise exception 'too-many'; end if;
   insert into app.threads (artist_key, artist, city, user_id, title, body, created_at)
@@ -1453,6 +1476,7 @@ create or replace function public.reply_to_thread(p_thread text, p_body text, p_
 language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); body text := trim(coalesce(p_body, '')); tid text;
 begin
+  perform app.need_member();
   if body = '' and (p_track is null or jsonb_typeof(p_track) = 'null') then return; end if;
   if (select count(*) from app.replies where user_id = v and created_at > app.now_ms() - 86400000) >= 60 then raise exception 'too-many'; end if;
   if p_thread !~ '^\d+$' or not exists (select 1 from app.threads where id = p_thread::bigint) then raise exception 'thread-gone'; end if;
@@ -2124,6 +2148,87 @@ begin
     end;
   end if;
   update app.profiles set lastfm_key = p_key where id = p_id; -- don't try this song again until it changes
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- invites
+-- ---------------------------------------------------------------------------
+
+create or replace function app.invite_only() returns boolean
+language sql stable set search_path = '' as $$
+  select coalesce((select value = 'true'::jsonb from app.config where key = 'invite_only'), false)
+$$;
+
+create or replace function app.is_member(p text) returns boolean
+language sql stable set search_path = '' as $$
+  select not app.invite_only() or coalesce((select member or seeded from app.profiles where id = p), false)
+$$;
+
+-- The doorman on going on air, sending songs, chatting, posting and signing guestbooks.
+create or replace function app.need_member() returns void
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not app.is_member(app.need_me()) then raise exception 'invite-only'; end if;
+end $$;
+
+create or replace function app.new_code() returns text
+language sql volatile set search_path = '' as $$
+  select upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 8))
+$$;
+
+-- Run in the SQL editor. On: everyone who has an account right now becomes a member, so nobody is locked out.
+create or replace function app.set_invite_only(p_on boolean) returns text
+language plpgsql security definer set search_path = '' as $$
+begin
+  if p_on then update app.profiles set member = true where not member; end if;
+  insert into app.config (key, value) values ('invite_only', to_jsonb(coalesce(p_on, false)))
+    on conflict (key) do update set value = excluded.value;
+  return case when p_on then 'invite-only is on' else 'invite-only is off: everyone gets straight in' end;
+end $$;
+
+-- Run in the SQL editor to make codes of your own, for friends, DJs, clubs or the waitlist.
+create or replace function app.make_founder_invites(p_count integer) returns setof text
+language plpgsql security definer set search_path = '' as $$
+declare c text;
+begin
+  for i in 1 .. greatest(1, least(coalesce(p_count, 1), 500)) loop
+    c := app.new_code();
+    insert into app.invites (code, created_at) values (c, app.now_ms());
+    return next c;
+  end loop;
+end $$;
+
+-- Your invite codes: three each, made the first time you look. Members only.
+create or replace function public.get_my_invites() returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); have int;
+begin
+  if not app.is_member(v) then return '[]'::jsonb; end if;
+  select count(*) into have from app.invites where owner_id = v;
+  for i in 1 .. greatest(0, 3 - have) loop
+    insert into app.invites (code, owner_id, created_at) values (app.new_code(), v, app.now_ms());
+  end loop;
+  return (select coalesce(jsonb_agg(jsonb_build_object('code', code, 'used', used_by is not null) order by created_at, code), '[]'::jsonb)
+          from app.invites where owner_id = v);
+end $$;
+
+-- Use an invite code: answers 'ok', 'bad-code' or 'too-many'. It answers rather than raising an error,
+-- because an error would also undo the record of the wrong try. Ten wrong codes an hour at most.
+drop function if exists public.redeem_invite(text);
+create or replace function public.redeem_invite(p_code text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); c text := upper(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g')); found_code text;
+begin
+  if app.is_member(v) then return 'ok'; end if;
+  if (select count(*) from app.invite_tries where user_id = v and tried_at > app.now_ms() - 3600000) >= 10 then return 'too-many'; end if;
+  select code into found_code from app.invites where code = c and used_by is null and owner_id is distinct from v for update;
+  if found_code is null then
+    insert into app.invite_tries (user_id, tried_at) values (v, app.now_ms());
+    return 'bad-code';
+  end if;
+  update app.invites set used_by = v, used_at = app.now_ms() where code = found_code;
+  update app.profiles set member = true where id = v;
+  return 'ok';
 end $$;
 
 -- ---------------------------------------------------------------------------

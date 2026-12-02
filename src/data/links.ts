@@ -11,3 +11,12 @@ export function handleFromLink(path: string): string | null {
   const m = /\/@([a-z0-9._]{2,28})\/?(?:[?#]|$)/i.exec(path);
   return m ? m[1].toLowerCase() : null;
 }
+
+/** The address that lets a friend in with your invite code, to share. */
+export const inviteLink = (code: string) => `https://earshot.lol/invite/${code}`;
+
+/** The code in an incoming invite link (earshot.lol/invite/K7Q2M9AB, earshot://invite/…), or null. */
+export function inviteFromLink(path: string): string | null {
+  const m = /\/invite\/([A-Za-z0-9-]{4,20})\/?(?:[?#]|$)/.exec(path);
+  return m ? m[1].replace(/-/g, '').toUpperCase() : null;
+}

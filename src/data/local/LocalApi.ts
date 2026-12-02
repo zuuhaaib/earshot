@@ -28,7 +28,9 @@ import type {
   GuestbookEntry,
   Inbox,
   Link,
+  Invite,
   MapArea,
+  RedeemResult,
   TasteMatch,
   NewAccount,
   Person,
@@ -302,10 +304,10 @@ export class LocalApi implements EarshotApi, SimHost {
     const areaId = await this.meta('area_id');
     const source = (await this.meta('area_source')) as Session['areaSource'];
     const area = areaId ? areaById(areaId) : null;
-    if (!meId) return { me: null, sharing: false, area, areaSource: source, nowPlaying: null, needsPassword: false, needsProfile: false, songMatches: false, notify: NOTIFY_ALL_ON, findable: false };
+    if (!meId) return { me: null, sharing: false, area, areaSource: source, nowPlaying: null, needsPassword: false, needsProfile: false, songMatches: false, notify: NOTIFY_ALL_ON, findable: false, member: true };
 
     const rows = await this.db.all<UserRow & { pass_hash: string | null }>('SELECT * FROM users WHERE id = ?', [meId]);
-    if (!rows[0]) return { me: null, sharing: false, area, areaSource: source, nowPlaying: null, needsPassword: false, needsProfile: false, songMatches: false, notify: NOTIFY_ALL_ON, findable: false };
+    if (!rows[0]) return { me: null, sharing: false, area, areaSource: source, nowPlaying: null, needsPassword: false, needsProfile: false, songMatches: false, notify: NOTIFY_ALL_ON, findable: false, member: true };
 
     const open = await this.db.all<TrackRow & { note: string | null; started_at: number }>(
       `SELECT ${TRACK_COLS}, p.note, p.started_at FROM plays p JOIN tracks t ON t.id = p.track_id
@@ -323,6 +325,7 @@ export class LocalApi implements EarshotApi, SimHost {
       songMatches: false,
       notify: NOTIFY_ALL_ON, // phone-only accounts get no notifications to turn off
       findable: false, // room links need the backend
+      member: true, // invites are a backend thing
     };
   }
 
@@ -554,6 +557,12 @@ export class LocalApi implements EarshotApi, SimHost {
   async setSongMatches(): Promise<void> {}
   async setNotify(): Promise<void> {}
   async setFindable(): Promise<void> {}
+  async getMyInvites(): Promise<Invite[]> {
+    return [];
+  }
+  async redeemInvite(): Promise<RedeemResult> {
+    return 'ok';
+  }
   async findByHandle(): Promise<string | null> {
     return null; // room links need the backend
   }

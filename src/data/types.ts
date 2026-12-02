@@ -133,7 +133,13 @@ export type Session = {
   notify: Record<NotifyKind, boolean>;
   /** earshot.lol/@handle opens your room. Off until you turn it on; backend only. */
   findable: boolean;
+  /** In, for invite-only: free to go on air, send songs, chat and post. False until an invite code works. */
+  member: boolean;
 };
+
+/** One of your invite codes. */
+export type Invite = { code: string; used: boolean };
+export type RedeemResult = 'ok' | 'bad-code' | 'too-many';
 
 /** One song on your area's weekly chart. */
 export type ChartEntry = {

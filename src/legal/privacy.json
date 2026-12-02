@@ -23,6 +23,7 @@
         "Your crate: the songs you have saved.",
         "If you turn on “songs that found each other”: a note of which songs it has told you about and when, so it never repeats itself or sends more than three a day. A match names the other person to you and you to them, so it only ever matches two people who have both switched it on, and only songs you both played while sharing.",
         "Safety records: the list of people you have blocked, and any reports you make.",
+        "Invites, while earshot is invite-only: your invite codes, and which code you joined with (so who invited you). If you join the waitlist from the app, your email address and rough area, only to send you a code.",
         "If you join the waitlist on earshot.lol: your email address, whether you have an iPhone or an Android phone, and the neighbourhood you gave, if any. It is used only to invite you to try earshot, and it is not linked to an account."
       ]
     },

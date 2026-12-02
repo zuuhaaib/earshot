@@ -14,8 +14,10 @@ import type {
   CityFeed,
   Inbox,
   Link,
+  Invite,
   MapArea,
   NewAccount,
+  RedeemResult,
   TasteMatch,
   NotifyKind,
   Person,
@@ -97,6 +99,10 @@ export interface EarshotApi {
   setSongMatches(on: boolean): Promise<void>;
   /** Turn one kind of notification on or off. Only the backend sends notifications. */
   setNotify(kind: NotifyKind, on: boolean): Promise<void>;
+  /** Your three invite codes (backend only, members only). */
+  getMyInvites(): Promise<Invite[]>;
+  /** Use an invite code. */
+  redeemInvite(code: string): Promise<RedeemResult>;
   /** Let earshot.lol/@yourhandle open your room, or stop it. */
   setFindable(on: boolean): Promise<void>;
   /** The person a room link points at, or null if they haven't turned links on (or a block is in the way). */

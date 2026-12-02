@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, View } from 'react-native';
-import { Redirect } from 'expo-router';
+import { Redirect, type Href } from 'expo-router';
 import { Tabs } from 'expo-router/js-tabs';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -100,6 +100,8 @@ export default function TabsLayout() {
   if (!session.me) return <Redirect href="/welcome" />;
   // Signed in with Google but no handle or badge yet.
   if (session.needsProfile) return <Redirect href="/finish-profile" />;
+  // Invite-only and no code yet. (cast: the typed route list learns about new screens when the dev server next runs)
+  if (!session.member) return <Redirect href={'/invite' as Href} />;
   return (
     <Tabs tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.paper } }}>
       <Tabs.Screen name="index" />

@@ -18,7 +18,9 @@ import type {
   CityFeed,
   Inbox,
   Link,
+  Invite,
   MapArea,
+  RedeemResult,
   TasteMatch,
   NewAccount,
   NotifyKind,
@@ -86,6 +88,7 @@ type ServerSession = {
   songMatches: boolean;
   notify?: Record<NotifyKind, boolean>;
   findable?: boolean;
+  member?: boolean;
 };
 
 export class CloudApi implements EarshotApi {
@@ -183,7 +186,7 @@ export class CloudApi implements EarshotApi {
   async getSession(): Promise<Session> {
     if (!(await this.loggedIn())) {
       this.tune(null, null);
-      return { me: null, sharing: false, area: null, areaSource: null, nowPlaying: null, needsPassword: false, needsProfile: false, songMatches: false, notify: NOTIFY_ALL_ON, findable: false };
+      return { me: null, sharing: false, area: null, areaSource: null, nowPlaying: null, needsPassword: false, needsProfile: false, songMatches: false, notify: NOTIFY_ALL_ON, findable: false, member: true };
     }
     const s = await this.read<ServerSession>('get_session');
     this.tune(s.me, s.areaId);
@@ -198,6 +201,7 @@ export class CloudApi implements EarshotApi {
       songMatches: !!s.songMatches,
       notify: s.notify ?? NOTIFY_ALL_ON, // an older server without the settings: everything is on
       findable: !!s.findable,
+      member: s.member ?? true, // an older server without invites: everyone is in
     };
   }
 
@@ -262,6 +266,12 @@ export class CloudApi implements EarshotApi {
   }
   setNotify(kind: NotifyKind, on: boolean) {
     return this.write<void>('set_notify', { p_kind: kind, p_on: on }, 'session');
+  }
+  getMyInvites() {
+    return this.write<Invite[]>('get_my_invites', {}); // makes your codes the first time
+  }
+  redeemInvite(code: string) {
+    return this.write<RedeemResult>('redeem_invite', { p_code: code }, 'session');
   }
   setFindable(on: boolean) {
     return this.write<void>('set_findable', { p_on: on }, 'session');
