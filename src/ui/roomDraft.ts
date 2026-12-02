@@ -61,12 +61,12 @@ export const useRoomDraft = () => useSyncExternalStore(subscribe, roomDraft.get,
 
 let waiting: ((track: Track | null) => void) | null = null;
 
-/** Open the song picker. Resolves with the chosen track, or null if they backed out. */
-export function chooseSong(prompt: string): Promise<Track | null> {
+/** Open the song picker (or, for a wall, the album picker). Resolves with the choice, or null if they backed out. */
+export function chooseSong(prompt: string, albums = false): Promise<Track | null> {
   waiting?.(null);
   return new Promise((resolve) => {
     waiting = resolve;
-    router.push({ pathname: '/pick-song', params: { prompt } });
+    router.push({ pathname: '/pick-song', params: albums ? { prompt, albums: '1' } : { prompt } });
   });
 }
 

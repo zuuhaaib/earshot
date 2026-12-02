@@ -21,5 +21,7 @@ export type Track = {
 export interface MusicSource {
   readonly name: string;
   search(query: string, opts?: { limit?: number; signal?: AbortSignal }): Promise<Track[]>;
+  /** Albums, as records for a wall: the title is the album's, and there's no preview. */
+  searchAlbums(query: string, opts?: { limit?: number; signal?: AbortSignal }): Promise<Track[]>;
   lookup(sourceId: string): Promise<Track | null>;
 }

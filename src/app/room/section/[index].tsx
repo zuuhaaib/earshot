@@ -24,9 +24,9 @@ import { STICKER_KINDS, StickerArt } from '@/ui/Sticker';
 
 const MAX = { wall: 12, shelf: 10, liner: 8, stickers: 5 };
 
-/** Ask for a song and remember it in the draft. */
-async function pick(prompt: string): Promise<Track | null> {
-  const track = await chooseSong(prompt);
+/** Ask for a song (or an album) and remember it in the draft. */
+async function pick(prompt: string, albums = false): Promise<Track | null> {
+  const track = await chooseSong(prompt, albums);
   if (track) roomDraft.addTrack(track);
   return track;
 }
@@ -240,12 +240,15 @@ function Records({
   ids,
   draft,
   max,
+  albums = false,
   onChange,
   onDragging,
 }: {
   ids: string[];
   draft: Draft;
   max: number;
+  /** The wall holds albums; shelves hold songs. */
+  albums?: boolean;
   onChange: (ids: string[]) => void;
   onDragging: (dragging: boolean) => void;
 }) {
@@ -274,7 +277,7 @@ function Records({
         kind="plain"
         disabled={ids.length >= max}
         onPress={async () => {
-          const t = await pick('Which record?');
+          const t = await pick(albums ? 'Which album?' : 'Which record?', albums);
           if (t && !ids.includes(t.id)) onChange([...ids, t.id]);
         }}
         style={{ alignSelf: 'flex-start', marginTop: 14 }}
@@ -439,6 +442,7 @@ export default function EditSection() {
                   ids={section.trackIds}
                   draft={draft}
                   max={section.kind === 'wall' ? MAX.wall : MAX.shelf}
+                  albums={section.kind === 'wall'}
                   onDragging={setDragging}
                   onChange={(trackIds) => set((s) => (s.kind === 'wall' || s.kind === 'shelf' ? { ...s, trackIds } : s))}
                 />

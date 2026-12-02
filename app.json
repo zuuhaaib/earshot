@@ -9,7 +9,7 @@
     "userInterfaceStyle": "light",
     "backgroundColor": "#EFE6D2",
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       },

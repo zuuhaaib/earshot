@@ -17,8 +17,8 @@ export const COUNTER = ['alvvays-archie', 'bbng-time-moves-slow', 'talking-heads
 
 type Search ={ state: 'idle' } | { state: 'searching' } | { state: 'done'; results: Track[] } | { state: 'failed' };
 
-/** Search-as-you-type against the music source, a beat after you stop, dropping stale answers. */
-export function useSongSearch() {
+/** Search-as-you-type against the music source, a beat after you stop, dropping stale answers. Albums for walls. */
+export function useSongSearch(albums = false) {
   const [query, setText] = useState('');
   const [search, setSearch] = useState<Search>({ state: 'idle' });
   const attempt = useRef(0);
@@ -34,7 +34,7 @@ export function useSongSearch() {
     const mine = ++attempt.current;
     const abort = new AbortController();
     const timer = setTimeout(() => {
-      music.search(q, { limit: 25, signal: abort.signal }).then(
+      (albums ? music.searchAlbums : music.search)(q, { limit: 25, signal: abort.signal }).then(
         (results) => mine === attempt.current && setSearch({ state: 'done', results }),
         () => mine === attempt.current && !abort.signal.aborted && setSearch({ state: 'failed' }),
       );
@@ -43,9 +43,9 @@ export function useSongSearch() {
       clearTimeout(timer);
       abort.abort();
     };
-  }, [query]);
+  }, [query, albums]);
 
-  return { query, setQuery, search };
+  return { query, setQuery, search, albums };
 }
 
 export function SongPicker({
@@ -101,12 +101,12 @@ export function SongPicker({
               <Field
                 value={query}
                 onChangeText={setQuery}
-                placeholder="Song, artist, or both"
+                placeholder={picker.albums ? 'Album, artist, or both' : 'Song, artist, or both'}
                 autoCorrect={false}
                 autoCapitalize="none"
                 returnKeyType="search"
                 clearButtonMode="while-editing"
-                accessibilityLabel="Search for a song"
+                accessibilityLabel={picker.albums ? 'Search for an album' : 'Search for a song'}
               />
               <Txt variant="label" tone="soft" style={{ marginTop: 18 }}>
                 {search.state === 'idle' ? idleLabel : search.state === 'done' && search.results.length ? 'Tap a title to choose' : ''}
