@@ -312,10 +312,10 @@ export default function YouScreen() {
         <Heading style={{ marginTop: 34 }}>the small print</Heading>
         <Txt variant="body" tone="soft">
           {onServer
-            ? 'Everything you do in earshot now lives on its server: your account, room, saved songs, chats, posts, threads and what you’ve shared. The server keeps only a scrambled fingerprint of your password, and nobody can read your chats or see your area but you (and the person you’re chatting with).'
+            ? 'Your account and everything you make in earshot live on its server.'
             : cloud
-            ? 'Your account (email, password, name, handle, badge, bio, home city) lives on earshot’s server. The server keeps only a scrambled fingerprint of your password and handles email verification, resets and login limits. Everything else, for now, still lives on this phone: your room, saved songs, chats, posts and what you’ve played.'
-            : 'Everything in this version lives on this phone: accounts, saved songs, what you’ve played. Nothing is sent to a server, because there isn’t one yet. Passwords are kept only as a scrambled fingerprint, and can’t be reset.'} The only location kept is a neighbourhood name
+            ? 'Your account lives on earshot’s server; everything else is still on this phone.'
+            : 'Everything in this version lives on this phone.'} The only location kept is a neighbourhood name
           {session.area ? ` (right now: ${session.area.name})` : ' (none so far)'}.
         </Txt>
         {onServer ? null : (

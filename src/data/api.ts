@@ -14,7 +14,9 @@ import type {
   CityFeed,
   Inbox,
   Link,
+  MapArea,
   NewAccount,
+  TasteMatch,
   NotifyKind,
   Person,
   ProfileEdit,
@@ -111,8 +113,12 @@ export interface EarshotApi {
   getNearby(): Promise<Sighting[]>;
   /** Up to three other areas with at least two people on air right now, busiest first. Counts only. */
   getBusyAreas(): Promise<{ areaId: string; onAir: number }[]>;
-  /** This week's top songs in your area, by how many different people played them. No names. */
-  getAreaChart(): Promise<ChartEntry[]>;
+  /** This week's top songs in an area (yours if none given), by how many different people played them. No names. */
+  getAreaChart(areaId?: string): Promise<ChartEntry[]>;
+  /** Per area: how many are on air (2+) and its number one song this week (2+ people). Counts only. */
+  getCityMap(): Promise<MapArea[]>;
+  /** How much your taste overlaps with this person's, or null for yourself or through a block. */
+  getTasteMatch(personId: string): Promise<TasteMatch | null>;
   /**
    * Ask for anything new: nearby listeners, and songs or messages sent to you.
    * Locally, this is what moves the simulation on.

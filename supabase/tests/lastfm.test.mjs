@@ -131,3 +131,84 @@ describe('the neighbourhood chart', () => {
     assert.deepEqual(await api.rpc('get_area_chart'), [], 'a week later the chart starts fresh');
   });
 });
+
+describe('the city map', () => {
+  test('counts and songs per area, quiet below two, no names; any area’s chart can be opened', async () => {
+    const api = await freshDb({ seed: false });
+    const at = {};
+    const onAir = async (handle, area, id) => {
+      at[handle] = await api.signUp({ handle });
+      await api.rpc('set_area', { p_area: area, p_source: 'gps' });
+      await api.rpc('set_sharing', { p_on: true });
+      await api.rpc('set_now_playing', { p_track: track(id), p_note: null });
+    };
+    await onAir('k1', 'to-kensington', 'pink-moon');
+    await onAir('k2', 'to-kensington', 'pink-moon');
+    await onAir('k3', 'to-kensington', 'other');
+    await onAir('lonely', 'to-junction', 'secret-song');
+
+    const map = await api.rpc('get_city_map');
+    assert.equal(map.length, 1, 'the Junction has one person: quiet, and their song stays off the map');
+    assert.equal(map[0].areaId, 'to-kensington');
+    assert.equal(map[0].onAir, 3);
+    assert.equal(map[0].top.track.id, 'pink-moon');
+    assert.equal(map[0].top.people, 2);
+    assert.ok(!JSON.stringify(map).includes(at.k1), 'no names');
+
+    const chart = await api.rpc('get_area_chart', { p_area: 'to-kensington' });
+    assert.equal(chart[0].track.id, 'pink-moon', 'the lonely Junction user can read Kensington’s chart');
+    assert.equal((await api.rpc('get_area_chart'))[0].track.id, 'secret-song', 'and still gets their own by default');
+  });
+});
+
+describe('taste match', () => {
+  const wall = async (api, me, tracks) => {
+    const room = (await api.rpc('get_room', { p_person: me })).room;
+    await api.rpc('save_room', {
+      p_room: { ...room, sections: [{ kind: 'wall', title: 'the wall', trackIds: tracks.map((t) => t.id) }, ...room.sections] },
+      p_tracks: tracks,
+    });
+  };
+
+  test('from what people show in earshot: shared artists, a same song, and an honest "thin"', async () => {
+    const api = await freshDb({ seed: false });
+    const anna = await api.signUp({ handle: 'anna' });
+    await wall(api, anna, [track('a1', 'Big Thief', 'Not'), track('a2', 'Alvvays'), track('a3', 'Mitski'), track('a4', 'Sade')]);
+    const ben = await api.signUp({ handle: 'ben' });
+    await wall(api, ben, [track('a1', 'Big Thief', 'Not'), track('b2', 'alvvays'), track('b3', 'Drake'), track('b4', 'SZA')]);
+
+    const m = await api.rpc('get_taste_match', { p_person: anna });
+    assert.equal(m.basis, 'earshot');
+    assert.equal(m.confidence, 'thin');
+    assert.equal(m.score, Math.round(100 * Math.sqrt(2 / 4)), 'Big Thief and Alvvays, any case');
+    assert.deepEqual(m.shared.map((s) => s.toLowerCase()).sort(), ['alvvays', 'big thief']);
+    assert.equal(m.sameSong, 'Not');
+    assert.equal(await api.rpc('get_taste_match', { p_person: ben }), null, 'not with yourself');
+  });
+
+  test('with Last.fm on both sides it uses a year of listening; too little is "none"; blocks hide it; off air never counts', async () => {
+    const api = await freshDb({ seed: false });
+    const anna = await api.signUp({ handle: 'anna' });
+    await api.rpc('set_lastfm', { p_user: 'anna_fm' });
+    const ben = await api.signUp({ handle: 'ben' });
+    await api.rpc('set_lastfm', { p_user: 'ben_fm' });
+    const top = (names) => names.concat(Array.from({ length: 20 }, (_, i) => `filler ${names[0]} ${i}`));
+    await api.rpc('lastfm_set_top', { p_id: anna, p_artists: top(['Big Thief', 'Mitski', 'Sade']) });
+    await api.rpc('lastfm_set_top', { p_id: ben, p_artists: top(['Mitski', 'Drake', 'Big Thief']) });
+    const m = await api.rpc('get_taste_match', { p_person: anna });
+    assert.equal(m.basis, 'lastfm');
+    assert.equal(m.confidence, 'solid');
+    assert.deepEqual(m.shared, ['Big Thief', 'Mitski'], 'in their order, most-played first');
+    assert.equal(m.score, Math.round(100 * Math.sqrt(2 / 23)));
+
+    const cleo = await api.signUp({ handle: 'cleo' });
+    await api.rpc('set_now_playing', { p_track: track('c1', 'Big Thief'), p_note: null }); // off air: never counts
+    await api.as(ben);
+    assert.deepEqual(
+      (({ score, confidence }) => ({ score, confidence }))(await api.rpc('get_taste_match', { p_person: cleo })),
+      { score: null, confidence: 'none' },
+    );
+    await api.rpc('block_person', { p_person: anna });
+    assert.equal(await api.rpc('get_taste_match', { p_person: anna }), null);
+  });
+});

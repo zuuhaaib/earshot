@@ -144,6 +144,29 @@ export type ChartEntry = {
   earlyDays: number | null;
 };
 
+/** How much your taste and someone else's overlap. */
+export type TasteMatch = {
+  /** 0–100, or null when there's too little to compare. */
+  score: number | null;
+  /** lastfm: both have a year of Last.fm listening. earshot: from what they show in earshot. */
+  basis: 'lastfm' | 'earshot';
+  /** none: too little to say; thin: based on a few artists; solid: plenty. */
+  confidence: 'none' | 'thin' | 'solid';
+  /** Up to three artists you share, theirs first. */
+  shared: string[];
+  /** A song you both show, if any. */
+  sameSong: string | null;
+};
+
+/** One area on the city map: counts and a song, never who. */
+export type MapArea = {
+  areaId: string;
+  /** People on air there now; 0 means quiet (fewer than two). */
+  onAir: number;
+  /** Its number one song this week, once two or more people have played it. */
+  top: { track: Track; people: number } | null;
+};
+
 export type NotifyKind = 'songs' | 'messages' | 'guestbook';
 export const NOTIFY_ALL_ON: Record<NotifyKind, boolean> = { songs: true, messages: true, guestbook: true };
 

@@ -18,6 +18,8 @@ import type {
   CityFeed,
   Inbox,
   Link,
+  MapArea,
+  TasteMatch,
   NewAccount,
   NotifyKind,
   NowPlaying,
@@ -285,8 +287,14 @@ export class CloudApi implements EarshotApi {
   getBusyAreas() {
     return this.read<{ areaId: string; onAir: number }[]>('get_busy_areas');
   }
-  getAreaChart() {
-    return this.read<ChartEntry[]>('get_area_chart');
+  getAreaChart(areaId?: string) {
+    return this.read<ChartEntry[]>('get_area_chart', { p_area: areaId ?? null });
+  }
+  getCityMap() {
+    return this.read<MapArea[]>('get_city_map');
+  }
+  getTasteMatch(personId: string) {
+    return this.read<TasteMatch | null>('get_taste_match', { p_person: personId });
   }
 
   refreshNearby(): Promise<void> {

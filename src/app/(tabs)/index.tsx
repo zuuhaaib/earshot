@@ -172,7 +172,8 @@ function QuietHere() {
         </View>
       ) : null}
       <View style={{ gap: 10, marginTop: 16 }}>
-        <PosterButton label="see the City board" onPress={() => router.navigate('/city')} />
+        <PosterButton label="see the map" onPress={() => router.push('/map' as Href)} />
+        <PosterButton label="see the City board" kind="plain" onPress={() => router.navigate('/city')} />
         <PosterButton label="pick a different spot" kind="plain" onPress={() => router.push('/place')} />
       </View>
     </Card>

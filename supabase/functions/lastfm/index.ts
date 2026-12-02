@@ -66,11 +66,23 @@ Deno.serve(async (req: Request) => {
 
   const query = new URLSearchParams({ method, user, api_key: key, format: 'json' });
   if (method === 'user.getrecenttracks') query.set('limit', '1');
+  let res: Response;
   try {
-    const res = await fetch(`https://ws.audioscrobbler.com/2.0/?${query.toString()}`);
-    // Last.fm explains its refusals in the body; pass that on and let the app read it.
-    return json(await res.json());
-  } catch {
+    res = await fetch(`https://ws.audioscrobbler.com/2.0/?${query.toString()}`);
+  } catch (e) {
+    console.log(`${method}: couldn't reach Last.fm: ${e}`);
     return json({ earshot: 'lastfm-unreachable' }, 502);
   }
+  const text = await res.text();
+  let answer: { error?: number; message?: string } | null = null;
+  try {
+    answer = JSON.parse(text);
+  } catch {
+    // never logs the username or the key: just what Last.fm said
+    console.log(`${method}: Last.fm sent HTTP ${res.status} that isn't JSON: ${text.slice(0, 160)}`);
+    return json({ earshot: 'lastfm-unreachable' }, 502);
+  }
+  if (answer?.error !== undefined) console.log(`${method}: Last.fm said error ${answer.error} (HTTP ${res.status}): ${answer.message}`);
+  // Last.fm explains its refusals in the body; pass that on and let the app read it.
+  return json(answer);
 });

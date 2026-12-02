@@ -81,8 +81,8 @@ export function LastfmCard({ userId }: { userId: string }) {
                 : 'Asking Last.fm…'}
           </Txt>
           <Txt variant="small" tone="soft" style={{ marginTop: 8 }}>
-            It checks every 30 seconds while earshot is open, and Last.fm itself can run up to a minute behind. Pick a song by
-            hand and yours stays until Last.fm moves to a different one.
+            It keeps up even while earshot is closed, as long as you’re sharing. Pick a song by hand and yours stays until
+            Last.fm moves on.
           </Txt>
         </>
       ) : (

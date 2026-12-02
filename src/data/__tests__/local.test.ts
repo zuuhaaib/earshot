@@ -908,3 +908,19 @@ describe('the neighbourhood chart', () => {
     expect(Object.keys(chart[0]).sort()).toEqual(['earlyDays', 'people', 'track']);
   });
 });
+
+describe('the city map', () => {
+  it('gives counts and songs per area, never people, and only lights an area with two or more on air', async () => {
+    const { api } = await fresh();
+    await api.createAccount(newbie);
+    await api.setArea('to-queen-west', 'gps');
+    await api.refreshNearby();
+    const map = await api.getCityMap();
+    expect(map.length).toBeGreaterThan(0);
+    for (const a of map) {
+      expect(Object.keys(a).sort()).toEqual(['areaId', 'onAir', 'top']);
+      expect(a.onAir === 0 || a.onAir >= 2).toBe(true);
+      if (a.top) expect(a.top.people).toBeGreaterThanOrEqual(2);
+    }
+  });
+});

@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLive, type Link } from '@/data';
 import { tilt } from '@/theme';
 import { BackLink } from '@/ui/Field';
-import { Card, houseInks, InkProvider, Paper, PinBadge, PosterButton, Stamp, Txt } from '@/ui/print';
+import { Card, houseInks, InkProvider, Paper, PinBadge, PosterButton, Stamp, Txt, useInks } from '@/ui/print';
 import { inksFor, isDark } from '@/ui/roomInks';
 import { RoomLookupProvider, RoomSectionView } from '@/ui/RoomSections';
 
@@ -18,6 +18,37 @@ const sendLabel = (link: Link, first: string) =>
       : link.kind === 'incoming'
         ? `${first} sent you a song`
         : `send ${first} a song`;
+
+const list = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+
+/** "78% taste match · you both play …", in the room's own colours. Honest about how much it's based on. */
+function TasteLine({ personId, center }: { personId: string; center: boolean }) {
+  const inks = useInks();
+  const { data: m } = useLive((a) => a.getTasteMatch(personId), ['room', 'session'], [personId]);
+  if (!m) return null;
+  if (m.score === null)
+    return (
+      <Txt variant="small" tone="soft" center={center} style={{ marginTop: 10 }}>
+        Not enough music on one side to compare your tastes yet.
+      </Txt>
+    );
+  const thin = m.confidence === 'thin';
+  const says = [
+    m.shared.length ? `You both play ${list(m.shared)}.` : 'No artists in common yet. Opposites attract?',
+    m.sameSong ? `Same song too: ${m.sameSong}.` : '',
+    m.basis === 'lastfm' ? 'From a year of Last.fm listening.' : thin ? 'Based on a few songs so far.' : '',
+  ].filter(Boolean);
+  return (
+    <View style={{ alignItems: center ? 'center' : 'flex-start', marginTop: 12 }}>
+      <Stamp rotate={-2} color={inks.accent} filled>
+        {thin ? `~${m.score}% match` : `${m.score}% taste match`}
+      </Stamp>
+      <Txt variant="small" center={center} style={{ marginTop: 8 }}>
+        {says.join(' ')}
+      </Txt>
+    </View>
+  );
+}
 
 export default function RoomScreen() {
   // show=guestbook: opened from a "signed your guestbook" notification, so scroll straight to it
@@ -127,6 +158,7 @@ export default function RoomScreen() {
             <View style={{ alignItems: poster ? 'center' : 'flex-start', marginTop: 12 }}>
               <Stamp rotate={-2}>{`Home: ${who.homeCity}`}</Stamp>
             </View>
+            {mine ? null : <TasteLine personId={who.id} center={poster} />}
 
             <View style={{ marginTop: 18, marginBottom: 36 }}>
               {mine ? (

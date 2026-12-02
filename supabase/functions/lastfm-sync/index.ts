@@ -113,6 +113,35 @@ async function rpc(fn: string, args: Record<string, unknown>): Promise<unknown> 
 
 type Due = { id: string; user: string; key: string | null };
 
+/** The artist names in a user.getTopArtists answer, most-played first. */
+export function readTopArtists(json: unknown): string[] {
+  const list = (json as { topartists?: { artist?: unknown } } | null)?.topartists?.artist;
+  const artists = (Array.isArray(list) ? list : list ? [list] : []) as { name?: unknown }[];
+  return artists.map((a) => (typeof a?.name === 'string' ? a.name.trim() : '')).filter(Boolean).slice(0, 50);
+}
+
+/** Refresh one person's top artists of the past year, for taste matches. */
+async function topOne(person: { id: string; user: string }, apiKey: string): Promise<void> {
+  const q = new URLSearchParams({ method: 'user.gettopartists', user: person.user, period: '12month', limit: '50', api_key: apiKey, format: 'json' });
+  const res = await fetch(`${LASTFM}?${q}`).catch(() => null);
+  const json = res ? await res.json().catch(() => null) : null;
+  if (!json || (json as { error?: number }).error !== undefined) return; // private or gone: try again tomorrow
+  await rpc('lastfm_set_top', { p_id: person.id, p_artists: readTopArtists(json) });
+}
+
+/** Run jobs AT_ONCE at a time, at most AT_ONCE Last.fm calls a second. Resolves to how many failed. */
+async function paced<T>(items: T[], job: (item: T) => Promise<void>): Promise<number> {
+  let failed = 0;
+  for (let i = 0; i < items.length; i += AT_ONCE) {
+    const started = Date.now();
+    const results = await Promise.allSettled(items.slice(i, i + AT_ONCE).map(job));
+    failed += results.filter((r) => r.status === 'rejected').length;
+    const wait = 1000 - (Date.now() - started);
+    if (wait > 0 && i + AT_ONCE < items.length) await new Promise((r) => setTimeout(r, wait));
+  }
+  return failed;
+}
+
 async function checkOne(person: Due, apiKey: string): Promise<void> {
   const q = new URLSearchParams({ method: 'user.getrecenttracks', user: person.user, api_key: apiKey, format: 'json', limit: '1' });
   const res = await fetch(`${LASTFM}?${q}`).catch(() => null);
@@ -135,15 +164,11 @@ async function handle(req: Request): Promise<Response> {
   if (!apiKey) return new Response('no LASTFM_API_KEY', { status: 503 });
 
   const due = (await rpc('lastfm_due', { p_limit: PER_RUN })) as Due[];
-  let failed = 0;
-  for (let i = 0; i < due.length; i += AT_ONCE) {
-    const started = Date.now();
-    const results = await Promise.allSettled(due.slice(i, i + AT_ONCE).map((p) => checkOne(p, apiKey)));
-    failed += results.filter((r) => r.status === 'rejected').length;
-    const wait = 1000 - (Date.now() - started); // keep to AT_ONCE Last.fm calls a second
-    if (wait > 0 && i + AT_ONCE < due.length) await new Promise((r) => setTimeout(r, wait));
-  }
-  return new Response(JSON.stringify({ checked: due.length, failed }), { headers: { 'Content-Type': 'application/json' } });
+  let failed = await paced(due, (p) => checkOne(p, apiKey));
+  // shortcut: 20 taste refreshes a run (28,800 a day) on top of the checks; raise it if people wait over a day
+  const tops = (await rpc('lastfm_top_due', { p_limit: 20 })) as { id: string; user: string }[];
+  failed += await paced(tops, (p) => topOne(p, apiKey));
+  return new Response(JSON.stringify({ checked: due.length, tastes: tops.length, failed }), { headers: { 'Content-Type': 'application/json' } });
 }
 
 // Guarded so the tests can import the matching under Node.

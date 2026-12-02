@@ -57,6 +57,7 @@ describe('reading what Last.fm says is playing', () => {
     expect(readProblem({ error: 6, message: 'User not found' })).toBe('no-such-user');
     expect(readProblem({ error: 17, message: 'Login: User required to be logged in' })).toBe('private');
     expect(readProblem({ error: 10, message: 'Invalid API key' })).toBe('bad-key');
+    expect(readProblem({ error: 33, message: 'Pro Required' })).toBe('bad-key');
     expect(readProblem({ error: 29 })).toBe('busy');
     expect(readProblem({ error: 8 })).toBe('network');
     expect(readProblem(answer(entry()))).toBeNull();

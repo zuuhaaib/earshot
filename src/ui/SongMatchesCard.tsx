@@ -58,8 +58,7 @@ export function SongMatchesCard() {
         with a link to their room.
       </Txt>
       <Txt variant="small" tone="soft" style={{ marginTop: 8 }}>
-        It takes two: you’re only matched with people who’ve switched this on too, and only for songs you both played on air.
-        The only place it names is the neighbourhood you share. Once per song a day, and three a day at most.
+        Only with people who’ve switched it on too. Three a day at most.
       </Txt>
       {!on && !canNotify ? (
         <Txt variant="small" tone="accent" style={{ marginTop: 8 }}>

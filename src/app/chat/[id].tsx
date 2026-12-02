@@ -257,8 +257,7 @@ export default function ChatScreen() {
                 />
               </View>
               <Txt variant="small" tone="soft" style={{ marginTop: 10 }}>
-                Deleting clears this chat from your side only. {first} keeps their copy, isn’t told, and isn’t blocked: if either of you
-                writes again, it starts fresh. To report a single message, press and hold it.
+                Deleting clears it on your side only; {first} isn’t told. To report one message, press and hold it.
               </Txt>
             </View>
           ) : null}

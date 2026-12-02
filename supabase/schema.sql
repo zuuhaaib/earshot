@@ -72,6 +72,9 @@ alter table app.profiles add column if not exists lastfm_user text;
 alter table app.profiles add column if not exists lastfm_key text;
 alter table app.profiles add column if not exists lastfm_track text;
 alter table app.profiles add column if not exists lastfm_checked_at bigint not null default 0;
+-- Their Last.fm top artists from the past year (public on Last.fm), for taste matches. Refreshed daily.
+alter table app.profiles add column if not exists lastfm_top text[];
+alter table app.profiles add column if not exists lastfm_top_at bigint not null default 0;
 alter table app.profiles drop constraint if exists handle_shape;
 alter table app.profiles add constraint handle_shape check (handle ~ '^[a-z0-9._]{2,28}$');
 create unique index if not exists profiles_handle_unique on app.profiles (lower(handle));
@@ -125,6 +128,8 @@ create table if not exists app.area_moves (
   moved_at bigint not null
 );
 create index if not exists area_moves_by_user on app.area_moves (user_id, moved_at);
+-- Location moves and picked moves have separate limits (see set_area). Older rows count as picked, the stricter kind.
+alter table app.area_moves add column if not exists source text not null default 'picked';
 
 create table if not exists app.saves (
   user_id text not null references app.profiles (id) on delete cascade,
@@ -673,15 +678,19 @@ language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); s boolean; current_area text; t bigint := app.now_ms();
 begin
   if p_source not in ('gps', 'picked') or coalesce(p_area, '') = '' or length(p_area) > 64 then raise exception 'bad-area'; end if;
-  -- Moving is fine; hopping through every neighbourhood to see who's where is not. This applies to
-  -- location moves too, because the app says which kind it is and a direct caller could lie.
+  -- Moving is fine; hopping through every neighbourhood to see who's where is not.
+  -- Picked spots (visiting): once every 5 minutes, 12 a day. Your location: a streetcar ride crosses a few
+  -- neighbourhoods fast, so once a minute, 100 a day. Still limited, because the app says which kind it is
+  -- and a direct caller could lie.
   select area_id into current_area from app.profiles where id = v;
   if current_area is not null and current_area is distinct from p_area then
-    if exists (select 1 from app.area_moves where user_id = v and moved_at > t - 300000)
-       or (select count(*) from app.area_moves where user_id = v and moved_at > t - 86400000) >= 12 then
+    if exists (select 1 from app.area_moves where user_id = v and source = p_source
+                and moved_at > t - case when p_source = 'gps' then 60000 else 300000 end)
+       or (select count(*) from app.area_moves where user_id = v and source = p_source and moved_at > t - 86400000)
+          >= (case when p_source = 'gps' then 100 else 12 end) then
       raise exception 'moving-too-fast';
     end if;
-    insert into app.area_moves (user_id, moved_at) values (v, t);
+    insert into app.area_moves (user_id, moved_at, source) values (v, t, p_source);
   end if;
   update app.profiles set area_id = p_area, area_source = p_source where id = v returning sharing into s;
   -- Picking a spot is visiting, so it takes you off air.
@@ -724,11 +733,13 @@ end $$;
 -- This week's chart for your area: songs ranked by how many different people played them here on air
 -- (people, not plays, so playing one song on repeat can't push it up). No names, so it never says who was where.
 -- earlyDays is yours alone: how many days before anyone else here you played it, if you did (looking back 60 days).
-create or replace function public.get_area_chart() returns jsonb
+-- p_area: any area's chart (from the city map), or null for your own.
+drop function if exists public.get_area_chart();
+create or replace function public.get_area_chart(p_area text default null) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
-declare v text := app.need_me(); a text; at bigint := app.now_ms(); day bigint := 86400000; result jsonb;
+declare v text := app.need_me(); a text := nullif(left(trim(coalesce(p_area, '')), 64), ''); at bigint := app.now_ms(); day bigint := 86400000; result jsonb;
 begin
-  select area_id into a from app.profiles where id = v;
+  if a is null then select area_id into a from app.profiles where id = v; end if;
   if a is null then return '[]'::jsonb; end if;
   select coalesce(jsonb_agg(jsonb_build_object('track', app.track_json(t), 'people', c.people, 'earlyDays', c.early_days)
            order by c.people desc, c.last_at desc), '[]'::jsonb)
@@ -746,6 +757,33 @@ begin
     order by people desc, last_at desc
     limit 10
   ) c join app.tracks t on t.id = c.track_id;
+  return result;
+end $$;
+
+-- The city map: per area, how many are on air now and its number one song this week. Counts and songs
+-- only, never who; an area shows people only with 2+ on air, and a song only once 2+ people played it.
+create or replace function public.get_city_map() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare at bigint := app.now_ms(); result jsonb;
+begin
+  perform app.need_me();
+  with live as (
+    select pl.area_id, count(distinct pl.user_id)::int as n
+    from app.plays pl join app.profiles u on u.id = pl.user_id
+    where pl.area_id is not null and pl.started_at > at - 7200000 and u.sharing and not u.seeded
+    group by pl.area_id having count(distinct pl.user_id) >= 2
+  ), week as (
+    select distinct on (pl.area_id) pl.area_id, pl.track_id, count(distinct pl.user_id)::int as people
+    from app.plays pl join app.profiles u on u.id = pl.user_id
+    where pl.area_id is not null and pl.started_at > at - 7 * 86400000::bigint and not u.seeded
+    group by pl.area_id, pl.track_id having count(distinct pl.user_id) >= 2
+    order by pl.area_id, count(distinct pl.user_id) desc, max(pl.started_at) desc
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+      'areaId', coalesce(l.area_id, w.area_id), 'onAir', coalesce(l.n, 0),
+      'top', case when w.track_id is null then null else jsonb_build_object('track', app.track_json(t), 'people', w.people) end)), '[]'::jsonb)
+  into result
+  from live l full join week w on w.area_id = l.area_id left join app.tracks t on t.id = w.track_id;
   return result;
 end $$;
 
@@ -1938,8 +1976,84 @@ language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); u text := nullif(trim(coalesce(p_user, '')), '');
 begin
   if u is not null and u !~ '^[A-Za-z][A-Za-z0-9_-]{1,14}$' then raise exception 'bad-username'; end if;
-  update app.profiles set lastfm_user = u, lastfm_key = null, lastfm_track = null where id = v and lastfm_user is distinct from u;
+  update app.profiles set lastfm_user = u, lastfm_key = null, lastfm_track = null, lastfm_top = null, lastfm_top_at = 0
+    where id = v and lastfm_user is distinct from u;
 end $$;
+
+-- The songs someone shows in earshot: their room (not the guestbook: those are visitors' picks) and, while
+-- their room's "recently played" is showing, what they played on air in the last 90 days. Never off-air listening.
+create or replace function app.shown_tracks(p text) returns setof text
+language sql stable set search_path = '' as $$
+  with doc as (select r.doc from app.rooms r where r.user_id = p),
+  secs as (select s.value as s from doc, jsonb_array_elements(doc.doc -> 'sections') s)
+  select e.value ->> 'trackId' from secs, jsonb_array_elements(case when s ->> 'kind' = 'intro' then s -> 'songs' else '[]'::jsonb end) e
+  union select s ->> 'trackId' from secs where s ->> 'kind' = 'pinned'
+  union select t.value #>> '{}' from secs, jsonb_array_elements(case when s ->> 'kind' in ('wall', 'shelf') then s -> 'trackIds' else '[]'::jsonb end) t
+  union select n.value ->> 'trackId' from secs, jsonb_array_elements(case when s ->> 'kind' = 'liner' then s -> 'notes' else '[]'::jsonb end) n
+  union select pl.track_id from app.plays pl
+    where pl.user_id = p and pl.on_air and pl.started_at > app.now_ms() - 90 * 86400000::bigint
+      and not exists (select 1 from secs where s ->> 'kind' = 'recent' and s ->> 'visibility' = 'hidden')
+      and (not exists (select 1 from doc) or exists (select 1 from secs where s ->> 'kind' = 'recent'))
+$$;
+
+-- How much your taste and theirs overlap. Each side is their Last.fm top artists of the past year when
+-- they've linked it (10+ artists), else the artists they show in earshot. Score: shared artists over the
+-- smaller list, square-rooted so a handful in common already reads as something. confidence says how
+-- much it's based on: none (fewer than 3 artists on a side, no score), thin (under 20) or solid.
+create or replace function public.get_taste_match(p_person text) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare v text := app.need_me(); me app.profiles; them app.profiles; a text[]; b text[]; a_fm boolean; b_fm boolean;
+  shared text[]; n int; small int; same text;
+begin
+  select * into them from app.profiles where id = p_person;
+  if not found or p_person = v or app.blocked(v, p_person) then return null; end if;
+  select * into me from app.profiles where id = v;
+  a_fm := coalesce(cardinality(me.lastfm_top), 0) >= 10;
+  b_fm := coalesce(cardinality(them.lastfm_top), 0) >= 10;
+  a := case when a_fm then me.lastfm_top
+            else array(select distinct t.artist from app.shown_tracks(v) s join app.tracks t on t.id = s) end;
+  b := case when b_fm then them.lastfm_top
+            else array(select distinct t.artist from app.shown_tracks(p_person) s join app.tracks t on t.id = s) end;
+  -- their artists that you have too, in their order (their most-played first, with Last.fm)
+  shared := array(select x.name from unnest(b) with ordinality x(name, i)
+                  where lower(x.name) in (select lower(y) from unnest(a) y) order by x.i);
+  n := (select count(distinct lower(s)) from unnest(shared) s);
+  small := least((select count(distinct lower(x)) from unnest(a) x), (select count(distinct lower(x)) from unnest(b) x));
+  select t.title into same from app.tracks t
+    where t.id in (select * from app.shown_tracks(v)) and t.id in (select * from app.shown_tracks(p_person)) limit 1;
+  return jsonb_build_object(
+    'score', case when small >= 3 then round(100 * sqrt(n::numeric / small))::int end,
+    'basis', case when a_fm and b_fm then 'lastfm' else 'earshot' end,
+    'confidence', case when small < 3 then 'none' when small < 20 then 'thin' else 'solid' end,
+    'shared', to_jsonb(coalesce(shared[1:3], '{}'::text[])),
+    'sameSong', same);
+end $$;
+
+-- People whose Last.fm top artists are over a day old, oldest first, marked so overlapping runs split them.
+create or replace function public.lastfm_top_due(p_limit integer) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare result jsonb;
+begin
+  with due as (
+    select id from app.profiles
+    where lastfm_user is not null and not seeded and lastfm_top_at < app.now_ms() - 86400000
+    order by lastfm_top_at limit greatest(1, least(coalesce(p_limit, 20), 100))
+    for update skip locked
+  ), stamped as (
+    update app.profiles p set lastfm_top_at = app.now_ms() from due where p.id = due.id
+    returning p.id, p.lastfm_user
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'user', lastfm_user)), '[]'::jsonb) into result from stamped;
+  return result;
+end $$;
+
+-- Store someone's Last.fm top artists (at most 50, each trimmed).
+create or replace function public.lastfm_set_top(p_id text, p_artists text[]) returns void
+language sql security definer set search_path = '' as $$
+  update app.profiles set lastfm_top = (
+      select array_agg(left(trim(a), 200) order by n) from unnest(p_artists[1:50]) with ordinality as x(a, n) where trim(a) <> '')
+  where id = p_id and lastfm_user is not null
+$$;
 
 -- The next people to check, longest-waiting first, marked as checked so overlapping runs split the work.
 create or replace function public.lastfm_due(p_limit integer) returns jsonb
@@ -2003,3 +2117,6 @@ grant execute on function public.join_waitlist(text, text, text) to anon, authen
 revoke execute on function public.lastfm_due(integer) from authenticated;
 revoke execute on function public.lastfm_set(text, text, jsonb) from authenticated;
 grant execute on function public.lastfm_due(integer), public.lastfm_set(text, text, jsonb) to service_role;
+revoke execute on function public.lastfm_top_due(integer) from authenticated;
+revoke execute on function public.lastfm_set_top(text, text[]) from authenticated;
+grant execute on function public.lastfm_top_due(integer), public.lastfm_set_top(text, text[]) to service_role;

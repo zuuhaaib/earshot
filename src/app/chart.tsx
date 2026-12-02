@@ -1,8 +1,10 @@
 /** This week's chart for your area: songs, ranked by how many different people played them here. No names. */
 import React from 'react';
 import { ScrollView, View } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLive, useSession } from '@/data';
+import { areaById } from '@/data/areas';
 import { colors } from '@/theme';
 import { BackLink, TrackRow } from '@/ui/Field';
 import { Card, Heading, Paper, Stamp, Txt } from '@/ui/print';
@@ -10,9 +12,11 @@ import { DashedRule } from '@/ui/SongCard';
 
 export default function ChartScreen() {
   const insets = useSafeAreaInsets();
+  // area: another neighbourhood's chart, opened from the city map; otherwise yours
+  const { area: other } = useLocalSearchParams<{ area?: string }>();
   const { data: session } = useSession();
-  const { data: chart, loading } = useLive((a) => a.getAreaChart(), ['nearby', 'session']);
-  const area = session?.area?.name ?? 'your area';
+  const { data: chart, loading } = useLive((a) => a.getAreaChart(other), ['nearby', 'session'], [other]);
+  const area = other ? areaById(other).name : (session?.area?.name ?? 'your area');
 
   return (
     <Paper>

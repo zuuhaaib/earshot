@@ -47,9 +47,6 @@ export function RoomLinkCard() {
       <Txt variant="body" style={{ marginTop: 8 }}>
         Anyone on earshot who opens it lands in your room, and can send you a song from there, wherever they are.
       </Txt>
-      <Txt variant="small" tone="soft" style={{ marginTop: 8 }}>
-        It only works while this is on, and never for people you’ve blocked. It shows your room, never where you are.
-      </Txt>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 14 }}>
         <PosterButton label={busy ? 'one moment…' : on ? 'turn it off' : 'turn it on'} kind={on ? 'plain' : 'primary'} small disabled={busy} onPress={flip} />
         {on ? <PosterButton label="share it" small onPress={() => Share.share({ message: link, url: link }).catch(() => {})} /> : null}

@@ -30,7 +30,7 @@ export function readProblem(json: unknown): LastfmProblem | null {
   if (code === undefined) return null;
   if (code === 6 || code === 7) return 'no-such-user';
   if (code === 17) return 'private'; // they've hidden their recent listening
-  if (code === 4 || code === 10 || code === 26) return 'bad-key';
+  if (code === 4 || code === 10 || code === 26 || code === 33) return 'bad-key'; // 33: the key's owner needs Last.fm Pro
   if (code === 29) return 'busy';
   return 'network';
 }

@@ -54,24 +54,46 @@ describe('rooms only show what you played on air', () => {
 });
 
 describe('changing area', () => {
-  test('moving is fine, but not more than once every five minutes or twelve times a day', async () => {
+  test('visiting a picked spot: not more than once every five minutes or twelve times a day', async () => {
     const api = await freshDb({ seed: false });
-    await api.signUp({ handle: 'mover' });
-    await api.rpc('set_area', QW); // the first placing isn't a move
-    await api.rpc('set_area', QW); // nor is staying put
-    await api.rpc('set_area', { p_area: 'to-annex', p_source: 'gps' });
-    assert.equal(await api.fails('set_area', { p_area: 'to-danforth', p_source: 'gps' }), 'moving-too-fast');
-    assert.equal(await api.fails('set_area', { p_area: 'to-danforth', p_source: 'gps' }), 'moving-too-fast', 'claiming GPS does not get round it');
+    await api.signUp({ handle: 'visitor' });
+    const pick = (area) => api.fails('set_area', { p_area: area, p_source: 'picked' });
+    await pick('to-queen-west'); // the first placing isn't a move
+    assert.equal(await pick('to-queen-west'), null, 'nor is staying put');
+    assert.equal(await pick('to-annex'), null);
+    assert.equal(await pick('to-danforth'), 'moving-too-fast');
 
     const areas = ['to-downtown', 'to-kensington', 'to-yorkville', 'to-little-italy', 'to-liberty', 'to-parkdale', 'to-roncy', 'to-junction', 'to-st-clair', 'to-leslieville', 'to-danforth', 'to-beaches'];
     let moved = 1;
     for (const area of areas) {
       await api.clock.advance(6 * MIN);
-      if ((await api.fails('set_area', { p_area: area, p_source: 'gps' })) === null) moved++;
+      if ((await pick(area)) === null) moved++;
     }
-    assert.equal(moved, 12, 'twelve moves in a day');
+    assert.equal(moved, 12, 'twelve visits in a day');
     await api.clock.advance(24 * 60 * MIN);
-    assert.equal(await api.fails('set_area', { p_area: 'to-annex', p_source: 'gps' }), null, 'a new day');
+    assert.equal(await pick('to-annex'), null, 'a new day');
+  });
+
+  test('your location moves more freely: once a minute, a hundred a day, and it does not use up visits', async () => {
+    const api = await freshDb({ seed: false });
+    await api.signUp({ handle: 'commuter' });
+    const go = (area) => api.fails('set_area', { p_area: area, p_source: 'gps' });
+    await go('to-parkdale');
+    assert.equal(await go('to-queen-west'), null);
+    assert.equal(await go('to-kensington'), 'moving-too-fast', 'not twice in one minute');
+    await api.clock.advance(MIN + 1);
+    assert.equal(await go('to-kensington'), null, 'a streetcar ride along Queen is fine');
+    assert.equal(await api.fails('set_area', { p_area: 'to-annex', p_source: 'picked' }), null, 'visits have their own allowance');
+
+    for (let i = 0; i < 110; i++) {
+      await api.clock.advance(MIN + 1);
+      await go(i % 2 ? 'to-downtown' : 'to-liberty');
+    }
+    const moves = await api.db.query("select count(*)::int as n from app.area_moves where source = 'gps'");
+    assert.equal(moves.rows[0].n, 100, 'a hundred location moves in a day');
+    const here = (await api.rpc('get_session')).areaId;
+    await api.clock.advance(MIN + 1);
+    assert.equal(await go(here === 'to-liberty' ? 'to-downtown' : 'to-liberty'), 'moving-too-fast', 'the hundred-and-first is refused');
   });
 });
 

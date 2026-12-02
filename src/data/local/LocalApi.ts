@@ -14,6 +14,7 @@ import { Simulator, type SimHost } from '@/sim/simulator';
 import { AuthError, SendError, type EarshotApi, type Topic } from '../api';
 import { areaById, cities, REGION } from '../areas';
 import { NOTIFY_ALL_ON } from '../types';
+import { scoreTaste } from '../taste';
 import type {
   AdoptedAccount,
   ArtistHeat,
@@ -27,6 +28,8 @@ import type {
   GuestbookEntry,
   Inbox,
   Link,
+  MapArea,
+  TasteMatch,
   NewAccount,
   Person,
   ProfileEdit,
@@ -621,8 +624,38 @@ export class LocalApi implements EarshotApi, SimHost {
   }
 
   /** The same chart as the server's get_area_chart, worked out from this phone's plays. */
-  async getAreaChart(): Promise<ChartEntry[]> {
-    const area = await this.meta('area_id');
+  /** The same city map as the server's get_city_map. (Here the residents count: they're who lives on this phone.) */
+  async getCityMap(): Promise<MapArea[]> {
+    const at = this.now();
+    const rows = await this.db.all<TrackRow & { user_id: string; area_id: string; started_at: number; sharing: number }>(
+      `SELECT ${TRACK_COLS}, p.user_id, p.area_id, p.started_at, u.sharing FROM plays p
+         JOIN tracks t ON t.id = p.track_id JOIN users u ON u.id = p.user_id
+        WHERE p.area_id IS NOT NULL AND p.started_at > ?`,
+      [at - 7 * 86_400_000],
+    );
+    const areas = new Map<string, { live: Set<string>; songs: Map<string, { track: Track; people: Set<string>; lastAt: number }> }>();
+    for (const r of rows) {
+      const a = areas.get(r.area_id) ?? { live: new Set(), songs: new Map() };
+      areas.set(r.area_id, a);
+      if (r.sharing && r.started_at > at - 7_200_000) a.live.add(r.user_id);
+      const s = a.songs.get(r.track_id) ?? { track: toTrack(r), people: new Set(), lastAt: 0 };
+      a.songs.set(r.track_id, s);
+      s.people.add(r.user_id);
+      s.lastAt = Math.max(s.lastAt, r.started_at);
+    }
+    const out: MapArea[] = [];
+    for (const [areaId, a] of areas) {
+      const best = [...a.songs.values()]
+        .filter((s) => s.people.size >= 2)
+        .sort((x, y) => y.people.size - x.people.size || y.lastAt - x.lastAt)[0];
+      const onAir = a.live.size >= 2 ? a.live.size : 0;
+      if (onAir || best) out.push({ areaId, onAir, top: best ? { track: best.track, people: best.people.size } : null });
+    }
+    return out;
+  }
+
+  async getAreaChart(areaId?: string): Promise<ChartEntry[]> {
+    const area = areaId ?? (await this.meta('area_id'));
     const me = await this.meta('current_user');
     if (!area || !me) return [];
     const day = 86_400_000;
@@ -1322,6 +1355,32 @@ export class LocalApi implements EarshotApi, SimHost {
       JSON.stringify(room),
       this.now(),
     ]);
+  }
+
+  /** The same taste match as the server's, from what both people show in their rooms. */
+  async getTasteMatch(personId: string): Promise<TasteMatch | null> {
+    const me = await this.meta('current_user');
+    if (!me || me === personId) return null;
+    const [mine, theirs] = await Promise.all([this.shownTracks(me), this.shownTracks(personId)]);
+    if (!mine || !theirs) return null; // unknown, or a block in the way
+    const artists = (ts: Track[]) => [...new Set(ts.map((t) => t.artist))];
+    const same = theirs.find((t) => mine.some((m) => m.id === t.id));
+    return scoreTaste(artists(mine), artists(theirs), 'earshot', same?.title ?? null);
+  }
+
+  /** The songs someone shows in their room: not the guestbook (visitors' picks), and recent plays only while shown. */
+  private async shownTracks(personId: string): Promise<Track[] | null> {
+    const view = await this.getRoom(personId);
+    if (!view) return null;
+    const ids: string[] = [];
+    for (const s of view.room.sections) {
+      if (s.kind === 'intro') ids.push(...s.songs.map((x) => x.trackId));
+      else if (s.kind === 'pinned' && s.trackId) ids.push(s.trackId);
+      else if (s.kind === 'wall' || s.kind === 'shelf') ids.push(...s.trackIds);
+      else if (s.kind === 'liner') ids.push(...s.notes.flatMap((n) => (n.trackId ? [n.trackId] : [])));
+      else if (s.kind === 'recent' && s.visibility === 'shown') ids.push(...s.trackIds);
+    }
+    return ids.map((id) => view.tracks[id]).filter((t): t is Track => !!t);
   }
 
   async getRoom(personId: string): Promise<RoomView | null> {

@@ -17,10 +17,9 @@ import { Card, Heading, Paper, PosterButton, Stamp, Txt } from '@/ui/print';
 import { useSlip } from '@/ui/Slip';
 
 const PROMISES = [
-  'earshot checks your location only while the app is open: when you turn sharing on, and when you pull down to refresh Nearby. Never in the background.',
-  'It turns that into a neighbourhood-sized area, like “Queen West”, and discards the exact coordinates straight away. They are never saved, never sent anywhere, and never shown to anyone, including you.',
-  'People nearby see that you’re around and what you’re playing. They never see where you are or how far away.',
-  'Turn sharing off and you disappear from Nearby immediately.',
+  'Only while earshot is open. Never in the background.',
+  'Your phone turns it into a neighbourhood name, like “Queen West”. Your exact location is never saved or sent.',
+  'People nearby see what you’re playing, never where you are. Sharing off, and you’re gone from Nearby.',
 ];
 
 export default function PlaceScreen() {
@@ -52,7 +51,9 @@ export default function PlaceScreen() {
     } catch (e) {
       setNotice(
         e instanceof Error && e.message === 'moving-too-fast'
-          ? 'You’ve changed spots a lot just now. So nobody can hop round every neighbourhood looking for someone, you can move once every 5 minutes and 12 times a day. Try again in a bit.'
+          ? source === 'gps'
+            ? 'You’ve moved a lot just now. Your location can change neighbourhood once a minute, 100 times a day. Try again in a minute.'
+            : 'You’ve changed spots a lot just now. So nobody can hop round every neighbourhood looking for someone, you can visit a new spot once every 5 minutes and 12 times a day. Try again in a bit.'
           : 'That didn’t save. Try once more.',
       );
       setBusy(false);
@@ -113,7 +114,7 @@ export default function PlaceScreen() {
             </Card>
 
             <Txt variant="hand" tone="soft" style={{ marginTop: 16 }}>
-              that’s the whole policy. we wanted it to fit on a card.
+              the rest is on the privacy page, under You.
             </Txt>
 
             {session?.area ? (
