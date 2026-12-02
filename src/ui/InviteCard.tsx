@@ -36,9 +36,8 @@ export function InviteCard() {
               ) : (
                 <InkLink
                   label="send"
-                  onPress={() =>
-                    Share.share({ message: `Come find me on earshot: ${inviteLink(c.code)}`, url: inviteLink(c.code) }).catch(() => {})
-                  }
+                  // message only: iPhone sends a url as well, which would put the link in twice
+                  onPress={() => Share.share({ message: `Come find me on earshot: ${inviteLink(c.code)}` }).catch(() => {})}
                 />
               )}
             </View>
