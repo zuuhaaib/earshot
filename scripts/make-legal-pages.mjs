@@ -25,6 +25,15 @@ const supabaseUrl = env('EXPO_PUBLIC_SUPABASE_URL').replace(/\/+$/, ''), supabas
 const waitlistOn = supabaseUrl.startsWith('https://') && supabaseKey.length > 0;
 if (!waitlistOn) console.warn('No Supabase URL and publishable key in .env: the home page goes out without the waitlist.');
 
+const APP_STORE = 'https://apps.apple.com/ca/app/id6838103408';
+/** The App Store button, in the same poster style as the app's buttons. */
+const download = () => `<p><a href="${APP_STORE}" style="display:inline-block;margin-top:14px;font:700 17px/1 'Courier New',monospace;letter-spacing:0.04em;color:#FFFDF7;background:#F0502F;border:2px solid #1F2A6B;box-shadow:4px 4px 0 #1F2A6B;padding:14px 20px;text-decoration:none">Get it on the App Store</a></p>
+<p class="meta">iPhone, in Canada for now. Invite-only while it starts in Toronto.</p>`;
+
+/** The demo video (docs/demo.mp4, poster docs/demo.jpg): plays muted on a loop, sound on via its controls. */
+const demo = () => `<video src="demo.mp4" poster="demo.jpg" autoplay muted loop playsinline controls preload="metadata"
+  aria-label="A short video of someone using earshot" style="display:block;width:100%;max-width:300px;aspect-ratio:780/1688;margin:26px auto 6px;background:#F9F3E5;border:2px solid #1F2A6B;border-radius:22px;box-shadow:6px 6px 0 #1F2A6B"></video>`;
+
 const MIN_AGE = 18; // keep in step with MIN_AGE in src/legal/config.ts
 const esc = (s) => s.split('&').join('&amp;').split('<').join('&lt;').split('>').join('&gt;');
 const fill = (s) => esc(s).split('{age}').join(String(MIN_AGE)).split('{email}').join(email ? `<a href="mailto:${esc(email)}">${esc(email)}</a>` : 'the support address (not set up yet)');
@@ -82,8 +91,8 @@ function waitlist() {
 </style>
 <section class="card" aria-labelledby="wl-title">
 <span class="tape" aria-hidden="true"></span>
-<h2 id="wl-title">Join the first pressing</h2>
-<p>earshot is being tested now. Leave your email and you’ll get in before everyone else, as one of the first people on it.</p>
+<h2 id="wl-title">No invite yet?</h2>
+<p>Ask a friend who’s on earshot for a code, or leave your email and we’ll send you one when there’s room.</p>
 <form id="wl" novalidate>
 <label for="wl-email">Email</label>
 <input id="wl-email" type="email" name="email" required maxlength="254" autocomplete="email" inputmode="email">
@@ -153,10 +162,10 @@ writeFileSync(
     {
       title: 'Find out what everyone around you has on.',
       intro: 'earshot is a social music app. Open it anywhere and see what the people nearby are playing, then say hello by sending them a song. It shows that someone is nearby, never where they are.',
-      sections: [{ heading: 'Coming soon', points: ['To iPhone and Android. Questions in the meantime go to {email}.'] }],
+      sections: [{ heading: 'Questions?', points: ['Android is coming later. Anything else, write to {email}.'] }],
     },
     all,
-    waitlistOn ? waitlist() : '',
+    download() + demo() + (waitlistOn ? waitlist() : ''),
   ),
 );
 writeFileSync(join(out, 'CNAME'), 'earshot.lol'); // tells GitHub Pages which domain these pages belong to
@@ -191,10 +200,10 @@ writeFileSync(
     {
       title: 'Nothing playing here.',
       intro: 'That page isn’t on earshot.lol.',
-      sections: [{ heading: 'No earshot yet?', points: ['It’s coming soon to iPhone and Android. Questions in the meantime go to {email}.'] }],
+      sections: [{ heading: 'No earshot yet?', points: ['It’s on the App Store for iPhone, in Canada for now. Android is coming later. Questions go to {email}.'] }],
     },
     [home, ...all],
-    ROOM_LINK,
+    ROOM_LINK + download(),
   ),
 );
 mkdirSync(join(out, '.well-known'), { recursive: true });

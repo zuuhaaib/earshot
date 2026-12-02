@@ -2,6 +2,10 @@
 
 Find out what everyone around you has on.
 
+<a href="https://earshot.lol/demo.mp4"><img src="docs/demo.jpg" width="260" alt="earshot demo video: tap to watch"></a>
+
+[Watch the demo](https://earshot.lol/demo.mp4) (80 seconds, sound on) · [Get it on the App Store](https://apps.apple.com/ca/app/id6838103408)
+
 earshot is a social music app for iPhone and Android. Open it anywhere and see what the people nearby are playing. If you like someone's taste, you say hello by sending them a song. There is no "hey" button. We looked.
 
 It is one codebase, built with Expo (React Native) and TypeScript, with a Supabase backend.

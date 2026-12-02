@@ -33,11 +33,11 @@ export function PushCard() {
     <Card rotate={0.8} style={{ marginTop: 24 }} innerStyle={{ padding: 18 }}>
       <Txt variant="title">Want a tap on the shoulder?</Txt>
       <Txt variant="body" style={{ marginTop: 8 }}>
-        earshot can tell you when someone sends you a song, says yes to yours, or writes to you. Never who’s nearby, and never
-        a no. (One more, only if you switch it on in You: when a song finds its twin nearby.)
+        earshot can tell you when someone sends you a song, says yes to yours, writes to you, or signs your guestbook. Never
+        who’s nearby, and never a no. (One more, only if you switch it on in You: when a song finds its twin nearby.)
       </Txt>
       <Txt variant="small" tone="soft" style={{ marginTop: 8 }}>
-        Messages aren’t quoted in notifications, so nothing private shows on your lock screen.
+        Messages show what they say, so they can appear on your lock screen. Pick which kinds you get under You.
       </Txt>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 16 }}>
         <PosterButton label={busy ? 'asking…' : 'turn on notifications'} small disabled={busy} onPress={turnOn} />
