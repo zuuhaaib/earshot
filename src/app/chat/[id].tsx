@@ -7,6 +7,7 @@ import { Alert, FlatList, KeyboardAvoidingView, Pressable, TextInput, View } fro
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { clearNotificationsFor } from '@/backend/push';
 import { useApi, useLive, usePulse, useSession, type Chat, type ChatMessage } from '@/data';
 import { hitLimit } from '@/data/api';
 import { stopPreview } from '@/music';
@@ -119,10 +120,12 @@ export default function ChatScreen() {
   const [menu, setMenu] = useState(false);
   const [sure, setSure] = useState(false);
 
-  // Seeing it counts as reading it.
+  // Seeing it counts as reading it, and clears this chat's notifications (only this chat's) from the tray.
   const count = chat?.messages.length ?? -1;
   useEffect(() => {
-    if (count >= 0) api.markChatRead(id).catch(() => {});
+    if (count < 0) return;
+    api.markChatRead(id).catch(() => {});
+    clearNotificationsFor(`/chat/${id}`).catch(() => {});
   }, [api, id, count]);
   useEffect(() => () => stopPreview(), []);
 

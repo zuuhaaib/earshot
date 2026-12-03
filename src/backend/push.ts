@@ -54,6 +54,15 @@ export async function turnOnPush(): Promise<boolean> {
   return granted;
 }
 
+/** Take one screen's notifications (e.g. '/chat/abc') out of the tray once it's been read. Everyone else's stay. */
+export async function clearNotificationsFor(url: string): Promise<void> {
+  if (Platform.OS === 'web') return;
+  const shown = await Notifications.getPresentedNotificationsAsync();
+  await Promise.all(
+    shown.filter((n) => n.request.content.data?.url === url).map((n) => Notifications.dismissNotificationAsync(n.request.identifier)),
+  );
+}
+
 /** Mount once in the signed-in app: keeps this phone registered, and opens what a tapped notification points at. */
 export function usePush(userId: string | null) {
   useEffect(() => {
