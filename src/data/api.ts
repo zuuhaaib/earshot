@@ -8,6 +8,10 @@
 import type { Track } from '@/music/types';
 import type {
   AdoptedAccount,
+  Brackets,
+  TalkComment,
+  NominateResult,
+  VoteResult,
   ArtistSpace,
   Chat,
   ChartEntry,
@@ -169,6 +173,19 @@ export interface EarshotApi {
   removePost(postId: string): Promise<void>;
   /** Move home. Your city feed changes; where your phone is does not come into it. */
   setHomeCity(city: string): Promise<void>;
+
+  // ---- community brackets ----------------------------------------------
+  /** The bracket on now (or just finished) and the next one taking nominations. Either may be null. */
+  getBrackets(): Promise<Brackets>;
+  /** One vote per matchup while its round is open. It can't be changed. */
+  voteBracket(matchupId: string, entryId: string): Promise<VoteResult>;
+  /** Nominate for the next bracket. If it's already in, this backs it instead. */
+  nominate(bracketId: string, track: Track): Promise<NominateResult>;
+  backNomination(nominationId: string, on: boolean): Promise<void>;
+  /** What people are saying under a matchup, oldest first. */
+  getMatchupTalk(matchupId: string): Promise<TalkComment[]>;
+  /** Comment under a matchup, or reply to a comment. Throws 'too-many' past the daily limit. */
+  talkOnMatchup(matchupId: string, body: string, parentId: string | null): Promise<void>;
 
   // ---- artists' local rooms -------------------------------------------
   /**

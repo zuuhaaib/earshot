@@ -320,4 +320,62 @@ export type ReportReason = 'harassment' | 'hate' | 'sexual' | 'spam' | 'imperson
  * What a report is about, beyond the person: a chat with them or one message in
  * it, one of their city posts, a thread they started or one reply, or their room.
  */
-export type ReportContext = { kind: 'chat' | 'message' | 'post' | 'thread' | 'reply' | 'room'; id: string } | null;
+export type ReportContext = { kind: 'chat' | 'message' | 'post' | 'thread' | 'reply' | 'room' | 'comment'; id: string } | null;
+
+// ---- community brackets -----------------------------------------------------
+
+export type BracketKind = 'song' | 'album' | 'artist';
+/** One of the bracket's songs, albums or artists (an artist is shown by one of their songs). Seed 1 is the most backed. */
+export type BracketEntry = { id: string; seed: number; track: Track };
+export type Matchup = {
+  id: string;
+  round: number;
+  slot: number;
+  /** Where it falls in the order of play, from 1. Matchups play one at a time. */
+  play: number;
+  opensAt: number;
+  closesAt: number;
+  a: BracketEntry;
+  b: BracketEntry;
+  /** The entry you voted for, if you have. */
+  picked: string | null;
+  winner: string | null;
+  closed: boolean;
+  /** Share of votes for `a`, 0–100: only once you've voted or it's over, and only if anyone voted. */
+  aPct: number | null;
+  /** How many comments and replies are under it. */
+  talk: number;
+};
+export type Bracket = {
+  id: string;
+  title: string;
+  kind: BracketKind;
+  startsAt: number;
+  roundMs: number;
+  rounds: number;
+  /** How many matchups it has in all. */
+  total: number;
+  /** The matchup open for voting, by `play`; total + 1 once it's over. */
+  playing: number;
+  champion: BracketEntry | null;
+  matchups: Matchup[];
+};
+export type Nomination = { id: string; track: Track; mine: boolean; backed: boolean };
+/** The bracket taking nominations. The top `size` when it starts get in. */
+export type NextBracket = {
+  id: string;
+  title: string;
+  kind: BracketKind;
+  size: number;
+  startsAt: number;
+  /** How many more you can nominate, or null if there's no limit for you. */
+  nomsLeft: number | null;
+  /** Most backed first. */
+  noms: Nomination[];
+};
+export type Brackets = { current: Bracket | null; next: NextBracket | null };
+export type NominateResult = 'ok' | 'backed' | 'too-many' | 'closed';
+export type VoteResult = 'ok' | 'already' | 'not-yet' | 'closed';
+/** Under a matchup: a comment, with replies under it (one level deep). */
+export type TalkReply = { id: string; person: Person; body: string; at: number };
+export type TalkComment = TalkReply & { replies: TalkReply[] };

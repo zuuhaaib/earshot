@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { pushProfile } from '@/backend/sync';
 import { useApi, useLive, usePulse, useSession, type ArtistHeat, type CityPost } from '@/data';
 import { areaById, cities, REGION } from '@/data/areas';
+import { shown } from '@/data/brackets';
 import { colors, tilt } from '@/theme';
 import { Card, Heading, InkLink, Paper, PinBadge, PosterButton, Stamp, Tape, Txt } from '@/ui/print';
 import { CityMap } from '@/ui/CityMap';
@@ -227,6 +228,35 @@ function TonightCard({ areaId, homeCity }: { areaId: string | null; homeCity: st
   );
 }
 
+/** This week's community bracket, or next week's nominations. Hidden when there's neither. */
+function BracketCard() {
+  const { data } = useLive((a) => a.getBrackets(), ['city']);
+  const b = data?.current;
+  const n = data?.next;
+  if (!b && !n) return null;
+  const live = b?.matchups.find((m) => m.play === b.playing);
+  const line = b?.champion
+    ? `We have a winner: ${shown(b.kind, b.champion.track).title}.`
+    : b && live
+      ? `Up now: ${shown(b.kind, live.a.track).title} vs ${shown(b.kind, live.b.track).title}. Go vote.`
+      : 'Nominations are open.';
+  return (
+    <Pressable onPress={() => router.push('/bracket' as Href)} accessibilityRole="button" accessibilityLabel={`${(b ?? n)!.title}: open the bracket`} style={{ marginBottom: 22 }}>
+      <Card rotate={0.6} innerStyle={{ padding: 14 }}>
+        <Txt variant="label" tone="soft">
+          {b ? 'this week’s bracket' : 'next week’s bracket'}
+        </Txt>
+        <Txt variant="title" style={{ marginTop: 4 }}>
+          {(b ?? n)!.title}
+        </Txt>
+        <Txt variant="small" tone="soft" style={{ marginTop: 6, textDecorationLine: 'underline' }}>
+          {line}
+        </Txt>
+      </Card>
+    </Pressable>
+  );
+}
+
 export default function CityScreen() {
   const insets = useSafeAreaInsets();
   const api = useApi();
@@ -292,6 +322,7 @@ export default function CityScreen() {
         ListHeaderComponent={
           <View style={{ marginBottom: 22 }}>
             <TonightCard areaId={session.area?.id ?? null} homeCity={home} />
+            <BracketCard />
             <Txt variant="label" tone="soft">
               The notice board for
             </Txt>

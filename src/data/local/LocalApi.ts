@@ -17,6 +17,10 @@ import { NOTIFY_ALL_ON } from '../types';
 import { scoreTaste } from '../taste';
 import type {
   AdoptedAccount,
+  Brackets,
+  TalkComment,
+  NominateResult,
+  VoteResult,
   ArtistHeat,
   ArtistSpace,
   ChartEntry,
@@ -1028,6 +1032,23 @@ export class LocalApi implements EarshotApi, SimHost {
     await this.write(() => this.markRead(chatId, me, this.now()));
     this.emit('inbox');
   }
+
+  // ---- community brackets: run by earshot's server, so there are none on a phone alone ----
+
+  async getBrackets(): Promise<Brackets> {
+    return { current: null, next: null };
+  }
+  async voteBracket(): Promise<VoteResult> {
+    return 'closed';
+  }
+  async nominate(): Promise<NominateResult> {
+    return 'closed';
+  }
+  async backNomination(): Promise<void> {}
+  async getMatchupTalk(): Promise<TalkComment[]> {
+    return [];
+  }
+  async talkOnMatchup(): Promise<void> {}
 
   // ---- SimHost: residents sending you songs -------------------------------
 

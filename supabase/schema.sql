@@ -325,10 +325,72 @@ create index if not exists invites_by_owner on app.invites (owner_id);
 -- Wrong codes, so nobody can guess their way in.
 create table if not exists app.invite_tries (user_id text not null references app.profiles (id) on delete cascade, tried_at bigint not null);
 
+-- Brackets: a community bracket of songs, albums or artists, while nominations are open for the next one.
+-- Songs compete; people never do. Made with app.make_bracket in the SQL editor (see the brackets section).
+create table if not exists app.brackets (
+  id bigserial primary key,
+  title text not null,
+  kind text not null check (kind in ('song', 'album', 'artist')),
+  size integer not null check (size in (4, 8, 16, 32)), -- the most entries; fewer nominations make it smaller
+  starts_at bigint not null,                             -- nominations close and round 1 opens
+  round_ms bigint not null check (round_ms >= 60000),   -- how long each matchup is open; they play one at a time
+  rounds integer,                                        -- set when it's built at starts_at
+  champion bigint,                                       -- the winning entry, once the final closes
+  created_at bigint not null
+);
+create table if not exists app.bracket_noms (
+  id bigserial primary key,
+  bracket_id bigint not null references app.brackets (id) on delete cascade,
+  item_key text not null,                                -- the song or album id, or 'artist:<name>'
+  track_id text not null references app.tracks (id),
+  nominated_by text references app.profiles (id) on delete set null,
+  created_at bigint not null,
+  unique (bracket_id, item_key)
+);
+create table if not exists app.bracket_backers (
+  nom_id bigint not null references app.bracket_noms (id) on delete cascade,
+  user_id text not null references app.profiles (id) on delete cascade,
+  primary key (nom_id, user_id)
+);
+create table if not exists app.bracket_entries (
+  id bigserial primary key,
+  bracket_id bigint not null references app.brackets (id) on delete cascade,
+  seed integer not null,
+  track_id text not null references app.tracks (id),
+  unique (bracket_id, seed)
+);
+create table if not exists app.bracket_matchups (
+  id bigserial primary key,
+  bracket_id bigint not null references app.brackets (id) on delete cascade,
+  round integer not null,
+  slot integer not null,
+  a bigint not null references app.bracket_entries (id) on delete cascade,
+  b bigint not null references app.bracket_entries (id) on delete cascade,
+  winner bigint references app.bracket_entries (id) on delete cascade,
+  unique (bracket_id, round, slot)
+);
+create table if not exists app.bracket_votes (
+  matchup_id bigint not null references app.bracket_matchups (id) on delete cascade,
+  user_id text not null references app.profiles (id) on delete cascade,
+  pick bigint not null references app.bracket_entries (id) on delete cascade,
+  primary key (matchup_id, user_id)
+);
+-- Talk under a matchup: comments, and replies under a comment (one level deep).
+create table if not exists app.bracket_talk (
+  id bigint generated always as identity primary key,
+  matchup_id bigint not null references app.bracket_matchups (id) on delete cascade,
+  user_id text not null references app.profiles (id) on delete cascade,
+  parent_id bigint references app.bracket_talk (id) on delete cascade,
+  body text not null,
+  created_at bigint not null
+);
+create index if not exists bracket_talk_by_matchup on app.bracket_talk (matchup_id, created_at);
+create index if not exists bracket_talk_by_user on app.bracket_talk (user_id, created_at);
+
 do $$
 declare t text;
 begin
-  foreach t in array array['profiles','tracks','plays','saves','requests','messages','chat_reads','rooms','posts','threads','replies','presence','tastes','openers','sim_state','blocks','reports','chat_hides','push_tokens','song_matches','area_moves','waitlist','chat_mutes','config','invites','invite_tries']
+  foreach t in array array['profiles','tracks','plays','saves','requests','messages','chat_reads','rooms','posts','threads','replies','presence','tastes','openers','sim_state','blocks','reports','chat_hides','push_tokens','song_matches','area_moves','waitlist','chat_mutes','config','invites','invite_tries','brackets','bracket_noms','bracket_backers','bracket_entries','bracket_matchups','bracket_votes','bracket_talk']
   loop
     execute format('alter table app.%I enable row level security', t);
   end loop;
@@ -1555,6 +1617,9 @@ begin
     copy := copy || coalesce((select jsonb_build_object('kind', 'reply', 'id', cid, 'thread', r.thread_id::text, 'title', t.title, 'body', r.body, 'track', r.track_id)
                               from app.replies r join app.threads t on t.id = r.thread_id
                               where r.id = cid::bigint and r.user_id = p_person), '{}'::jsonb);
+  elsif kind = 'comment' and cid ~ '^[0-9]+$' then
+    copy := copy || coalesce((select jsonb_build_object('kind', 'comment', 'id', cid, 'matchup', c.matchup_id::text, 'body', c.body)
+                              from app.bracket_talk c where c.id = cid::bigint and c.user_id = p_person), '{}'::jsonb);
   elsif kind = 'post' and cid ~ '^[0-9]+$' then
     copy := copy || coalesce((select jsonb_build_object('kind', 'post', 'id', cid, 'note', p.note, 'track', p.track_id)
                               from app.posts p where p.id = cid::bigint and p.user_id = p_person), '{}'::jsonb);
@@ -2230,6 +2295,303 @@ begin
   update app.profiles set member = true where id = v;
   return 'ok';
 end $$;
+
+-- ---------------------------------------------------------------------------
+-- brackets
+-- ---------------------------------------------------------------------------
+-- A bracket takes nominations until starts_at. Then the most-backed ones (16, say) are seeded 1 to 16
+-- by backing and play head to head, one matchup at a time, each open for round_ms: round 1 in order,
+-- then round 2, and so on to the final. One vote per matchup, the most votes go through, a tie goes to
+-- the better seed. Each matchup has its own talk underneath. Nominations for the next bracket run alongside.
+-- There's no timer: every bracket call first catches up on whatever has come due (app.bracket_tick).
+--
+-- In the SQL editor:
+--   select app.make_bracket('Tyler, the Creator songs', 'song', now() + interval '1 day');
+--   select app.make_bracket('2026 albums', 'album', now() + interval '8 days', 8, 24);  -- 8 albums, a matchup a day: 7 days
+--   select app.remove_bracket_talk(<id>);           -- take down a comment (and its replies)
+--   select app.make_bracket_host('yourhandle');   -- no limit on your own nominations
+
+-- Hosts nominate as much as they like, to fill a bracket themselves.
+create or replace function app.is_bracket_host(p text) returns boolean
+language sql stable set search_path = '' as $$
+  select coalesce((select value ? p from app.config where key = 'bracket_hosts'), false)
+$$;
+
+create or replace function app.make_bracket_host(p_handle text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare pid text;
+begin
+  select id into pid from app.profiles where handle = lower(trim(p_handle));
+  if pid is null then return 'no one has that handle'; end if;
+  insert into app.config (key, value) values ('bracket_hosts', jsonb_build_array(pid))
+    on conflict (key) do update set value = case when app.config.value ? pid then app.config.value else app.config.value || jsonb_build_array(pid) end;
+  return 'host: ' || lower(trim(p_handle));
+end $$;
+
+create or replace function app.make_bracket(p_title text, p_kind text, p_starts timestamptz, p_size integer default 8, p_round_hours numeric default 24)
+returns bigint
+language sql security definer set search_path = '' as $$
+  insert into app.brackets (title, kind, size, starts_at, round_ms, created_at)
+  values (trim(p_title), p_kind, p_size, (extract(epoch from p_starts) * 1000)::bigint, (p_round_hours * 3600000)::bigint, app.now_ms())
+  returning id
+$$;
+
+-- p_round_hours is how long each matchup is open. A bracket of n takes n - 1 of them.
+-- Take a nomination out (it can't be undone), e.g. a joke entry.
+create or replace function app.remove_nomination(p_nom bigint) returns void
+language sql security definer set search_path = '' as $$
+  delete from app.bracket_noms where id = p_nom
+$$;
+
+-- Seeds in bracket order, so 1 meets 16, 8 meets 9, and 1 and 2 can only meet in the final.
+create or replace function app.seed_order(n integer) returns integer[]
+language plpgsql immutable as $$
+declare o integer[] := array[1]; nxt integer[]; s integer; len integer;
+begin
+  while array_length(o, 1) < n loop
+    len := array_length(o, 1) * 2;
+    nxt := '{}';
+    foreach s in array o loop nxt := nxt || s || (len + 1 - s); end loop;
+    o := nxt;
+  end loop;
+  return o;
+end $$;
+
+-- Nominations close: seed the bracket from the most-backed (earliest first on a tie), and open round 1.
+-- Fewer than 4 nominations: give it another day.
+create or replace function app.bracket_build(br app.brackets, p_now bigint) returns void
+language plpgsql set search_path = '' as $$
+declare have integer; n integer := 4; r integer := 2; ord integer[];
+begin
+  select count(*) into have from app.bracket_noms where bracket_id = br.id;
+  if have < 4 then
+    update app.brackets set starts_at = p_now + 86400000 where id = br.id;
+    return;
+  end if;
+  while n * 2 <= least(have, br.size) loop n := n * 2; r := r + 1; end loop;
+  insert into app.bracket_entries (bracket_id, seed, track_id)
+    select br.id, row_number() over (order by x.backers desc, x.created_at, x.id), x.track_id
+    from (select nm.id, nm.track_id, nm.created_at, (select count(*) from app.bracket_backers bb where bb.nom_id = nm.id) as backers
+          from app.bracket_noms nm where nm.bracket_id = br.id
+          order by backers desc, nm.created_at, nm.id limit n) x;
+  ord := app.seed_order(n);
+  insert into app.bracket_matchups (bracket_id, round, slot, a, b)
+    select br.id, 1, i, ea.id, eb.id
+    from generate_series(1, n / 2) i
+    join app.bracket_entries ea on ea.bracket_id = br.id and ea.seed = ord[2 * i - 1]
+    join app.bracket_entries eb on eb.bracket_id = br.id and eb.seed = ord[2 * i];
+  update app.brackets set rounds = r where id = br.id;
+end $$;
+
+-- Where a matchup falls in the order of play, from 1: round 1's in slot order, then round 2's, up to the final.
+create or replace function app.matchup_play(p_rounds integer, p_round integer, p_slot integer) returns integer
+language sql immutable as $$
+  select (1 << p_rounds) - (1 << (p_rounds - p_round + 1)) + p_slot
+$$;
+
+-- Catch up: build brackets whose nominations have closed, and settle every matchup whose time is up.
+create or replace function app.bracket_tick(p_now bigint) returns void
+language plpgsql set search_path = '' as $$
+declare br app.brackets; k integer; r integer; s integer; m integer;
+begin
+  perform pg_advisory_xact_lock(7240411); -- one catch-up at a time
+  for br in select * from app.brackets where champion is null and starts_at <= p_now order by id loop
+    if br.rounds is null then
+      perform app.bracket_build(br, p_now);
+      select * into br from app.brackets where id = br.id;
+      if br.rounds is null then continue; end if;
+    end if;
+    for k in 1 .. (1 << br.rounds) - 1 loop
+      exit when br.starts_at + k * br.round_ms > p_now; -- this one is still open
+      r := 1; s := k; m := 1 << (br.rounds - 1);
+      while s > m loop s := s - m; r := r + 1; m := m / 2; end loop;
+      update app.bracket_matchups mu set winner = (
+        select case when c.va > c.vb then mu.a when c.vb > c.va then mu.b
+                    when (select seed from app.bracket_entries where id = mu.a) < (select seed from app.bracket_entries where id = mu.b) then mu.a
+                    else mu.b end
+        from (select count(*) filter (where v.pick = mu.a) as va, count(*) filter (where v.pick = mu.b) as vb
+              from app.bracket_votes v where v.matchup_id = mu.id) c)
+      where mu.bracket_id = br.id and mu.round = r and mu.slot = s and mu.winner is null;
+      if r = br.rounds then
+        update app.brackets set champion = (select winner from app.bracket_matchups where bracket_id = br.id and round = r and slot = 1)
+          where id = br.id;
+      elsif s % 2 = 0 then
+        -- both halves of a pair are settled: their winners meet in the next round
+        insert into app.bracket_matchups (bracket_id, round, slot, a, b)
+          select br.id, r + 1, s / 2, e.winner, o.winner
+          from app.bracket_matchups e
+          join app.bracket_matchups o on o.bracket_id = e.bracket_id and o.round = r and o.slot = s
+          where e.bracket_id = br.id and e.round = r and e.slot = s - 1
+          on conflict (bracket_id, round, slot) do nothing;
+      end if;
+    end loop;
+  end loop;
+end $$;
+
+create or replace function app.entry_json(e app.bracket_entries) returns jsonb
+language sql stable set search_path = '' as $$
+  select jsonb_build_object('id', e.id::text, 'seed', e.seed, 'track', app.track_by_id(e.track_id))
+$$;
+
+-- One matchup. The split shows once you've voted in it, or once it's over; never as numbers of people.
+drop function if exists app.matchup_json(app.bracket_matchups, text, boolean);
+create or replace function app.matchup_json(mu app.bracket_matchups, br app.brackets, v text) returns jsonb
+language sql stable set search_path = '' as $$
+  with c as (
+    select count(*) filter (where pick = mu.a) as va, count(*) filter (where pick = mu.b) as vb,
+           max(pick) filter (where user_id = v) as mine
+    from app.bracket_votes where matchup_id = mu.id),
+  p as (select app.matchup_play(br.rounds, mu.round, mu.slot) as n)
+  select jsonb_build_object(
+    'id', mu.id::text, 'round', mu.round, 'slot', mu.slot, 'play', p.n,
+    'opensAt', br.starts_at + (p.n - 1) * br.round_ms, 'closesAt', br.starts_at + p.n * br.round_ms,
+    'a', (select app.entry_json(e) from app.bracket_entries e where e.id = mu.a),
+    'b', (select app.entry_json(e) from app.bracket_entries e where e.id = mu.b),
+    'picked', c.mine::text, 'winner', mu.winner::text, 'closed', mu.winner is not null,
+    'talk', (select count(*) from app.bracket_talk t where t.matchup_id = mu.id and not app.blocked(v, t.user_id)),
+    'aPct', case when (mu.winner is not null or c.mine is not null) and c.va + c.vb > 0 then round(100.0 * c.va / (c.va + c.vb))::int end)
+  from c, p
+$$;
+
+-- playing: which matchup is open now, counted from 1 in order of play; total + 1 once it's over.
+create or replace function app.bracket_json(br app.brackets, v text, p_now bigint) returns jsonb
+language sql stable set search_path = '' as $$
+  select jsonb_build_object(
+    'id', br.id::text, 'title', br.title, 'kind', br.kind, 'startsAt', br.starts_at, 'roundMs', br.round_ms,
+    'rounds', br.rounds, 'total', (1 << br.rounds) - 1,
+    'playing', least((1 << br.rounds), greatest(1, ((p_now - br.starts_at) / br.round_ms)::int + 1)),
+    'champion', (select app.entry_json(e) from app.bracket_entries e where e.id = br.champion),
+    'matchups', coalesce((
+      select jsonb_agg(app.matchup_json(mu, br, v) order by mu.round, mu.slot)
+      from app.bracket_matchups mu where mu.bracket_id = br.id), '[]'::jsonb))
+$$;
+
+-- The bracket taking nominations: the top 48, most backed first. No counts: just the order, and where the cut is.
+create or replace function app.noms_json(br app.brackets, v text) returns jsonb
+language sql stable set search_path = '' as $$
+  select jsonb_build_object(
+    'id', br.id::text, 'title', br.title, 'kind', br.kind, 'size', br.size, 'startsAt', br.starts_at,
+    'nomsLeft', case when app.is_bracket_host(v) then null
+                     else greatest(0, 3 - (select count(*) from app.bracket_noms where bracket_id = br.id and nominated_by = v))::int end,
+    'noms', coalesce((
+      select jsonb_agg(jsonb_build_object('id', x.id::text, 'track', app.track_by_id(x.track_id), 'mine', x.mine, 'backed', x.backed)
+                       order by x.backers desc, x.created_at, x.id)
+      from (select nm.id, nm.track_id, nm.created_at, coalesce(nm.nominated_by = v, false) as mine,
+                   (select count(*) from app.bracket_backers bb where bb.nom_id = nm.id) as backers,
+                   exists (select 1 from app.bracket_backers bb where bb.nom_id = nm.id and bb.user_id = v) as backed
+            from app.bracket_noms nm where nm.bracket_id = br.id
+            order by backers desc, nm.created_at, nm.id limit 48) x), '[]'::jsonb))
+$$;
+
+-- The bracket on now (or the one that just finished, for three days) and the next one taking nominations.
+create or replace function public.get_brackets() returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); t bigint := app.now_ms(); cur app.brackets; nxt app.brackets;
+begin
+  perform app.bracket_tick(t);
+  select * into cur from app.brackets
+    where rounds is not null and (champion is null or starts_at + ((1 << rounds) - 1) * round_ms > t - 3 * 86400000)
+    order by champion is null desc, starts_at desc limit 1;
+  select * into nxt from app.brackets where rounds is null order by starts_at, id limit 1;
+  return jsonb_build_object(
+    'current', case when cur.id is not null then app.bracket_json(cur, v, t) end,
+    'next', case when nxt.id is not null then app.noms_json(nxt, v) end);
+end $$;
+
+-- One vote per matchup, only while it's the one open, and it can't be changed. Answers 'ok', 'already', 'not-yet' or 'closed'.
+create or replace function public.vote_bracket(p_matchup bigint, p_pick bigint) returns text
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); t bigint := app.now_ms(); mu app.bracket_matchups; br app.brackets;
+begin
+  perform app.need_member();
+  perform app.bracket_tick(t);
+  select * into mu from app.bracket_matchups where id = p_matchup;
+  if not found or p_pick is null or p_pick not in (mu.a, mu.b) then raise exception 'bad-vote'; end if;
+  select * into br from app.brackets where id = mu.bracket_id;
+  if mu.winner is not null or t >= br.starts_at + app.matchup_play(br.rounds, mu.round, mu.slot) * br.round_ms then return 'closed'; end if;
+  if t < br.starts_at + (app.matchup_play(br.rounds, mu.round, mu.slot) - 1) * br.round_ms then return 'not-yet'; end if;
+  insert into app.bracket_votes (matchup_id, user_id, pick) values (mu.id, v, p_pick) on conflict do nothing;
+  return case when found then 'ok' else 'already' end;
+end $$;
+
+-- Nominate a song, album or artist (whichever the bracket is) for the bracket taking nominations.
+-- Answers 'ok'; 'backed' if someone got there first (your nomination backs theirs); 'too-many' after three; 'closed'.
+create or replace function public.nominate(p_bracket bigint, p_track jsonb) returns text
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); t bigint := app.now_ms(); br app.brackets; tid text; k text; nid bigint;
+begin
+  perform app.need_member();
+  select * into br from app.brackets where id = p_bracket;
+  if not found then raise exception 'bad-bracket'; end if;
+  if br.rounds is not null or br.starts_at <= t then return 'closed'; end if;
+  tid := app.put_track(p_track);
+  if (br.kind = 'album') <> (tid like 'itunes-album:%') and br.kind <> 'artist' then raise exception 'bad-track'; end if;
+  k := case br.kind when 'artist' then 'artist:' || lower(trim(p_track ->> 'artist')) else tid end;
+  select id into nid from app.bracket_noms where bracket_id = br.id and item_key = k;
+  if nid is not null then
+    insert into app.bracket_backers (nom_id, user_id) values (nid, v) on conflict do nothing;
+    return 'backed';
+  end if;
+  if not app.is_bracket_host(v) and (select count(*) from app.bracket_noms where bracket_id = br.id and nominated_by = v) >= 3 then
+    return 'too-many';
+  end if;
+  insert into app.bracket_noms (bracket_id, item_key, track_id, nominated_by, created_at) values (br.id, k, tid, v, t) returning id into nid;
+  insert into app.bracket_backers (nom_id, user_id) values (nid, v);
+  return 'ok';
+end $$;
+
+-- Back a nomination, or stop backing it, while nominations are open.
+create or replace function public.back_nomination(p_nom bigint, p_on boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); t bigint := app.now_ms(); br app.brackets;
+begin
+  perform app.need_member();
+  select b.* into br from app.brackets b join app.bracket_noms nm on nm.bracket_id = b.id where nm.id = p_nom;
+  if not found then raise exception 'bad-nomination'; end if;
+  if br.rounds is not null or br.starts_at <= t then raise exception 'closed'; end if;
+  if p_on then
+    insert into app.bracket_backers (nom_id, user_id) values (p_nom, v) on conflict do nothing;
+  else
+    delete from app.bracket_backers where nom_id = p_nom and user_id = v;
+  end if;
+end $$;
+
+-- The talk under a matchup: comments oldest first, each with its replies. Nothing from people you've blocked or who blocked you.
+create or replace function public.get_matchup_talk(p_matchup bigint) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare v text := app.need_me();
+begin
+  return (select coalesce(jsonb_agg(jsonb_build_object(
+      'id', c.id::text, 'person', app.person_by_id(c.user_id), 'body', c.body, 'at', c.created_at,
+      'replies', (select coalesce(jsonb_agg(jsonb_build_object('id', r.id::text, 'person', app.person_by_id(r.user_id), 'body', r.body, 'at', r.created_at)
+                    order by r.created_at, r.id), '[]'::jsonb)
+                  from app.bracket_talk r where r.parent_id = c.id and not app.blocked(v, r.user_id)))
+    order by c.created_at, c.id), '[]'::jsonb)
+  from (select * from app.bracket_talk where matchup_id = p_matchup and parent_id is null and not app.blocked(v, user_id)
+        order by created_at, id limit 300) c);
+end $$;
+
+-- Say something under a matchup, or reply to a comment (a reply to a reply goes under the same comment).
+create or replace function public.talk_on_matchup(p_matchup bigint, p_body text, p_parent bigint) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); body text := trim(coalesce(p_body, '')); parent bigint;
+begin
+  perform app.need_member();
+  if body = '' then return; end if;
+  if (select count(*) from app.bracket_talk where user_id = v and created_at > app.now_ms() - 86400000) >= 60 then raise exception 'too-many'; end if;
+  if not exists (select 1 from app.bracket_matchups where id = p_matchup) then raise exception 'bad-matchup'; end if;
+  if p_parent is not null then
+    select coalesce(t.parent_id, t.id) into parent from app.bracket_talk t where t.id = p_parent and t.matchup_id = p_matchup;
+    if parent is null then raise exception 'comment-gone'; end if;
+  end if;
+  insert into app.bracket_talk (matchup_id, user_id, parent_id, body, created_at) values (p_matchup, v, parent, left(body, 500), app.now_ms());
+end $$;
+
+-- For whoever runs earshot: take down a comment, and the replies under it.
+create or replace function app.remove_bracket_talk(p_id bigint) returns void
+language sql security definer set search_path = '' as $$
+  delete from app.bracket_talk where id = p_id
+$$;
 
 -- ---------------------------------------------------------------------------
 -- who may call what

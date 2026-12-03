@@ -12,6 +12,10 @@ import { areaById } from '../areas';
 import { NOTIFY_ALL_ON } from '../types';
 import type {
   AdoptedAccount,
+  Brackets,
+  TalkComment,
+  NominateResult,
+  VoteResult,
   ArtistSpace,
   Chat,
   ChartEntry,
@@ -364,6 +368,27 @@ export class CloudApi implements EarshotApi {
   }
   setChatMuted(chatId: string, on: boolean) {
     return this.write<void>('set_chat_muted', { p_chat: chatId, p_on: on }, 'inbox');
+  }
+
+  // ---- community brackets -------------------------------------------------
+
+  getBrackets() {
+    return this.read<Brackets>('get_brackets');
+  }
+  voteBracket(matchupId: string, entryId: string) {
+    return this.write<VoteResult>('vote_bracket', { p_matchup: matchupId, p_pick: entryId }, 'city');
+  }
+  nominate(bracketId: string, track: Track) {
+    return this.write<NominateResult>('nominate', { p_bracket: bracketId, p_track: track }, 'city');
+  }
+  backNomination(nominationId: string, on: boolean) {
+    return this.write<void>('back_nomination', { p_nom: nominationId, p_on: on }, 'city');
+  }
+  getMatchupTalk(matchupId: string) {
+    return this.read<TalkComment[]>('get_matchup_talk', { p_matchup: matchupId });
+  }
+  talkOnMatchup(matchupId: string, body: string, parentId: string | null) {
+    return this.write<void>('talk_on_matchup', { p_matchup: matchupId, p_body: body, p_parent: parentId }, 'city');
   }
 
   // ---- city ---------------------------------------------------------------
