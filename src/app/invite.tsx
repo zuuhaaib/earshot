@@ -25,6 +25,12 @@ export default function InviteScreen() {
   const { code: fromLink } = useLocalSearchParams<{ code?: string }>();
   const { data: session } = useSession();
   const [code, setCode] = useState(fromLink ?? '');
+  // A link tapped while this screen is already open (app in the background) brings a new code: fill it in too.
+  const [linked, setLinked] = useState(fromLink);
+  if (fromLink !== linked) {
+    setLinked(fromLink);
+    if (fromLink) setCode(fromLink);
+  }
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [listed, setListed] = useState(false);
