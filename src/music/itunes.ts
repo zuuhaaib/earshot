@@ -4,7 +4,10 @@ type ItunesSong = {
   trackId: number;
   trackName: string;
   artistName: string;
+  collectionId?: number;
   collectionName?: string;
+  /** The album's artist, when it isn't the song's (features, compilations). */
+  collectionArtistName?: string;
   releaseDate?: string;
   primaryGenreName?: string;
   artworkUrl100: string;
@@ -31,6 +34,14 @@ type ItunesAlbum = {
   primaryGenreName?: string;
   artworkUrl100?: string;
 };
+
+/** The words of a title that matter: no "(Deluxe Edition)", "- Single", or "the". Empty for a title that's all of those. */
+const words = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/\(.*?\)|\[.*?\]| - (single|ep)$/g, ' ')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w && !['the', 'a', 'an', 'and'].includes(w));
 
 /** An album as a record: its own id space, the album's name as the title, no preview clip. */
 export const albumToTrack = (r: ItunesAlbum): Track => ({
@@ -62,13 +73,49 @@ export const itunes: MusicSource = {
   async searchAlbums(query, opts) {
     const q = query.trim();
     if (!q) return [];
-    const url =
-      'https://itunes.apple.com/search?media=music&entity=album&country=CA' +
-      `&limit=${opts?.limit ?? 20}&term=${encodeURIComponent(q)}`;
-    const res = await fetch(url, { signal: opts?.signal });
-    if (!res.ok) throw new Error(`album search failed (${res.status})`);
-    const json = (await res.json()) as { results: ItunesAlbum[] };
-    return json.results.filter((r) => r.collectionId && r.collectionName && r.artworkUrl100).map(albumToTrack);
+    const limit = opts?.limit ?? 20;
+    const get = async <T>(url: string) => {
+      const res = await fetch(url, { signal: opts?.signal });
+      if (!res.ok) throw new Error(`album search failed (${res.status})`);
+      return ((await res.json()) as { results: T[] }).results;
+    };
+    const search = <T>(entity: string, n = limit) =>
+      get<T>(`https://itunes.apple.com/search?media=music&entity=${entity}&country=CA&limit=${n}&term=${encodeURIComponent(q)}`);
+    // Some albums never come up in iTunes' search at all (Death Grips' The Money Store), but they're on the
+    // artist's page. Artist search finds the artist even with the album's name in the query, so: their albums
+    // whose whole title is in the query, or all of them (singles and EPs last) when the query is just their name.
+    const byArtist = async () => {
+      const [artist] = await search<{ artistId: number; artistName: string }>('musicArtist', 1);
+      if (!artist) return [];
+      const all = (await get<ItunesAlbum & { wrapperType: string }>(`https://itunes.apple.com/lookup?id=${artist.artistId}&entity=album&country=CA&limit=200`)).filter(
+        (r) => r.wrapperType === 'collection' && r.collectionName,
+      );
+      const asked = words(q);
+      const name = words(artist.artistName);
+      if (asked.length && asked.every((w) => name.includes(w))) {
+        const small = (r: ItunesAlbum) => / - (single|ep)$/i.test(r.collectionName);
+        return [...all.filter((r) => !small(r)), ...all.filter(small)];
+      }
+      return all.filter((r) => {
+        const title = words(r.collectionName);
+        return title.length > 0 && title.every((w) => asked.includes(w));
+      });
+    };
+    // iTunes' album search matches loosely ("heavy metal" finds the genre, not Cameron Winter's album),
+    // while its song search is sharp: so the albums of the songs it finds come before it.
+    const [named, songs, albums] = await Promise.all([byArtist().catch(() => []), search<ItunesSong>('song'), search<ItunesAlbum>('album')]);
+    const fromSongs = songs.map((r) => ({ ...r, artistName: r.collectionArtistName ?? r.artistName }) as ItunesAlbum);
+    const seen = new Set<string>();
+    return [...named, ...fromSongs, ...albums]
+      .filter((r) => r.collectionId && r.collectionName && r.artworkUrl100)
+      .map(albumToTrack)
+      .filter((t) => {
+        const same = `${t.artist}\n${t.title}`.toLowerCase(); // one edition can have two ids
+        if (seen.has(t.id) || seen.has(same)) return false;
+        seen.add(t.id).add(same);
+        return true;
+      })
+      .slice(0, limit);
   },
   async lookup(sourceId) {
     const res = await fetch(`https://itunes.apple.com/lookup?country=CA&id=${encodeURIComponent(sourceId)}`);

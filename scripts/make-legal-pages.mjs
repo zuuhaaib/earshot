@@ -165,7 +165,7 @@ writeFileSync(
       sections: [{ heading: 'Questions?', points: ['Android is coming later. Anything else, write to {email}.'] }],
     },
     all,
-    download() + demo() + (waitlistOn ? waitlist() : ''),
+    download() + (waitlistOn ? waitlist() : '') + demo(),
   ),
 );
 writeFileSync(join(out, 'CNAME'), 'earshot.lol'); // tells GitHub Pages which domain these pages belong to
