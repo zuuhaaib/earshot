@@ -4,7 +4,8 @@
  * on?" and for choosing a song to send someone.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, View } from 'react-native';
+import { FlatList, View } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { music, stopPreview, type Track } from '@/music';
@@ -74,7 +75,7 @@ export function SongPicker({
           data={rows}
           keyExtractor={(t) => t.id}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
+          keyboardDismissMode="interactive"
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{
             paddingHorizontal: 20,

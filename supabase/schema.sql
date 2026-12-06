@@ -1167,7 +1167,8 @@ language sql stable set search_path = '' as $$
         'id', c.id::text, 'other', app.person_by_id(c.other_id), 'opener', app.track_by_id(c.track_id),
         'last', case when c.last_at is null then null else jsonb_build_object('text', c.last_text, 'mine', c.last_from = v, 'at', c.last_at) end,
         -- a chat you've never opened is news in itself: they said yes
-        'unread', case when c.read_at is null then greatest(1, c.fresh) else c.fresh end)
+        'unread', case when c.read_at is null then greatest(1, c.fresh) else c.fresh end,
+        'muted', exists (select 1 from app.chat_mutes cm where cm.request_id = c.id and cm.user_id = v))
       order by coalesce(c.last_at, c.answered_at, c.created_at) desc), '[]'::jsonb)
   from (
     select q.id, q.track_id, q.answered_at, q.created_at,
@@ -2572,7 +2573,7 @@ begin
   return jsonb_build_object(
     'current', case when cur.id is not null then app.bracket_json(cur, v, t) end,
     'next', case when nxt.id is not null then app.noms_json(nxt, v) end,
-    -- finished brackets, newest first: their talk stays open
+    -- the last few finished brackets, newest first: there to read, no new talk
     'past', (select coalesce(jsonb_agg(jsonb_build_object(
         'id', p.id::text, 'title', p.title, 'kind', p.kind, 'startsAt', p.starts_at,
         'champion', (select app.entry_json(e) from app.bracket_entries e where e.id = p.champion)) order by p.starts_at desc), '[]'::jsonb)

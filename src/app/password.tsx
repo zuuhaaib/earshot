@@ -1,6 +1,7 @@
 /** Change your password, or set one on an account that never had one. */
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, ScrollView } from 'react-native';
+import { ScrollView } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { changePassword as changeCloudPassword, cloudWords } from '@/backend/accounts';
@@ -51,6 +52,7 @@ export default function Password() {
     <Paper>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <ScrollView
+          keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{

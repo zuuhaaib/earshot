@@ -1,6 +1,7 @@
 /** Delete your account for good. Plain words, one deliberate step, no way back. */
 import React, { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, ScrollView } from 'react-native';
+import { ScrollView } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApi, useSession } from '@/data';
@@ -64,6 +65,7 @@ export default function DeleteAccount() {
     <Paper>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <ScrollView
+          keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{

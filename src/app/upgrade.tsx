@@ -4,7 +4,8 @@
  * (room, crate, chats, posts) moves across.
  */
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, ScrollView } from 'react-native';
+import { ScrollView } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApi, useSession } from '@/data';
 import { BackLink, goBack } from '@/ui/Field';
@@ -29,6 +30,7 @@ export default function Upgrade() {
     <Paper>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <ScrollView
+          keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{

@@ -4,7 +4,8 @@
  * screen's save button is pressed.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as Haptics from 'expo-haptics';
@@ -350,6 +351,7 @@ export default function EditSection() {
         <Paper texture={draft.room.theme.texture}>
           <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
             <ScrollView
+              keyboardDismissMode="interactive"
               scrollEnabled={!dragging}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}

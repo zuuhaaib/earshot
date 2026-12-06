@@ -3,7 +3,8 @@
  * optionally with a note (which sends it out as a shared track).
  */
 import React, { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApi, useLive, useSession } from '@/data';
@@ -60,6 +61,7 @@ export default function SetSong() {
       <Paper>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           <ScrollView
+            keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{

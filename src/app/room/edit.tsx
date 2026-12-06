@@ -3,7 +3,8 @@
  * so every change shows up the moment you make it.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as Haptics from 'expo-haptics';
@@ -177,6 +178,7 @@ export default function EditRoom() {
       <Paper texture={theme.texture}>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           <ScrollView
+            keyboardDismissMode="interactive"
             scrollEnabled={!dragging}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}

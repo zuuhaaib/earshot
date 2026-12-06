@@ -99,6 +99,8 @@ export type ChatSummary = {
   opener: Track;
   last: { text: string; mine: boolean; at: number } | null;
   unread: number;
+  /** Only the server keeps mutes; missing from a server that predates this. */
+  muted?: boolean;
 };
 
 export type Inbox = {

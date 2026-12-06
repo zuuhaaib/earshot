@@ -19,7 +19,9 @@ export function Sheet({ spec, onClose }: { spec: SheetSpec | null; onClose: () =
       <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.22)' }} onPress={onClose} accessibilityLabel="Close" accessibilityRole="button" />
       {spec ? (
         <Animated.View
-          entering={SlideInDown.springify().damping(18).stiffness(180)}
+          key={spec.title} // a follow-up sheet (like "are you sure?") slides in fresh
+          // past critically damped (2√stiffness ≈ 35): it eases into place without overshooting
+          entering={SlideInDown.springify().damping(38).stiffness(300)}
           style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 14, paddingBottom: insets.bottom + 14 }}
         >
           <View style={{ width: '100%', maxWidth: 520, alignSelf: 'center' }}>

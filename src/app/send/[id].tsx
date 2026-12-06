@@ -3,7 +3,8 @@
  * no message box until they've accepted one.
  */
 import React, { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -129,7 +130,7 @@ export default function SendSong() {
     return (
       <Paper>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={pad}>
+          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={pad} keyboardDismissMode="interactive">
             <BackLink label="pick something else" onPress={() => setChosen(null)} />
             <Heading style={{ marginTop: 18 }}>{`for ${first.toLowerCase()}`}</Heading>
 

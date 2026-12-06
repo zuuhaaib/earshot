@@ -7,6 +7,7 @@ import { useApi, useLive, usePulse, useSession, type ChatSummary, type SongReque
 import { colors, tilt } from '@/theme';
 import { Card, Heading, Paper, PinBadge, PosterButton, Stamp, Tape, Txt } from '@/ui/print';
 import { PushCard } from '@/ui/PushCard';
+import { Sheet, type SheetSpec } from '@/ui/Sheet';
 import { Sleeve } from '@/ui/Sleeve';
 import { useSlip } from '@/ui/Slip';
 import { ago } from '@/ui/SongPicker';
@@ -97,10 +98,19 @@ function Waiting({ request }: { request: SongRequest }) {
   );
 }
 
-function ChatRow({ chat }: { chat: ChatSummary }) {
+function ChatRow({ chat, onHold }: { chat: ChatSummary; onHold: () => void }) {
   const fresh = chat.unread > 0;
   return (
-    <Pressable onPress={() => openChat(chat.id)} accessibilityRole="button" accessibilityLabel={`Chat with ${chat.other.name}`}>
+    <Pressable
+      onPress={() => openChat(chat.id)}
+      onLongPress={() => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+        onHold();
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={`Chat with ${chat.other.name}`}
+      accessibilityHint="Hold for more: mute, delete, block or report"
+    >
       <Card
         rotate={tilt(chat.id + 'c', 0.8)}
         shadow={4}
@@ -149,9 +159,51 @@ function SentRow({ request }: { request: SongRequest }) {
 
 export default function InboxScreen() {
   const insets = useSafeAreaInsets();
+  const api = useApi();
+  const slip = useSlip();
   const { data: session } = useSession();
   const { data: inbox } = useLive((a) => a.getInbox(), ['inbox', 'session']);
   usePulse(15_000);
+  // one sheet for the held chat; "delete" swaps it for the are-you-sure
+  const [sheet, setSheet] = useState<SheetSpec | null>(null);
+
+  const hold = (c: ChatSummary) => {
+    const first = c.other.name.split(' ')[0];
+    const sure: SheetSpec = {
+      title: `Delete your chat with ${first}?`,
+      note: `It’s cleared on your side only. ${first} isn’t told and keeps their copy.`,
+      actions: [
+        {
+          label: 'delete it',
+          loud: true,
+          onPress: () =>
+            api.deleteChat(c.id).then(
+              () => slip(`Chat deleted on your side. ${first} isn’t told.`),
+              () => slip('Couldn’t delete that. Try again.'),
+            ),
+        },
+      ],
+    };
+    setSheet({
+      title: c.other.name,
+      actions: [
+        ...(api.kind === 'server'
+          ? [
+              {
+                label: c.muted ? 'unmute' : 'mute',
+                onPress: () =>
+                  api.setChatMuted(c.id, !c.muted).then(
+                    () => slip(c.muted ? `Unmuted. You’ll hear when ${first} writes.` : `Muted. ${first}’s messages still arrive, just quietly. They aren’t told.`),
+                    () => slip('That didn’t save. Try again.'),
+                  ),
+              },
+            ]
+          : []),
+        { label: 'delete chat', onPress: () => setSheet(sure) },
+        { label: 'block or report', onPress: () => router.push({ pathname: '/safety/[id]', params: { id: c.other.id, kind: 'chat', cid: c.id } }) },
+      ],
+    });
+  };
 
   if (!session?.me || !inbox) return <Paper />;
   const empty = !inbox.waiting.length && !inbox.chats.length && !inbox.sent.length;
@@ -202,7 +254,7 @@ export default function InboxScreen() {
             <Heading>chats</Heading>
             <View style={{ gap: 12 }}>
               {inbox.chats.map((c) => (
-                <ChatRow key={c.id} chat={c} />
+                <ChatRow key={c.id} chat={c} onHold={() => hold(c)} />
               ))}
             </View>
           </View>
@@ -221,6 +273,7 @@ export default function InboxScreen() {
           </View>
         ) : null}
       </ScrollView>
+      <Sheet spec={sheet} onClose={() => setSheet(null)} />
     </Paper>
   );
 }
