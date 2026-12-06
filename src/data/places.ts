@@ -139,5 +139,11 @@ export const inScope = (city: string, scope: string) =>
 /** A home someone may pick (the same rule as app.good_home on the server). */
 export const goodHome = (home: string) => isGta(home) || (/^[^,]+, [^,]+$/.test(home) && home.length <= 80 && REGIONS.some((r) => r.name === regionOf(home)));
 
+/** Outside the GTA, the start every phone-named neighbourhood id in a home city shares ('nb:US|TX|Austin|'); null in the GTA. */
+export const spotPrefix = (home: string) => {
+  const r = isGta(home) ? null : findRegion(regionOf(home));
+  return r ? `nb:${r.country}|${r.abbr}|${cityOf(home)}|` : null;
+};
+
 /** Whether a board is a wide one (the GTA or a whole state or province), where posts show their city. */
 export const isWide = (scope: string) => scope === REGION || REGIONS.some((r) => r.name === scope);

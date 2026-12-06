@@ -177,6 +177,9 @@ export interface EarshotApi {
   /** Move home. Your city feed changes; where your phone is does not come into it. */
   setHomeCity(city: string): Promise<void>;
 
+  /** Outside the GTA: neighbourhood ids people in a city have been on air in lately, from its 'nb:…|City|' prefix. */
+  getSpots(prefix: string): Promise<string[]>;
+
   // ---- community brackets ----------------------------------------------
   /** The bracket on now (or just finished) and the next one taking nominations. Either may be null. */
   getBrackets(): Promise<Brackets>;

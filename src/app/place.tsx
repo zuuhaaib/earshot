@@ -8,9 +8,10 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useApi, useSession, type Area } from '@/data';
-import { areas, cities } from '@/data/areas';
+import { useApi, useLive, useSession, type Area } from '@/data';
+import { areaById, areas, cities } from '@/data/areas';
 import { locateArea } from '@/data/locate';
+import { cityOf, spotPrefix } from '@/data/places';
 import { colors } from '@/theme';
 import { BackLink, goBack } from '@/ui/Field';
 import { Card, Heading, Paper, PosterButton, Stamp, Txt } from '@/ui/print';
@@ -29,6 +30,14 @@ export default function PlaceScreen() {
   const { share } = useLocalSearchParams<{ share?: string }>();
   const goingOnAir = share === '1';
   const { data: session } = useSession();
+  // outside the GTA there's no fixed list: the city itself, plus the neighbourhoods people there have been on air in
+  const prefix = session?.me ? spotPrefix(session.me.homeCity) : null;
+  const { data: spots } = useLive((a) => (prefix ? a.getSpots(prefix) : Promise.resolve([])), ['session'], [prefix]);
+  const here = prefix && session?.area?.id.startsWith(prefix) ? [session.area.id] : [];
+  const groups: { city: string; list: Area[] }[] =
+    prefix && session?.me
+      ? [{ city: cityOf(session.me.homeCity), list: [...new Set([prefix, ...here, ...(spots ?? [])])].map(areaById) }]
+      : cities.map((city) => ({ city, list: areas.filter((a) => a.city === city) }));
 
   const [mode, setMode] = useState<'explain' | 'pick'>('explain');
   const [busy, setBusy] = useState(false);
@@ -145,8 +154,7 @@ export default function PlaceScreen() {
               </View>
             ) : null}
 
-            {cities.map((city) => {
-              const list = areas.filter((a) => a.city === city);
+            {groups.map(({ city, list }) => {
               return (
                 <View key={city} style={{ marginTop: 22 }}>
                   <Txt variant="label" tone="soft" style={{ marginBottom: 8 }}>
@@ -183,6 +191,12 @@ export default function PlaceScreen() {
                 </View>
               );
             })}
+
+            {prefix && spots && !spots.length ? (
+              <Txt variant="small" tone="soft" style={{ marginTop: 12 }}>
+                Neighbourhoods show up here once people around {groups[0]?.city} go on air. Use your location to be the first.
+              </Txt>
+            ) : null}
 
             <View style={{ marginTop: 26, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <Stamp rotate={-2}>Or</Stamp>

@@ -69,4 +69,24 @@ describe('home cities anywhere in Canada and the US', () => {
     const at = Date.UTC(2026, 11, 6, 5, 0); // 05:00 UTC = 21:00 in LA
     assert.equal(await one(`select app.when_words($1, $2, 'America/Los_Angeles')`, [at, at + 2 * 3600_000]), 'this evening');
   });
+
+  test('spots to visit in a city: the neighbourhoods people there have been on air in, busiest first', async () => {
+    const api = await freshDb({ seed: false });
+    const play = async (handle, area) => {
+      await api.signUp({ handle, homeCity: 'Austin, Texas' });
+      await api.rpc('set_area', { p_area: area, p_source: 'gps' });
+      await api.rpc('set_sharing', { p_on: true });
+      await api.rpc('set_now_playing', { p_track: track(handle), p_note: null });
+    };
+    await play('a1', 'nb:US|TX|Austin|Hyde Park');
+    await play('a2', 'nb:US|TX|Austin|Hyde Park');
+    await play('a3', 'nb:US|TX|Austin|Zilker');
+    await play('d1', 'nb:US|TX|Dallas|Deep Ellum');
+    assert.deepEqual(await api.rpc('get_spots', { p_prefix: 'nb:US|TX|Austin|' }), ['nb:US|TX|Austin|Hyde Park', 'nb:US|TX|Austin|Zilker']);
+    assert.deepEqual(await api.rpc('get_spots', { p_prefix: 'nb:US|TX|Aus' }), [], 'whole city names only');
+    assert.deepEqual(await api.rpc('get_spots', { p_prefix: 'nb:US|TX|%|' }), [], 'no wildcards');
+    await api.clock.set(START + 31 * 86400000);
+    assert.deepEqual(await api.rpc('get_spots', { p_prefix: 'nb:US|TX|Austin|' }), [], 'only lately');
+  });
 });
+

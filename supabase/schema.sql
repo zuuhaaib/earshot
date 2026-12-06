@@ -808,6 +808,19 @@ begin
   end if;
 end $$;
 
+-- Spots to visit in one city outside the GTA: the phone-named neighbourhoods people there have been on air in
+-- lately, busiest first. Only names, never who or how many. p_prefix is the city's 'nb:US|TX|Austin|'.
+create or replace function public.get_spots(p_prefix text) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare v text := app.need_me();
+begin
+  if p_prefix is null or p_prefix !~ '^nb:[A-Z]{2}\|[^|]{0,24}\|[^|]{1,30}\|$' then return '[]'::jsonb; end if;
+  return (select coalesce(jsonb_agg(s.area_id order by s.n desc, s.area_id), '[]'::jsonb) from (
+    select pl.area_id, count(distinct pl.user_id) as n from app.plays pl
+    where left(pl.area_id, length(p_prefix)) = p_prefix and pl.area_id <> p_prefix and pl.started_at > app.now_ms() - 30 * 86400000::bigint
+    group by pl.area_id order by n desc, pl.area_id limit 40) s);
+end $$;
+
 create or replace function public.set_area(p_area text, p_source text) returns void
 language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); s boolean; current_area text; t bigint := app.now_ms();

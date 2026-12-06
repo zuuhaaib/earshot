@@ -1043,6 +1043,9 @@ export class LocalApi implements EarshotApi, SimHost {
 
   // ---- community brackets: run by earshot's server, so there are none on a phone alone ----
 
+  async getSpots(): Promise<string[]> {
+    return []; // the local world is the GTA's
+  }
   async getBrackets(): Promise<Brackets> {
     return { current: null, next: null, past: [] };
   }

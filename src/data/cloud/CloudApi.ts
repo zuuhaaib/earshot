@@ -376,6 +376,9 @@ export class CloudApi implements EarshotApi {
 
   // ---- community brackets -------------------------------------------------
 
+  getSpots(prefix: string) {
+    return this.read<string[]>('get_spots', { p_prefix: prefix });
+  }
   getBrackets() {
     return this.read<Brackets>('get_brackets');
   }

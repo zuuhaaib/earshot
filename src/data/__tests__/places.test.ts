@@ -1,5 +1,5 @@
 import { areaById, namedArea } from '../areas';
-import { cityOf, findRegion, goodHome, homeKey, inScope, regionOf, REGIONS, regionsIn, scopeName, scopesFor, widerOf } from '../places';
+import { cityOf, findRegion, goodHome, homeKey, inScope, regionOf, REGIONS, regionsIn, scopeName, scopesFor, spotPrefix, widerOf } from '../places';
 import { storeCountry } from '../../music/itunes';
 
 describe('home cities', () => {
@@ -36,6 +36,10 @@ describe('neighbourhoods the phone names', () => {
     expect(namedArea('US', 'TX', 'Marfa', null)!.name).toBe('Marfa');
     expect(namedArea('US', 'TX', null, 'Somewhere')).toBeNull();
     expect(namedArea('US', 'CA', 'L'.repeat(40), 'X'.repeat(40))!.id.length).toBeLessThanOrEqual(64);
+    // a home city's spots are the ids that start the same way, whatever the geocoder called the state
+    expect(spotPrefix('Brooklyn, New York')).toBe('nb:US|NY|Brooklyn|');
+    expect(namedArea('US', findRegion('New York')!.abbr, 'Brooklyn', 'Williamsburg')!.id.startsWith(spotPrefix('Brooklyn, New York')!)).toBe(true);
+    expect(spotPrefix('Toronto')).toBeNull();
   });
 });
 
