@@ -2571,7 +2571,23 @@ begin
   select * into nxt from app.brackets where rounds is null order by starts_at, id limit 1;
   return jsonb_build_object(
     'current', case when cur.id is not null then app.bracket_json(cur, v, t) end,
-    'next', case when nxt.id is not null then app.noms_json(nxt, v) end);
+    'next', case when nxt.id is not null then app.noms_json(nxt, v) end,
+    -- finished brackets, newest first: their talk stays open
+    'past', (select coalesce(jsonb_agg(jsonb_build_object(
+        'id', p.id::text, 'title', p.title, 'kind', p.kind, 'startsAt', p.starts_at,
+        'champion', (select app.entry_json(e) from app.bracket_entries e where e.id = p.champion)) order by p.starts_at desc), '[]'::jsonb)
+      from (select * from app.brackets where champion is not null and id is distinct from cur.id order by starts_at desc limit 5) p));
+end $$;
+
+-- Any bracket that has been drawn, current or past, by id. Null for one still taking nominations.
+create or replace function public.get_bracket(p_bracket text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); t bigint := app.now_ms(); br app.brackets;
+begin
+  if p_bracket !~ '^\d+$' then return null; end if;
+  perform app.bracket_tick(t);
+  select * into br from app.brackets where id = p_bracket::bigint and rounds is not null;
+  return case when found then app.bracket_json(br, v, t) end;
 end $$;
 
 -- One vote per matchup, only while it's the one open, and it can't be changed. Answers 'ok', 'already', 'not-yet' or 'closed'.
@@ -2656,6 +2672,11 @@ begin
   if body = '' then return; end if;
   if (select count(*) from app.bracket_talk where user_id = v and created_at > app.now_ms() - 86400000) >= 60 then raise exception 'too-many'; end if;
   if not exists (select 1 from app.bracket_matchups where id = p_matchup) then raise exception 'bad-matchup'; end if;
+  -- talk stays open on every matchup until the bracket has a champion; after that it's read-only
+  perform app.bracket_tick(app.now_ms());
+  if exists (select 1 from app.bracket_matchups m join app.brackets br on br.id = m.bracket_id where m.id = p_matchup and br.champion is not null) then
+    raise exception 'bracket-over';
+  end if;
   if p_parent is not null then
     select coalesce(t.parent_id, t.id) into parent from app.bracket_talk t where t.id = p_parent and t.matchup_id = p_matchup;
     if parent is null then raise exception 'comment-gone'; end if;

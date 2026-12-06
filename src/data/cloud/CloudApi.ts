@@ -12,6 +12,7 @@ import { areaById } from '../areas';
 import { NOTIFY_ALL_ON } from '../types';
 import type {
   AdoptedAccount,
+  Bracket,
   Brackets,
   TalkComment,
   NominateResult,
@@ -377,6 +378,9 @@ export class CloudApi implements EarshotApi {
 
   getBrackets() {
     return this.read<Brackets>('get_brackets');
+  }
+  getBracket(id: string) {
+    return this.read<Bracket | null>('get_bracket', { p_bracket: id });
   }
   voteBracket(matchupId: string, entryId: string) {
     return this.write<VoteResult>('vote_bracket', { p_matchup: matchupId, p_pick: entryId }, 'city');

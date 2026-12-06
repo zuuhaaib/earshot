@@ -373,7 +373,9 @@ export type NextBracket = {
   /** Most backed first. */
   noms: Nomination[];
 };
-export type Brackets = { current: Bracket | null; next: NextBracket | null };
+/** A finished bracket, for the list of past ones. */
+export type PastBracket = { id: string; title: string; kind: BracketKind; startsAt: number; champion: BracketEntry | null };
+export type Brackets = { current: Bracket | null; next: NextBracket | null; past: PastBracket[] };
 export type NominateResult = 'ok' | 'backed' | 'too-many' | 'closed';
 export type VoteResult = 'ok' | 'already' | 'not-yet' | 'closed';
 /** Under a matchup: a comment, with replies under it (one level deep). */

@@ -18,6 +18,7 @@ import { NOTIFY_ALL_ON } from '../types';
 import { scoreTaste } from '../taste';
 import type {
   AdoptedAccount,
+  Bracket,
   Brackets,
   TalkComment,
   NominateResult,
@@ -1043,7 +1044,10 @@ export class LocalApi implements EarshotApi, SimHost {
   // ---- community brackets: run by earshot's server, so there are none on a phone alone ----
 
   async getBrackets(): Promise<Brackets> {
-    return { current: null, next: null };
+    return { current: null, next: null, past: [] };
+  }
+  async getBracket(): Promise<Bracket | null> {
+    return null;
   }
   async voteBracket(): Promise<VoteResult> {
     return 'closed';

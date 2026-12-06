@@ -169,6 +169,32 @@ describe('brackets', () => {
     assert.equal((await api.rpc('get_matchup_talk', { p_matchup: m1.id })).length, 1);
   });
 
+  test('finished brackets stay browsable, but their talk is read-only', async () => {
+    const api = await freshDb({ seed: false });
+    await api.signUp({ handle: 'ana' });
+    await api.db.exec(`select app.make_bracket_host('ana')`);
+    const id = await make(api, { size: 4 });
+    for (const t of ['t1', 't2', 't3', 't4']) await api.rpc('nominate', { p_bracket: id, p_track: track(t) });
+    await api.clock.set(START + 3.5 * HOUR); // the final is on
+    // the first matchup closed hours ago, but you can still talk under it while the bracket runs
+    const running = (await api.rpc('get_brackets')).current;
+    await api.rpc('talk_on_matchup', { p_matchup: running.matchups[0].id, p_body: 'still mad about this', p_parent: null });
+    await api.clock.set(START + 10 * HOUR);
+    const done = (await api.rpc('get_brackets')).current;
+    assert.ok(done.champion);
+    assert.deepEqual((await api.rpc('get_brackets')).past, [], 'the current one isn’t past yet');
+
+    await api.clock.set(START + 10 * HOUR + 4 * 24 * HOUR);
+    const view = await api.rpc('get_brackets');
+    assert.equal(view.current, null);
+    assert.deepEqual(view.past.map((p) => [p.id, p.champion.track.id]), [[String(id), done.champion.track.id]]);
+    const old = await api.rpc('get_bracket', { p_bracket: String(id) });
+    assert.equal(old.matchups.length, 3);
+    assert.equal(await api.fails('talk_on_matchup', { p_matchup: old.matchups[0].id, p_body: 'one more thing', p_parent: null }), 'bracket-over');
+    assert.deepEqual((await api.rpc('get_matchup_talk', { p_matchup: old.matchups[0].id })).map((c) => c.body), ['still mad about this'], 'what was said stays readable');
+    assert.equal(await api.rpc('get_bracket', { p_bracket: 'nope' }), null);
+  });
+
   test('albums only in an album bracket, members only, and only signed-in people', async () => {
     const api = await freshDb({ seed: false });
     await api.signUp({ handle: 'early' });

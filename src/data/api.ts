@@ -8,6 +8,7 @@
 import type { Track } from '@/music/types';
 import type {
   AdoptedAccount,
+  Bracket,
   Brackets,
   TalkComment,
   NominateResult,
@@ -179,6 +180,8 @@ export interface EarshotApi {
   // ---- community brackets ----------------------------------------------
   /** The bracket on now (or just finished) and the next one taking nominations. Either may be null. */
   getBrackets(): Promise<Brackets>;
+  /** Any drawn bracket by id, past ones included. Null if there's no such bracket. */
+  getBracket(id: string): Promise<Bracket | null>;
   /** One vote per matchup while its round is open. It can't be changed. */
   voteBracket(matchupId: string, entryId: string): Promise<VoteResult>;
   /** Nominate for the next bracket. If it's already in, this backs it instead. */

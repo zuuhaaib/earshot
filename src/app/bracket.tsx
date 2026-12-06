@@ -1,17 +1,18 @@
 /**
- * The community bracket: one matchup at a time to vote on, with talk under it,
- * and next week's nominations. Matchups close on their own; the server settles them.
+ * The community bracket: one matchup at a time to vote on, with talk under it, the whole bracket drawn out,
+ * next week's nominations, and finished brackets to look back on (and keep talking in). Matchups close on their own; the server settles them.
  */
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Pressable, ScrollView, TextInput, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApi, useLive, usePulse, useSession } from '@/data';
 import { hitLimit } from '@/data/api';
 import { roundName, shown, timeLeft } from '@/data/brackets';
-import type { Bracket, BracketEntry, BracketKind, Matchup, NextBracket, TalkReply } from '@/data/types';
+import type { Bracket, BracketEntry, BracketKind, Brackets, Matchup, NextBracket, PastBracket, TalkReply } from '@/data/types';
 import { colors, fonts, tilt } from '@/theme';
+import { BracketTree, ChampionPoster, FaceOff } from '@/ui/BracketArt';
 import { BackLink, TrackRow } from '@/ui/Field';
 import { chooseSong } from '@/ui/roomDraft';
 import { Sleeve } from '@/ui/Sleeve';
@@ -24,68 +25,8 @@ import { ago } from '@/ui/SongPicker';
 const NOUN: Record<BracketKind, string> = { song: 'song', album: 'album', artist: 'artist' };
 type ReplyTo = { matchup: string; id: string; name: string };
 
-function Side({ kind, entry, pct, mine, won, onVote }: { kind: BracketKind; entry: BracketEntry; pct: number | null; mine: boolean; won: boolean; onVote?: () => void }) {
-  return (
-    <View>
-      <TrackRow
-        track={shown(kind, entry.track)}
-        size={56}
-        onPress={onVote}
-        right={
-          <View style={{ alignItems: 'flex-end', gap: 4 }}>
-            <Txt variant="meta" tone="soft">{`#${entry.seed}`}</Txt>
-            {pct !== null ? <Txt variant="titleSm" tone={won ? 'accent' : undefined}>{`${pct}%`}</Txt> : null}
-          </View>
-        }
-      />
-      {mine || won ? (
-        <View style={{ flexDirection: 'row', gap: 6, marginLeft: 6, marginBottom: 6 }}>
-          {mine ? <Stamp rotate={-2} color={colors.teal} filled>your pick</Stamp> : null}
-          {won ? <Stamp rotate={1.5}>through</Stamp> : null}
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
-/** The matchup open now: tap a side to vote. */
-function LiveMatchup({ kind, m }: { kind: BracketKind; m: Matchup }) {
-  const api = useApi();
-  const slip = useSlip();
-  const open = !m.closed && !m.picked; // a late vote gets "closed" back from the server
-  const vote = (e: BracketEntry) => async () => {
-    Haptics.selectionAsync();
-    try {
-      const r = await api.voteBracket(m.id, e.id);
-      if (r === 'closed') slip('That one just closed.');
-    } catch {
-      slip('That vote didn’t go through. Try again.');
-    }
-  };
-  // the split, once you've voted or it's over; null when nobody voted
-  const bPct = m.aPct === null ? null : 100 - m.aPct;
-  return (
-    <Card rotate={-0.5} style={{ marginTop: 8 }} innerStyle={{ paddingHorizontal: 12, paddingVertical: 4 }}>
-      <Side kind={kind} entry={m.a} pct={m.aPct} mine={m.picked === m.a.id} won={m.winner === m.a.id} onVote={open ? vote(m.a) : undefined} />
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <View style={{ flex: 1 }}>
-          <DashedRule />
-        </View>
-        <Txt variant="label" tone="soft">vs</Txt>
-        <View style={{ flex: 1 }}>
-          <DashedRule />
-        </View>
-      </View>
-      <Side kind={kind} entry={m.b} pct={bPct} mine={m.picked === m.b.id} won={m.winner === m.b.id} onVote={open ? vote(m.b) : undefined} />
-      <Txt variant="small" tone="soft" style={{ marginBottom: 8 }}>
-        {open ? `Tap one to vote. You can’t change it after. ${timeLeft(m.closesAt)} left.` : m.closed ? 'Voting’s closed.' : `Voting closes in ${timeLeft(m.closesAt)}.`}
-      </Txt>
-    </Card>
-  );
-}
-
 /** One comment or reply. */
-function Said({ said, meId, onReply, onDelete }: { said: TalkReply; meId: string; onReply: () => void; onDelete: () => void }) {
+function Said({ said, meId, onReply, onDelete }: { said: TalkReply; meId: string; onReply?: () => void; onDelete: () => void }) {
   const p = said.person;
   return (
     <View style={{ paddingVertical: 10 }}>
@@ -107,11 +48,13 @@ function Said({ said, meId, onReply, onDelete }: { said: TalkReply; meId: string
         {said.body}
       </Txt>
       <View style={{ flexDirection: 'row', gap: 18, marginTop: 6 }}>
-        <Pressable onPress={onReply} hitSlop={10} accessibilityRole="button" accessibilityLabel={`Reply to ${p.name}`}>
-          <Txt variant="meta" style={{ textDecorationLine: 'underline' }}>
-            reply
-          </Txt>
-        </Pressable>
+        {onReply ? (
+          <Pressable onPress={onReply} hitSlop={10} accessibilityRole="button" accessibilityLabel={`Reply to ${p.name}`}>
+            <Txt variant="meta" style={{ textDecorationLine: 'underline' }}>
+              reply
+            </Txt>
+          </Pressable>
+        ) : null}
         {p.id === meId ? (
           <Pressable onPress={onDelete} hitSlop={10} accessibilityRole="button" accessibilityLabel="Delete your comment">
             <Txt variant="meta" tone="faint" style={{ textDecorationLine: 'underline' }}>
@@ -136,11 +79,11 @@ function Said({ said, meId, onReply, onDelete }: { said: TalkReply; meId: string
 }
 
 /** The talk under a matchup: comments, with replies tucked under each. */
-function Talk({ m, onReply }: { m: Matchup; onReply: (to: ReplyTo) => void }) {
+function Talk({ m, onReply }: { m: Matchup; onReply?: (to: ReplyTo) => void }) {
   const { data: session } = useSession();
   const { data: talk } = useLive((a) => a.getMatchupTalk(m.id), ['city'], [m.id]);
   const meId = session?.me?.id ?? '';
-  const reply = (to: TalkReply, under: string) => () => onReply({ matchup: m.id, id: under, name: to.person.name });
+  const reply = (to: TalkReply, under: string) => onReply && (() => onReply({ matchup: m.id, id: under, name: to.person.name }));
   const api = useApi();
   const slip = useSlip();
   const [doomed, setDoomed] = useState<{ id: string; replies: number } | null>(null);
@@ -167,7 +110,7 @@ function Talk({ m, onReply }: { m: Matchup; onReply: (to: ReplyTo) => void }) {
               ))
             ) : (
               <Txt variant="hand" tone="soft" style={{ fontSize: 22, lineHeight: 25 }}>
-                nobody’s said anything yet. pick a side and defend it.
+                {onReply ? 'nobody’s said anything yet. pick a side and defend it.' : 'nobody said anything about this one.'}
               </Txt>
             )}
           </View>
@@ -253,80 +196,48 @@ function Composer({ matchupId, replyTo, onDone }: { matchupId: string; replyTo: 
   );
 }
 
-function Current({ b, featured, onReply }: { b: Bracket; featured: Matchup | undefined; onReply: (to: ReplyTo) => void }) {
+/** What a matchup's face-off says underneath it. */
+function footnote(b: Bracket, m: Matchup): string {
+  if (m.closed) return m.aPct === null ? 'nobody voted, so the higher seed went through' : 'final score';
+  if (m.play > b.playing) return `opens in ${timeLeft(m.opensAt)}`;
+  if (m.picked) return `your pick · ${timeLeft(m.closesAt)} left`;
+  return `tap one · ${timeLeft(m.closesAt)} left · no take-backs`;
+}
+
+function Current({ b, past, featured, onPick, onReply }: { b: Bracket; past: boolean; featured: Matchup | undefined; onPick: (m: Matchup) => void; onReply?: (to: ReplyTo) => void }) {
+  const api = useApi();
+  const slip = useSlip();
   const done = b.playing > b.total;
-  const upNext = b.matchups.filter((m) => m.play > b.playing).sort((x, y) => x.play - y.play);
-  const results = b.matchups.filter((m) => m.closed && m.id !== featured?.id).sort((x, y) => y.play - x.play);
-  const unknown = b.total - b.matchups.length; // later matchups wait for their winners
+  const live = featured && featured.play === b.playing && !featured.closed;
+  const vote = async (e: BracketEntry) => {
+    if (!featured) return;
+    Haptics.selectionAsync();
+    try {
+      const r = await api.voteBracket(featured.id, e.id);
+      if (r === 'closed') slip('That one just closed.');
+    } catch {
+      slip('That vote didn’t go through. Try again.');
+    }
+  };
+  const when = new Date(b.startsAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' });
   return (
     <View>
-      <Heading
-        style={{ marginTop: 18 }}
-        kicker={done ? 'this week’s bracket · it’s over' : `matchup ${b.playing} of ${b.total}${featured ? ` · ${roundName(featured.round, b.rounds)}` : ''}`}
-      >
+      <Heading style={{ marginTop: 18 }} kicker={past ? `the week of ${when} · it’s over` : done ? 'this week’s bracket · it’s over' : `matchup ${b.playing} of ${b.total}`}>
         {b.title}
       </Heading>
-      {b.champion ? (
-        <Card rotate={-1} style={{ marginTop: 6, marginBottom: 14 }} innerStyle={{ padding: 16, alignItems: 'center' }}>
-          <Sleeve track={b.champion.track} size={150} />
-          <Txt variant="title" style={{ marginTop: 14, textAlign: 'center' }}>
-            {shown(b.kind, b.champion.track).title}
-          </Txt>
-          {b.kind !== 'artist' ? (
-            <Txt variant="meta" tone="soft" style={{ textAlign: 'center' }}>
-              {b.champion.track.artist}
-            </Txt>
-          ) : null}
-          <View style={{ marginTop: 10 }}>
-            <Stamp rotate={-3} color={colors.tomato} filled>{`champion · seeded #${b.champion.seed}`}</Stamp>
-          </View>
-        </Card>
-      ) : null}
+      <ChampionPoster b={b} />
+      <Txt variant="label" tone="soft" style={{ marginTop: 16 }}>
+        the whole bracket · tap a matchup
+      </Txt>
+      <BracketTree b={b} selected={featured?.id ?? null} onPick={onPick} />
       {featured ? (
         <>
-          {done ? (
-            <Txt variant="label" tone="soft" style={{ marginTop: 6 }}>
-              the final
-            </Txt>
-          ) : null}
-          <LiveMatchup kind={b.kind} m={featured} />
+          <Txt variant="label" tone={live ? 'accent' : 'soft'}>
+            {`${roundName(featured.round, b.rounds)}${live ? ' · voting now' : ''}`}
+          </Txt>
+          <FaceOff kind={b.kind} m={featured} onVote={live && !featured.picked ? vote : undefined} footnote={footnote(b, featured)} />
           <Talk m={featured} onReply={onReply} />
         </>
-      ) : null}
-
-      {upNext.length || unknown > 0 ? (
-        <View style={{ marginTop: 26 }}>
-          <Heading>up next</Heading>
-          {upNext.map((m) => (
-            <Txt key={m.id} variant="small" numberOfLines={1} style={{ marginTop: 4 }}>
-              <Txt variant="small" style={{ fontWeight: '700' }}>{`${shown(b.kind, m.a.track).title} vs ${shown(b.kind, m.b.track).title}`}</Txt>
-              <Txt variant="small" tone="soft">{` · in ${timeLeft(m.opensAt)}`}</Txt>
-            </Txt>
-          ))}
-          {unknown > 0 ? (
-            <Txt variant="small" tone="soft" style={{ marginTop: 4 }}>
-              {`Then ${unknown} more as the winners go through.`}
-            </Txt>
-          ) : null}
-        </View>
-      ) : null}
-
-      {results.length ? (
-        <Card rotate={0.4} style={{ marginTop: 22 }} innerStyle={{ padding: 12 }}>
-          <Txt variant="label" tone="soft" style={{ marginBottom: 2 }}>
-            so far
-          </Txt>
-          {results.map((m) => {
-            const [w, l] = m.winner === m.a.id ? [m.a, m.b] : [m.b, m.a];
-            const pct = m.aPct === null ? null : m.winner === m.a.id ? m.aPct : 100 - m.aPct;
-            return (
-              <Txt key={m.id} variant="small" numberOfLines={1} style={{ marginTop: 3 }}>
-                <Txt variant="small" style={{ fontWeight: '700' }}>{shown(b.kind, w.track).title}</Txt>
-                <Txt variant="small" tone="soft">{` beat ${shown(b.kind, l.track).title}${pct !== null ? `, ${pct}%` : ''}`}</Txt>
-              </Txt>
-            );
-          })}
-        </Card>
       ) : null}
     </View>
   );
@@ -408,16 +319,58 @@ function Next({ n }: { n: NextBracket }) {
   );
 }
 
+/** Finished brackets, newest first: open one to look back and keep talking. */
+function Past({ list }: { list: PastBracket[] }) {
+  return (
+    <View style={{ marginTop: 30 }}>
+      <Heading>past brackets</Heading>
+      <Card rotate={0.3} innerStyle={{ paddingHorizontal: 12, paddingVertical: 4 }}>
+        {list.map((p, i) => (
+          <View key={p.id}>
+            {i > 0 ? <DashedRule /> : null}
+            <Pressable
+              onPress={() => router.push({ pathname: '/bracket', params: { id: p.id } })}
+              accessibilityRole="button"
+              accessibilityLabel={`${p.title}${p.champion ? `, won by ${shown(p.kind, p.champion.track).title}` : ''}`}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 }}
+            >
+              {p.champion ? <Sleeve track={p.champion.track} size={44} record={false} playable={false} /> : null}
+              <View style={{ flex: 1 }}>
+                <Txt variant="titleSm" numberOfLines={1}>
+                  {p.title}
+                </Txt>
+                <Txt variant="meta" tone="soft" numberOfLines={1}>
+                  {`${new Date(p.startsAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}${p.champion ? ` · won by ${shown(p.kind, p.champion.track).title}` : ''}`}
+                </Txt>
+              </View>
+              <Txt variant="titleSm" tone="soft">
+                →
+              </Txt>
+            </Pressable>
+          </View>
+        ))}
+      </Card>
+    </View>
+  );
+}
+
 export default function BracketScreen() {
   const insets = useSafeAreaInsets();
-  const { data, loading } = useLive((a) => a.getBrackets(), ['city']);
+  const { id } = useLocalSearchParams<{ id?: string }>(); // set when looking back at a finished one
+  const { data, loading } = useLive((a): Promise<Brackets> => (id ? a.getBracket(id).then((current) => ({ current, next: null, past: [] })) : a.getBrackets()), ['city'], [id]);
   usePulse(30_000); // matchups close and new talk comes in while you're looking
   const [replyTo, setReplyTo] = useState<ReplyTo | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
 
   const b = data?.current;
-  // the one open now; once it's all over, the final
-  const featured = b ? (b.matchups.find((m) => m.play === b.playing) ?? b.matchups.find((m) => m.play === b.total)) : undefined;
+  // the one you tapped in the tree; otherwise the one open now; once it's all over, the final
+  const featured = b ? (b.matchups.find((m) => m.id === picked) ?? b.matchups.find((m) => m.play === b.playing) ?? b.matchups.find((m) => m.play === b.total)) : undefined;
+  const over = !!b?.champion; // the talk closes with the bracket; after that it's there to read
   const replying = replyTo && replyTo.matchup === featured?.id ? replyTo : null; // a reply in progress ends with its matchup
+  const pick = (m: Matchup) => {
+    Haptics.selectionAsync();
+    setPicked(m.id);
+  };
 
   return (
     <Paper>
@@ -430,18 +383,19 @@ export default function BracketScreen() {
             contentContainerStyle={{ paddingTop: insets.top + 14, paddingBottom: 32, paddingHorizontal: 20 }}
           >
             <BackLink />
-            {b ? <Current b={b} featured={featured} onReply={setReplyTo} /> : null}
+            {b ? <Current b={b} past={!!id} featured={featured} onPick={pick} onReply={over ? undefined : setReplyTo} /> : null}
             {data?.next ? <Next n={data.next} /> : null}
+            {data?.past.length ? <Past list={data.past} /> : null}
             {!loading && !b && !data?.next ? (
               <Card rotate={-0.6} style={{ marginTop: 18 }} innerStyle={{ padding: 16 }}>
-                <Txt variant="title">No bracket this week.</Txt>
+                <Txt variant="title">{id ? 'That bracket’s gone.' : 'No bracket this week.'}</Txt>
                 <Txt variant="body" tone="soft" style={{ marginTop: 6 }}>
-                  Check back soon.
+                  {id ? 'It may never have finished.' : 'Check back soon.'}
                 </Txt>
               </Card>
             ) : null}
           </ScrollView>
-          {featured ? <Composer matchupId={featured.id} replyTo={replying} onDone={() => setReplyTo(null)} /> : <View style={{ height: insets.bottom }} />}
+          {featured && !over ? <Composer matchupId={featured.id} replyTo={replying} onDone={() => setReplyTo(null)} /> : <View style={{ height: insets.bottom }} />}
         </View>
       </KeyboardAvoidingView>
     </Paper>
