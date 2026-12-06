@@ -164,7 +164,7 @@ export default function SendSong() {
                 : `${first} gets the song and your note. If they accept, a chat opens with this song pinned to the top for good. If they don’t, nothing happens and nobody is told.`}
             </Txt>
 
-            <PosterButton label={busy ? 'sliding it under the door…' : 'send it'} disabled={busy} onPress={send} style={{ marginTop: 18 }} />
+            <PosterButton label={busy ? 'sliding it under the door…' : /never gonna give you up/i.test(chosen.title) ? 'send it anyway (you monster)' : 'send it'} disabled={busy} onPress={send} style={{ marginTop: 18 }} />
           </ScrollView>
         </KeyboardAvoidingView>
       </Paper>

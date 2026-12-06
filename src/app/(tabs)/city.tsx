@@ -11,6 +11,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { pushProfile } from '@/backend/sync';
 import { useApi, useLive, usePulse, useSession, type ArtistHeat, type CityPost } from '@/data';
 import { areaById, cities, REGION } from '@/data/areas';
+import { cityOf, isWide, scopeName, scopesFor, widerOf } from '@/data/places';
+import { HomePicker } from '@/ui/HomePicker';
 import { shown } from '@/data/brackets';
 import { colors, tilt } from '@/theme';
 import { Card, Heading, InkLink, Paper, PinBadge, PosterButton, Stamp, Tape, Txt } from '@/ui/print';
@@ -27,7 +29,7 @@ function Chart({ scope, trending, onOpen }: { scope: string; trending: ArtistHea
   const top = Math.max(...trending.map((t) => t.posts * 3 + t.plays));
   return (
     <View style={{ marginTop: 26 }}>
-      <Heading>{scope === REGION ? 'what the gta won’t shut up about' : `what ${scope.toLowerCase()} won’t shut up about`}</Heading>
+      <Heading>{`what ${scopeName(scope).toLowerCase()} won’t shut up about`}</Heading>
       <Card rotate={-0.6} innerStyle={{ paddingHorizontal: 14, paddingVertical: 6 }}>
         {trending.map((t, i) => {
           const share = (t.posts * 3 + t.plays) / top;
@@ -279,13 +281,13 @@ export default function CityScreen() {
   );
 
   const renderItem = useCallback(
-    ({ item }: { item: CityPost }) => <PostCard post={item} showCity={scope === REGION} onOpenArtist={openArtist} />,
+    ({ item }: { item: CityPost }) => <PostCard post={item} showCity={isWide(scope)} onOpenArtist={openArtist} />,
     [openArtist, scope],
   );
 
   if (!session?.me) return <Paper />;
 
-  const scopes = [home, REGION, ...cities.filter((c) => c !== home)];
+  const scopes = scopesFor(home);
   const posts = feed.data?.scope === scope ? feed.data.posts : [];
   const trending = feed.data?.scope === scope ? feed.data.trending : [];
   const loading = feed.data?.scope !== scope;
@@ -321,17 +323,17 @@ export default function CityScreen() {
         }}
         ListHeaderComponent={
           <View style={{ marginBottom: 22 }}>
-            <TonightCard areaId={session.area?.id ?? null} homeCity={home} />
+            {widerOf(home) === REGION ? <TonightCard areaId={session.area?.id ?? null} homeCity={home} /> : null}
             <BracketCard />
             <Txt variant="label" tone="soft">
               The notice board for
             </Txt>
             <View>
               <Txt variant="wordmark" color={colors.tomato} style={{ position: 'absolute', left: 3, top: 3 }} accessible={false} numberOfLines={1} adjustsFontSizeToFit>
-                {scope === REGION ? 'the gta' : scope.toLowerCase()}
+                {scopeName(scope).toLowerCase()}
               </Txt>
               <Txt variant="wordmark" accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit>
-                {scope === REGION ? 'the gta' : scope.toLowerCase()}
+                {scopeName(scope).toLowerCase()}
               </Txt>
             </View>
 
@@ -348,7 +350,7 @@ export default function CityScreen() {
                     }}
                     accessibilityRole="tab"
                     accessibilityState={{ selected: on }}
-                    accessibilityLabel={s === home ? `${s}, your home` : s === REGION ? 'The whole GTA' : s}
+                    accessibilityLabel={s === home ? `${s}, your home` : isWide(s) ? `All of ${scopeName(s)}` : s}
                     style={{
                       borderWidth: 2,
                       borderColor: colors.ink,
@@ -360,7 +362,7 @@ export default function CityScreen() {
                     }}
                   >
                     <Txt variant="titleSm">
-                      {s === REGION ? 'All of the GTA' : s}
+                      {isWide(s) ? `All of ${scopeName(s)}` : cityOf(s)}
                       {s === home ? ' (home)' : ''}
                     </Txt>
                   </Pressable>
@@ -369,15 +371,15 @@ export default function CityScreen() {
             </ScrollView>
 
             <Txt variant="small" tone="soft" style={{ marginTop: 12 }}>
-              {scope === REGION
-                ? 'Every city in the region on one board, so the smaller ones are never talking to themselves.'
+              {isWide(scope)
+                ? 'Every city around here on one board, so the smaller ones are never talking to themselves.'
                 : scope === home
                   ? 'Your home board. It stays yours wherever you go; Nearby is the one that travels.'
-                  : `You’re reading ${scope}’s board as a visitor. Anything you post still goes to ${home}.`}
+                  : `You’re reading ${cityOf(scope)}’s board as a visitor. Anything you post still goes to ${cityOf(home)}.`}
             </Txt>
 
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14, flexWrap: 'wrap' }}>
-              <PosterButton label={`post a song to ${home.toLowerCase()}`} onPress={() => router.push('/post')} style={{ flexGrow: 1 }} />
+              <PosterButton label={`post a song to ${cityOf(home).toLowerCase()}`} onPress={() => router.push('/post')} style={{ flexGrow: 1 }} />
             </View>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 }}>
               <Stamp rotate={-2}>{`Home: ${home}`}</Stamp>
@@ -386,31 +388,29 @@ export default function CityScreen() {
             {moving ? (
               <Card rotate={0.5} style={{ marginTop: 14 }} innerStyle={{ padding: 12 }}>
                 <Txt variant="small" tone="soft" style={{ marginBottom: 10 }}>
-                  Home is a choice, not a location check. Moving changes where your posts go from now on; old posts stay where
-                  you left them.
+                  Moving changes where your posts go from now on; old posts stay where you left them.
                 </Txt>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                  {cities.map((c) => (
-                    <PosterButton
-                      key={c}
-                      small
-                      kind={c === home ? 'primary' : 'plain'}
-                      label={c}
-                      onPress={() => {
-                        if (c === home) return setMoving(false);
-                        api.setHomeCity(c).then(
-                          () => {
-                            pushProfile(api);
-                            setPicked(null);
-                            setMoving(false);
-                            slip(`Home is ${c} now. Welcome to the neighbourhood.`);
-                          },
-                          () => slip('Couldn’t move you. Try again.'),
-                        );
-                      }}
-                    />
-                  ))}
-                </View>
+                <HomePicker
+                  home={home}
+                  lockCountry
+                  onChange={(c) => {
+                    if (c === home) return setMoving(false);
+                    api.setHomeCity(c).then(
+                      () => {
+                        pushProfile(api);
+                        setPicked(null);
+                        setMoving(false);
+                        slip(`Home is ${cityOf(c)} now. Welcome to the neighbourhood.`);
+                      },
+                      (e) =>
+                        slip(
+                          e instanceof Error && e.message === 'country-too-soon'
+                            ? 'You moved country in the last 30 days. You can move to another country again a month after that.'
+                            : 'Couldn’t move you. Try again.',
+                        ),
+                    );
+                  }}
+                />
               </Card>
             ) : null}
 
@@ -426,11 +426,11 @@ export default function CityScreen() {
             </Txt>
           ) : (
             <Card rotate={-0.8} innerStyle={{ padding: 18 }}>
-              <Txt variant="title">{scope}’s board is bare.</Txt>
+              <Txt variant="title">{scopeName(scope)}’s board is bare.</Txt>
               <Txt variant="body" tone="soft" style={{ marginTop: 6 }}>
                 {scope === home
                   ? 'Nobody here has posted yet. Somebody has to go first, and you’re the one holding a phone.'
-                  : `Nobody in ${scope} has posted yet. If you know someone there, tell them the board’s empty and they could own it.`}
+                  : `Nobody in ${scopeName(scope)} has posted yet. If you know someone there, tell them the board’s empty and they could own it.`}
               </Txt>
             </Card>
           )

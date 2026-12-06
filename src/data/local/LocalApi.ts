@@ -13,6 +13,7 @@ import seedTracks from '@/seed/tracks.json';
 import { Simulator, type SimHost } from '@/sim/simulator';
 import { AuthError, SendError, type EarshotApi, type Topic } from '../api';
 import { areaById, cities, REGION } from '../areas';
+import { goodHome, inScope, isWide } from '../places';
 import { NOTIFY_ALL_ON } from '../types';
 import { scoreTaste } from '../taste';
 import type {
@@ -995,6 +996,12 @@ export class LocalApi implements EarshotApi, SimHost {
     this.emit('inbox');
   }
 
+  async unsendMessage(messageId: string): Promise<void> {
+    const me = await this.meId();
+    await this.write(() => this.db.run('DELETE FROM messages WHERE id = ? AND from_id = ?', [Number(messageId), me]));
+    this.emit('inbox');
+  }
+
   async sendMessage(chatId: string, body: string): Promise<void> {
     const text = body.trim();
     if (!text) return;
@@ -1049,6 +1056,7 @@ export class LocalApi implements EarshotApi, SimHost {
     return [];
   }
   async talkOnMatchup(): Promise<void> {}
+  async deleteTalk(): Promise<void> {}
 
   // ---- SimHost: residents sending you songs -------------------------------
 
@@ -1107,10 +1115,16 @@ export class LocalApi implements EarshotApi, SimHost {
 
   // ---- city ---------------------------------------------------------------
 
+  /** Every home city on a board: one city, or all the ones in the GTA or a state that anyone calls home. */
+  private async citiesIn(scope: string) {
+    const homes = (await this.db.all<{ c: string }>('SELECT DISTINCT home_city AS c FROM users')).map((r) => r.c);
+    return [...new Set([...(scope === REGION ? cities : []), ...homes.filter((c) => inScope(c, scope)), scope])];
+  }
+
   async getCityFeed(scope: string): Promise<CityFeed> {
     const me = (await this.meta('current_user')) ?? '';
     const now = this.now();
-    const inScope = scope === REGION ? [...cities] : [scope];
+    const inScope = await this.citiesIn(scope);
     const marks = inScope.map(() => '?').join(', ');
 
     type Row = UserRow & TrackRow & { post_id: number; note: string; city: string; posted_at: number; saved: number };
@@ -1193,7 +1207,7 @@ export class LocalApi implements EarshotApi, SimHost {
 
   async setHomeCity(city: string): Promise<void> {
     const me = await this.meId();
-    if (!(cities as readonly string[]).includes(city)) throw new Error('We don’t cover that city yet.');
+    if (!goodHome(city)) throw new Error('We don’t cover that city yet.');
     await this.write(() => this.db.run('UPDATE users SET home_city = ? WHERE id = ?', [city, me]));
     this.emit('session', 'room', 'city');
   }
@@ -1203,7 +1217,7 @@ export class LocalApi implements EarshotApi, SimHost {
   async getArtistSpace(artist: string, scope: string): Promise<ArtistSpace> {
     const now = this.now();
     const key = artist.trim().toLowerCase();
-    const inScope = scope === REGION ? [...cities] : [scope];
+    const inScope = await this.citiesIn(scope);
     const marks = inScope.map(() => '?').join(', ');
 
     const trackRows = await this.db.all<TrackRow>(
@@ -1259,7 +1273,7 @@ export class LocalApi implements EarshotApi, SimHost {
     );
 
     const elsewhere =
-      scope === REGION
+      isWide(scope)
         ? 0
         : (
             await this.db.all<{ n: number }>(
@@ -1316,6 +1330,22 @@ export class LocalApi implements EarshotApi, SimHost {
     });
     this.emit('artist');
     return id;
+  }
+
+  async deleteThread(threadId: string): Promise<void> {
+    const me = await this.meId();
+    await this.write(async () => {
+      if (!(await this.db.all('SELECT id FROM threads WHERE id = ? AND user_id = ?', [Number(threadId), me])).length) return;
+      await this.db.run('DELETE FROM replies WHERE thread_id = ?', [Number(threadId)]);
+      await this.db.run('DELETE FROM threads WHERE id = ?', [Number(threadId)]);
+    });
+    this.emit('artist');
+  }
+
+  async deleteReply(replyId: string): Promise<void> {
+    const me = await this.meId();
+    await this.write(() => this.db.run('DELETE FROM replies WHERE id = ? AND user_id = ?', [Number(replyId), me]));
+    this.emit('artist');
   }
 
   async replyToThread(threadId: string, body: string, track?: Track | null): Promise<void> {
@@ -1486,6 +1516,12 @@ export class LocalApi implements EarshotApi, SimHost {
       for (const t of tracks) await this.putTrack(t);
       await this.storeRoom(clean);
     });
+    this.emit('room');
+  }
+
+  async unsignGuestbook(personId: string): Promise<void> {
+    const me = await this.meId();
+    await this.write(() => this.unsign(personId, me));
     this.emit('room');
   }
 

@@ -56,6 +56,10 @@ export const albumToTrack = (r: ItunesAlbum): Track => ({
   previewUrl: null,
 });
 
+/** The phone's store country from its region setting ("en-US" → US), so search finds what that store sells. Canada if unsure. */
+export const storeCountry = (locale = Intl.DateTimeFormat().resolvedOptions().locale) => /[-_]([A-Z]{2})(?![A-Za-z])/.exec(locale)?.[1] ?? 'CA';
+const COUNTRY = storeCountry();
+
 /** iTunes Search API: no key, no account. Search, artwork and 30-second previews. */
 export const itunes: MusicSource = {
   name: 'iTunes',
@@ -63,7 +67,7 @@ export const itunes: MusicSource = {
     const q = query.trim();
     if (!q) return [];
     const url =
-      'https://itunes.apple.com/search?media=music&entity=song&country=CA' +
+      `https://itunes.apple.com/search?media=music&entity=song&country=${COUNTRY}` +
       `&limit=${opts?.limit ?? 20}&term=${encodeURIComponent(q)}`;
     const res = await fetch(url, { signal: opts?.signal });
     if (!res.ok) throw new Error(`music search failed (${res.status})`);
@@ -80,14 +84,14 @@ export const itunes: MusicSource = {
       return ((await res.json()) as { results: T[] }).results;
     };
     const search = <T>(entity: string, n = limit) =>
-      get<T>(`https://itunes.apple.com/search?media=music&entity=${entity}&country=CA&limit=${n}&term=${encodeURIComponent(q)}`);
+      get<T>(`https://itunes.apple.com/search?media=music&entity=${entity}&country=${COUNTRY}&limit=${n}&term=${encodeURIComponent(q)}`);
     // Some albums never come up in iTunes' search at all (Death Grips' The Money Store), but they're on the
     // artist's page. Artist search finds the artist even with the album's name in the query, so: their albums
     // whose whole title is in the query, or all of them (singles and EPs last) when the query is just their name.
     const byArtist = async () => {
       const [artist] = await search<{ artistId: number; artistName: string }>('musicArtist', 1);
       if (!artist) return [];
-      const all = (await get<ItunesAlbum & { wrapperType: string }>(`https://itunes.apple.com/lookup?id=${artist.artistId}&entity=album&country=CA&limit=200`)).filter(
+      const all = (await get<ItunesAlbum & { wrapperType: string }>(`https://itunes.apple.com/lookup?id=${artist.artistId}&entity=album&country=${COUNTRY}&limit=200`)).filter(
         (r) => r.wrapperType === 'collection' && r.collectionName,
       );
       const asked = words(q);
@@ -118,7 +122,7 @@ export const itunes: MusicSource = {
       .slice(0, limit);
   },
   async lookup(sourceId) {
-    const res = await fetch(`https://itunes.apple.com/lookup?country=CA&id=${encodeURIComponent(sourceId)}`);
+    const res = await fetch(`https://itunes.apple.com/lookup?country=${COUNTRY}&id=${encodeURIComponent(sourceId)}`);
     if (!res.ok) return null;
     const json = (await res.json()) as { results: ItunesSong[] };
     return json.results[0]?.trackName ? toTrack(json.results[0]) : null;

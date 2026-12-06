@@ -236,7 +236,15 @@ export default function NearbyScreen() {
     return () => sub.remove();
   }, [checkMoved]);
 
+  const pulls = useRef<number[]>([]);
   const onPull = useCallback(async () => {
+    // easter egg: ten pulls inside a minute
+    const now = Date.now();
+    pulls.current = [...pulls.current.filter((t) => t > now - 60_000), now];
+    if (pulls.current.length >= 10) {
+      pulls.current = [];
+      slip('Refreshing won’t make anyone cooler. Keep going though.');
+    }
     setPulling(true);
     try {
       await checkMoved();

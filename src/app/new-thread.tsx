@@ -9,6 +9,7 @@ import { hitLimit } from '@/data/api';
 import { BackLink, Field } from '@/ui/Field';
 import { Heading, Paper, PosterButton, Txt } from '@/ui/print';
 import { useSlip } from '@/ui/Slip';
+import { cityOf, scopeName, widerOf } from '@/data/places';
 
 export default function NewThread() {
   const insets = useSafeAreaInsets();
@@ -16,7 +17,9 @@ export default function NewThread() {
   const slip = useSlip();
   const { artist, title: suggested } = useLocalSearchParams<{ artist: string; title?: string }>();
   const { data: session } = useSession();
-  const home = session?.me?.homeCity ?? 'your city';
+  const homeKey = session?.me?.homeCity;
+  const home = homeKey ? cityOf(homeKey) : 'your city';
+  const wider = homeKey ? scopeName(widerOf(homeKey)) : 'the wider';
 
   const [title, setTitle] = useState(suggested ?? '');
   const [body, setBody] = useState('');
@@ -58,7 +61,7 @@ export default function NewThread() {
           <BackLink label="close" />
           <Heading style={{ marginTop: 18 }}>start a thread</Heading>
           <Txt variant="body" tone="soft">
-            It goes in the {artist} room for {home}, and shows in the GTA room too. Threads stay open, so ask something people can
+            It goes in the {artist} room for {home}, and shows in the {wider} room too. Threads stay open, so ask something people can
             still answer next month.
           </Txt>
 

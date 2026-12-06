@@ -1,5 +1,5 @@
 /** One thread in an artist's local room. It stays open; reply whenever. */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, KeyboardAvoidingView, Pressable, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
@@ -12,9 +12,11 @@ import { BackLink } from '@/ui/Field';
 import { Card, InkLink, Paper, PinBadge, PosterButton, Stamp, Txt } from '@/ui/print';
 import { chooseSong } from '@/ui/roomDraft';
 import { Sleeve } from '@/ui/Sleeve';
+import { Sheet } from '@/ui/Sheet';
 import { useSlip } from '@/ui/Slip';
 import { DashedRule } from '@/ui/SongCard';
 import { ago } from '@/ui/SongPicker';
+import { cityOf } from '@/data/places';
 
 const openRoom = (id: string) => router.push({ pathname: '/room/[id]', params: { id } });
 
@@ -30,6 +32,17 @@ function ReportLink({ personId, kind, id }: { personId: string; kind: 'thread' |
     >
       <Txt variant="meta" tone="faint" style={{ textDecorationLine: 'underline' }}>
         report
+      </Txt>
+    </Pressable>
+  );
+}
+
+/** The same quiet link under something you wrote, to delete it. */
+function DeleteLink({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={12} style={{ alignSelf: 'flex-start', marginTop: 10 }}>
+      <Txt variant="meta" tone="faint" style={{ textDecorationLine: 'underline' }}>
+        delete
       </Txt>
     </Pressable>
   );
@@ -51,14 +64,24 @@ function Byline({ person, when, city, threadCity }: { person: Person; when: numb
         <Txt variant="meta" tone="soft" numberOfLines={1}>
           {ago(when)}
           {/* say so when someone's dropped in from another city */}
-          {city && person.homeCity !== threadCity ? ` · visiting from ${person.homeCity}` : ''}
+          {city && person.homeCity !== threadCity ? ` · visiting from ${cityOf(person.homeCity)}` : ''}
         </Txt>
       </View>
     </Pressable>
   );
 }
 
-const Reply = React.memo(function Reply({ reply, threadCity, meId }: { reply: ThreadReply; threadCity: string; meId: string }) {
+const Reply = React.memo(function Reply({
+  reply,
+  threadCity,
+  meId,
+  onDelete,
+}: {
+  reply: ThreadReply;
+  threadCity: string;
+  meId: string;
+  onDelete: (id: string) => void;
+}) {
   return (
     <View style={{ paddingVertical: 14 }}>
       <Byline person={reply.person} when={reply.at} city threadCity={threadCity} />
@@ -80,7 +103,11 @@ const Reply = React.memo(function Reply({ reply, threadCity, meId }: { reply: Th
           </View>
         </View>
       ) : null}
-      {reply.person.id === meId ? null : <ReportLink personId={reply.person.id} kind="reply" id={reply.id} />}
+      {reply.person.id === meId ? (
+        <DeleteLink label="Delete your reply" onPress={() => onDelete(reply.id)} />
+      ) : (
+        <ReportLink personId={reply.person.id} kind="reply" id={reply.id} />
+      )}
     </View>
   );
 });
@@ -100,6 +127,8 @@ export default function ThreadScreen() {
   const list = useRef<FlatList<ThreadReply>>(null);
 
   useEffect(() => () => stopPreview(), []);
+  const [doomed, setDoomed] = useState<{ kind: 'thread' | 'reply'; id: string } | null>(null);
+  const deleteReply = useCallback((replyId: string) => setDoomed({ kind: 'reply', id: replyId }), []);
 
   if (loading || !session?.me) return <Paper />;
   const meId = session.me.id;
@@ -145,7 +174,7 @@ export default function ThreadScreen() {
             ref={list}
             data={thread.replies}
             keyExtractor={(r) => r.id}
-            renderItem={({ item }) => <Reply reply={item} threadCity={thread.city} meId={meId} />}
+            renderItem={({ item }) => <Reply reply={item} threadCity={thread.city} meId={meId} onDelete={deleteReply} />}
             ItemSeparatorComponent={DashedRule}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="interactive"
@@ -172,7 +201,11 @@ export default function ThreadScreen() {
                   <View style={{ marginTop: 14 }}>
                     <Byline person={thread.starter} when={thread.startedAt} threadCity={thread.city} />
                   </View>
-                  {thread.starter.id === meId ? null : <ReportLink personId={thread.starter.id} kind="thread" id={thread.id} />}
+                  {thread.starter.id === meId ? (
+                    <DeleteLink label="Delete your thread" onPress={() => setDoomed({ kind: 'thread', id: thread.id })} />
+                  ) : (
+                    <ReportLink personId={thread.starter.id} kind="thread" id={thread.id} />
+                  )}
                 </Card>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 20 }}>
                   <Stamp rotate={-2}>{thread.replies.length === 1 ? '1 reply' : `${thread.replies.length} replies`}</Stamp>
@@ -241,6 +274,36 @@ export default function ThreadScreen() {
           </View>
         </View>
       </KeyboardAvoidingView>
+      <Sheet
+        spec={
+          doomed?.kind === 'thread'
+            ? {
+                title: 'Delete this thread?',
+                note: thread.replies.length
+                  ? `It takes all ${thread.replies.length === 1 ? 'the reply' : `${thread.replies.length} replies`} with it, other people’s included. There’s no undo.`
+                  : 'There’s no undo.',
+                actions: [
+                  {
+                    label: 'delete the thread',
+                    loud: true,
+                    onPress: () =>
+                      api.deleteThread(thread.id).then(
+                        () => (router.canGoBack() ? router.back() : router.replace('/city')),
+                        () => slip('That didn’t delete. Try again.'),
+                      ),
+                  },
+                ],
+              }
+            : doomed
+              ? {
+                  title: 'Delete your reply?',
+                  note: 'There’s no undo.',
+                  actions: [{ label: 'delete it', loud: true, onPress: () => api.deleteReply(doomed.id).catch(() => slip('That didn’t delete. Try again.')) }],
+                }
+              : null
+        }
+        onClose={() => setDoomed(null)}
+      />
     </Paper>
   );
 }

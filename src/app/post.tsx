@@ -15,6 +15,7 @@ import { Card, Heading, Paper, PosterButton, Txt } from '@/ui/print';
 import { Sleeve } from '@/ui/Sleeve';
 import { useSlip } from '@/ui/Slip';
 import { COUNTER, SongPicker, useSongSearch } from '@/ui/SongPicker';
+import { cityOf } from '@/data/places';
 
 const NOTE_MAX = 220;
 
@@ -33,7 +34,7 @@ export default function PostToCity() {
 
   useEffect(() => () => stopPreview(), []);
 
-  const home = session?.me?.homeCity ?? 'your city';
+  const home = session?.me?.homeCity ? cityOf(session.me.homeCity) : 'your city';
   const mine = session?.nowPlaying?.track ?? null;
 
   const post = async () => {

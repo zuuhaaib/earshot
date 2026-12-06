@@ -10,13 +10,13 @@ import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { logOut } from '@/backend/accounts';
 import { useApi, useSession } from '@/data';
-import { cities } from '@/data/areas';
+import { HomePicker } from '@/ui/HomePicker';
 import type { CloudApi } from '@/data/cloud/CloudApi';
 import { colors } from '@/theme';
 import { Field } from '@/ui/Field';
 import { authWords } from '@/ui/LoginForm';
 import { Agree } from '@/ui/Agree';
-import { Heading, InkLink, Paper, PinBadge, PosterButton, Stamp, Txt } from '@/ui/print';
+import { Heading, InkLink, Paper, PinBadge, PosterButton, Txt } from '@/ui/print';
 
 const BADGE_COLORS = ['#F7A6BF', '#FFD23F', '#7FCFA9', '#F6B26B', '#F0502F', '#B9A7E8', '#8FD3E8', '#C6E377', '#FFF6EC'];
 
@@ -30,7 +30,7 @@ export default function FinishProfile() {
   const [handle, setHandle] = useState<string | null>(null);
   const [badge, setBadge] = useState<string | null>(null);
   const [color, setColor] = useState(BADGE_COLORS[0]);
-  const [city, setCity] = useState<string>(cities[0]);
+  const [city, setCity] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,6 +46,7 @@ export default function FinishProfile() {
 
   const save = async () => {
     if (!shownName.trim()) return setError('We need something to call you.');
+    if (!city) return setError('Pick your home city first.');
     setBusy(true);
     setError(null);
     try {
@@ -126,35 +127,9 @@ export default function FinishProfile() {
           </View>
 
           <Txt variant="label" tone="soft" style={{ marginTop: 22, marginBottom: 8 }}>
-            Where’s home? (a choice, not a location check)
+            Where’s home? (whose board is yours; it stays put when you travel)
           </Txt>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {cities.map((c) => {
-              const on = c === city;
-              return (
-                <Pressable
-                  key={c}
-                  onPress={() => setCity(c)}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: on }}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 8,
-                    borderWidth: 2,
-                    borderColor: colors.ink,
-                    backgroundColor: on ? colors.highlighter : colors.card,
-                    borderRadius: 3,
-                    paddingHorizontal: 12,
-                    minHeight: 44,
-                  }}
-                >
-                  <Txt variant="titleSm">{c}</Txt>
-                  {on ? <Stamp rotate={-3}>Home</Stamp> : null}
-                </Pressable>
-              );
-            })}
-          </View>
+          <HomePicker home={city} onChange={setCity} />
 
           {error ? (
             <Txt variant="small" tone="accent" style={{ marginTop: 16 }}>

@@ -58,6 +58,8 @@ alter table app.profiles add column if not exists sharing boolean not null defau
 -- The coarse area this person was last placed in. Never coordinates. Never sent to other people.
 alter table app.profiles add column if not exists area_id text;
 alter table app.profiles add column if not exists area_source text;
+-- When home last moved to another country (see set_home_city).
+alter table app.profiles add column if not exists country_moved_at bigint;
 -- "songs that found each other": off until the person turns it on
 alter table app.profiles add column if not exists song_matches boolean not null default false;
 -- Which notifications you want. Turning one off only stops the buzz; everything still shows in the app.
@@ -547,6 +549,52 @@ language sql immutable as $$
     else array[scope] end
 $$;
 
+-- Home cities. The seven GTA cities keep their bare names; everywhere else is "City, Region" ("Austin, Texas").
+-- The regions: Canada's provinces and territories, the US states and DC. Keep in step with REGIONS in src/data/places.ts.
+create or replace function app.regions() returns text[]
+language sql immutable as $$
+  select array['Ontario','Quebec','British Columbia','Alberta','Manitoba','Saskatchewan','Nova Scotia','New Brunswick',
+    'Newfoundland and Labrador','Prince Edward Island','Yukon','Northwest Territories','Nunavut',
+    'Alabama','Alaska','Arizona','Arkansas','California','Colorado','Connecticut','Delaware','District of Columbia','Florida',
+    'Georgia','Hawaii','Idaho','Illinois','Indiana','Iowa','Kansas','Kentucky','Louisiana','Maine','Maryland','Massachusetts',
+    'Michigan','Minnesota','Mississippi','Missouri','Montana','Nebraska','Nevada','New Hampshire','New Jersey','New Mexico',
+    'New York','North Carolina','North Dakota','Ohio','Oklahoma','Oregon','Pennsylvania','Rhode Island','South Carolina',
+    'South Dakota','Tennessee','Texas','Utah','Vermont','Virginia','Washington','West Virginia','Wisconsin','Wyoming']
+$$;
+
+-- "Texas" from "Austin, Texas"; the GTA cities are in Ontario.
+create or replace function app.city_region(city text) returns text
+language sql immutable as $$
+  select case when city = any(app.scope_cities('GTA')) then 'Ontario' else substring(city from ', ([^,]+)$') end
+$$;
+
+-- A home city someone may pick: a GTA city, or "City, Region" with a region we know.
+create or replace function app.good_home(city text) returns boolean
+language sql immutable as $$
+  select coalesce(city = any(app.scope_cities('GTA'))
+    or (length(city) <= 80 and city ~ '^[^,]+, [^,]+$' and app.city_region(city) = any(app.regions())), false)
+$$;
+
+-- Whether a city's posts and threads belong on a board: the GTA's, a whole state or province's, or one city's.
+create or replace function app.in_scope(city text, scope text) returns boolean
+language sql immutable as $$
+  select case when scope = 'GTA' then city = any(app.scope_cities('GTA'))
+              when scope = any(app.regions()) then app.city_region(city) = scope
+              else city = scope end
+$$;
+
+-- 'CA' or 'US': the first 13 regions are Canada's.
+create or replace function app.city_country(city text) returns text
+language sql immutable as $$
+  select case when app.city_region(city) = any((app.regions())[1:13]) then 'CA' else 'US' end
+$$;
+
+-- The wider board above a home city: the GTA for its cities, otherwise the state or province.
+create or replace function app.wider(city text) returns text
+language sql immutable as $$
+  select case when city = any(app.scope_cities('GTA')) then 'GTA' else app.city_region(city) end
+$$;
+
 -- What a new account's room starts as: the house look and empty furniture.
 -- (Kept identical to starterRoom() in the app; a test checks they match.)
 create or replace function app.starter_room(pid text) returns jsonb
@@ -604,7 +652,7 @@ begin
     coalesce(nullif(upper(left(meta ->> 'badge', 2)), ''), upper(left(display, 2)), '?'),
     -- sign-up details come straight from the person signing up, so they get the same checks as editing does
     case when app.is_colour(meta ->> 'badge_color') then meta ->> 'badge_color' else '#F7A6BF' end,
-    case when meta ->> 'home_city' = any(app.scope_cities('GTA')) then meta ->> 'home_city' else 'Toronto' end,
+    case when app.good_home(meta ->> 'home_city') then meta ->> 'home_city' else 'Toronto' end,
     wanted is not null
   );
   return new;
@@ -704,7 +752,7 @@ begin
     name = left(trim(p_name), 40), handle = h,
     badge = coalesce(nullif(upper(left(trim(p_badge), 2)), ''), '?'),
     badge_color = case when app.is_colour(p_badge_color) then p_badge_color else badge_color end,
-    home_city = case when p_home_city = any(app.scope_cities('GTA')) then p_home_city else home_city end,
+    home_city = case when app.good_home(p_home_city) then p_home_city else home_city end,
     onboarded = true
   where id = v;
   return public.get_session();
@@ -726,7 +774,12 @@ create or replace function public.set_home_city(p_city text) returns void
 language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me();
 begin
-  if not (p_city = any(app.scope_cities('GTA'))) then raise exception 'unknown-city'; end if;
+  if not app.good_home(p_city) then raise exception 'unknown-city'; end if;
+  -- Another country once every 30 days. The app only offers it through location, but the server can't see location, so it limits instead.
+  if app.city_country(p_city) <> (select app.city_country(home_city) from app.profiles where id = v) then
+    if (select country_moved_at from app.profiles where id = v) > app.now_ms() - 30 * 86400000::bigint then raise exception 'country-too-soon'; end if;
+    update app.profiles set country_moved_at = app.now_ms() where id = v;
+  end if;
   update app.profiles set home_city = p_city where id = v;
 end $$;
 
@@ -1395,7 +1448,7 @@ end $$;
 
 create or replace function public.get_city_feed(p_scope text) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
-declare v text := app.me(); at bigint := app.now_ms(); in_scope text[] := app.scope_cities(p_scope); posts jsonb; trending jsonb;
+declare v text := app.me(); at bigint := app.now_ms(); posts jsonb; trending jsonb;
 begin
   if v is null then return jsonb_build_object('scope', p_scope, 'posts', '[]'::jsonb, 'trending', '[]'::jsonb); end if;
 
@@ -1406,7 +1459,7 @@ begin
         'link', app.link_json(v, x.user_id), 'mine', x.user_id = v)
       order by x.created_at desc, x.id desc), '[]'::jsonb)
   into posts
-  from (select * from app.posts p where p.city = any(in_scope) and p.created_at <= at and not app.blocked(v, p.user_id) order by p.created_at desc, p.id desc limit 80) x
+  from (select * from app.posts p where app.in_scope(p.city, p_scope) and p.created_at <= at and not app.blocked(v, p.user_id) order by p.created_at desc, p.id desc limit 80) x
   join app.profiles u on u.id = x.user_id
   join app.tracks t on t.id = x.track_id;
 
@@ -1421,11 +1474,11 @@ begin
     from (
       select t.artist, 1 as posts, 0 as plays, t.artwork_url
         from app.posts p join app.tracks t on t.id = p.track_id
-        where p.city = any(in_scope) and p.created_at <= at and p.created_at > at - 604800000
+        where app.in_scope(p.city, p_scope) and p.created_at <= at and p.created_at > at - 604800000
       union all
       select t.artist, 0, 1, t.artwork_url
         from app.plays pl join app.profiles u on u.id = pl.user_id join app.tracks t on t.id = pl.track_id
-        where u.home_city = any(in_scope) and pl.area_id is not null and pl.started_at <= at and pl.started_at > at - 604800000
+        where app.in_scope(u.home_city, p_scope) and pl.area_id is not null and pl.started_at <= at and pl.started_at > at - 604800000
     ) a
     group by a.artist order by score desc, a.artist limit 6
   ) h;
@@ -1460,7 +1513,7 @@ end $$;
 create or replace function public.get_artist_space(p_artist text, p_scope text) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare
-  v text := app.me(); at bigint := app.now_ms(); k text := lower(trim(p_artist)); in_scope text[] := app.scope_cities(p_scope);
+  v text := app.me(); at bigint := app.now_ms(); k text := lower(trim(p_artist));
   tracks jsonb; name text; threads jsonb; fans jsonb; elsewhere integer := 0;
 begin
   if v is null then
@@ -1484,14 +1537,14 @@ begin
       lr.created_at as last_at, lr.user_id as last_user, lr.body as last_text
     from app.threads t
     left join lateral (select r.* from app.replies r where r.thread_id = t.id and r.created_at <= at and not app.blocked(v, r.user_id) order by r.created_at desc, r.id desc limit 1) lr on true
-    where t.artist_key = k and t.city = any(in_scope) and t.created_at <= at and not app.blocked(v, t.user_id)
+    where t.artist_key = k and app.in_scope(t.city, p_scope) and t.created_at <= at and not app.blocked(v, t.user_id)
   ) th;
 
   -- who around here has had them on lately (shared listening only), or posted them
   select coalesce(jsonb_agg(app.person_json(u) order by u.name), '[]'::jsonb) into fans
   from (
     select u.* from app.profiles u
-    where u.home_city = any(in_scope) and not app.blocked(v, u.id) and (
+    where app.in_scope(u.home_city, p_scope) and not app.blocked(v, u.id) and (
       exists (select 1 from app.plays pl join app.tracks t on t.id = pl.track_id
               where pl.user_id = u.id and lower(t.artist) = k and pl.area_id is not null and pl.started_at > at - 2592000000)
       or exists (select 1 from app.posts p join app.tracks t on t.id = p.track_id
@@ -1499,8 +1552,10 @@ begin
     order by u.name limit 12
   ) u;
 
-  if p_scope <> 'GTA' then
-    select count(*)::integer into elsewhere from app.threads t where t.artist_key = k and t.city <> p_scope and t.created_at <= at;
+  -- one city's room: how many threads the wider board around it has that this one doesn't
+  if not (p_scope = 'GTA' or p_scope = any(app.regions())) then
+    select count(*)::integer into elsewhere from app.threads t
+      where t.artist_key = k and t.city <> p_scope and app.in_scope(t.city, app.wider(p_scope)) and t.created_at <= at;
   end if;
 
   return jsonb_build_object('artist', name, 'scope', p_scope, 'tracks', tracks, 'listeners', fans, 'threads', threads, 'elsewhere', elsewhere);
@@ -1979,19 +2034,40 @@ language sql immutable set search_path = '' as $$
     ('ma-unionville', 'Unionville'),
     ('rh-centre', 'Richmond Hill Centre'),
     ('oa-downtown', 'Downtown Oakville')
-  ) v(id, name) where v.id = p_id), 'you')
+  ) v(id, name) where v.id = p_id),
+  -- named by the phone's geocoder: "nb:US|NY|Brooklyn|Williamsburg"
+  case when p_id like 'nb:%' then coalesce(nullif(split_part(p_id, '|', 4), ''), nullif(split_part(p_id, '|', 3), '')) end, 'you')
 $$;
 
--- "just now", "this morning", "this afternoon", "this evening", "last night", in Toronto time.
--- shortcut: every area is in the GTA, so one time zone fits all; give areas their own zone if earshot leaves Ontario
-create or replace function app.when_words(p_at bigint, p_now bigint) returns text
+-- The time zone an area is in, for saying "this evening". By state or province; the GTA and anything unknown is Toronto.
+-- shortcut: one zone per state or province (most of Indiana, Idaho's north and so on are an hour off), split them if anyone notices.
+create or replace function app.area_zone(p_id text) returns text
+language sql immutable set search_path = '' as $$
+  select case
+    when p_id not like 'nb:%' then 'America/Toronto'
+    when split_part(p_id, '|', 2) in ('BC','WA','OR','CA','NV') then 'America/Los_Angeles'
+    when split_part(p_id, '|', 2) in ('AB','NT','MT','WY','CO','UT','NM','ID') then 'America/Edmonton'
+    when split_part(p_id, '|', 2) in ('YT') then 'America/Whitehorse'
+    when split_part(p_id, '|', 2) in ('AZ') then 'America/Phoenix'
+    when split_part(p_id, '|', 2) in ('SK') then 'America/Regina'
+    when split_part(p_id, '|', 2) in ('MB','NU','ND','SD','NE','KS','OK','TX','MN','IA','MO','AR','LA','WI','IL','MS','AL','TN') then 'America/Chicago'
+    when split_part(p_id, '|', 2) in ('NS','NB','PE') then 'America/Halifax'
+    when split_part(p_id, '|', 2) in ('NL') then 'America/St_Johns'
+    when split_part(p_id, '|', 2) in ('AK') then 'America/Anchorage'
+    when split_part(p_id, '|', 2) in ('HI') then 'Pacific/Honolulu'
+    else 'America/Toronto' end
+$$;
+
+-- "just now", "this morning", "this afternoon", "this evening", "last night", in the area's own time (Toronto's by default).
+drop function if exists app.when_words(bigint, bigint);
+create or replace function app.when_words(p_at bigint, p_now bigint, p_zone text default 'America/Toronto') returns text
 language sql immutable set search_path = '' as $$
   select case
     when p_now - p_at < 1800000 then 'just now'
-    when (to_timestamp(p_at / 1000.0) at time zone 'America/Toronto')::date < (to_timestamp(p_now / 1000.0) at time zone 'America/Toronto')::date then 'last night'
-    when extract(hour from to_timestamp(p_at / 1000.0) at time zone 'America/Toronto') < 5 then 'in the small hours'
-    when extract(hour from to_timestamp(p_at / 1000.0) at time zone 'America/Toronto') < 12 then 'this morning'
-    when extract(hour from to_timestamp(p_at / 1000.0) at time zone 'America/Toronto') < 17 then 'this afternoon'
+    when (to_timestamp(p_at / 1000.0) at time zone p_zone)::date < (to_timestamp(p_now / 1000.0) at time zone p_zone)::date then 'last night'
+    when extract(hour from to_timestamp(p_at / 1000.0) at time zone p_zone) < 5 then 'in the small hours'
+    when extract(hour from to_timestamp(p_at / 1000.0) at time zone p_zone) < 12 then 'this morning'
+    when extract(hour from to_timestamp(p_at / 1000.0) at time zone p_zone) < 17 then 'this afternoon'
     else 'this evening' end
 $$;
 
@@ -2014,7 +2090,7 @@ begin
   select name into who from app.profiles where id = p_other;
   insert into app.song_matches (user_id, track_id, sent_at) values (p_to, p_track, p_now);
   perform app.push(p_to, 'songs that found each other',
-    coalesce(who, 'Someone') || ' near ' || app.area_name(p_area) || ' played ' || coalesce(song, 'the same song') || ' ' || app.when_words(p_at, p_now) || '. So did you.',
+    coalesce(who, 'Someone') || ' near ' || app.area_name(p_area) || ' played ' || coalesce(song, 'the same song') || ' ' || app.when_words(p_at, p_now, app.area_zone(p_area)) || '. So did you.',
     '/room/' || p_other);
 end $$;
 
@@ -2600,6 +2676,47 @@ $$;
 -- handle_available, which the sign-up screen needs before anyone has logged in,
 -- get_session, which simply answers "nobody" to someone who isn't, and
 -- join_waitlist, which earshot.lol calls for people who don't have the app yet.
+
+-- ---------------------------------------------------------------------------
+-- taking back what you said: only ever your own. A comment or a thread goes with the replies under it.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.delete_talk(p_id text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me();
+begin
+  if p_id ~ '^\d+$' then delete from app.bracket_talk where id = p_id::bigint and user_id = v; end if;
+end $$;
+
+create or replace function public.delete_thread(p_thread text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me();
+begin
+  if p_thread ~ '^\d+$' then delete from app.threads where id = p_thread::bigint and user_id = v; end if;
+end $$;
+
+create or replace function public.delete_reply(p_reply text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me();
+begin
+  if p_reply ~ '^\d+$' then delete from app.replies where id = p_reply::bigint and user_id = v; end if;
+end $$;
+
+-- Unsend: gone for both of you.
+create or replace function public.unsend_message(p_message text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me();
+begin
+  if p_message ~ '^\d+$' then delete from app.messages where id = p_message::bigint and from_id = v; end if;
+end $$;
+
+-- Take your entry out of someone's guestbook.
+create or replace function public.unsign_guestbook(p_person text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me();
+begin
+  perform app.unsign(p_person, v);
+end $$;
 
 revoke execute on all functions in schema public from public, anon;
 revoke execute on all functions in schema app from public, anon, authenticated;

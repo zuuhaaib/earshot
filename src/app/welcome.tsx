@@ -6,13 +6,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApi, useLive, useSession } from '@/data';
 import { cloudConfigured } from '@/backend/config';
 import { AuthError } from '@/data/api';
-import { cities } from '@/data/areas';
+import { HomePicker } from '@/ui/HomePicker';
 import { colors, tilt } from '@/theme';
 import { Agree } from '@/ui/Agree';
 import { BackLink, Field } from '@/ui/Field';
 import { CloudLogin, CloudSignUp, AppleButton, GoogleButton } from '@/ui/CloudAuth';
 import { AUTH_WORDS, authWords, LoginForm } from '@/ui/LoginForm';
-import { Card, Heading, InkLink, Paper, PinBadge, PosterButton, Stamp, Tape, Txt } from '@/ui/print';
+import { Card, Heading, InkLink, Paper, PinBadge, PosterButton, Tape, Txt } from '@/ui/print';
 
 const BADGE_COLORS = ['#F7A6BF', '#FFD23F', '#7FCFA9', '#F6B26B', '#F0502F', '#B9A7E8', '#8FD3E8', '#C6E377', '#FFF6EC'];
 
@@ -53,7 +53,7 @@ export default function Welcome() {
   const [handle, setHandle] = useState<string | null>(null); // null = follow the name
   const [letters, setLetters] = useState<string | null>(null);
   const [color, setColor] = useState(BADGE_COLORS[0]);
-  const [city, setCity] = useState<string>(cities[0]);
+  const [city, setCity] = useState<string | null>(null);
   const [nameError, setNameError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [agreed, setAgreed] = useState(false);
@@ -76,7 +76,7 @@ export default function Welcome() {
     setBusy(true);
     setFailed(null);
     try {
-      await api.createAccount({ name, handle: shownHandle, badge: shownLetters || '?', badgeColor: color, homeCity: city, password });
+      await api.createAccount({ name, handle: shownHandle, badge: shownLetters || '?', badgeColor: color, homeCity: city ?? 'Toronto', password });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       router.replace('/');
     } catch (e) {
@@ -289,46 +289,16 @@ export default function Welcome() {
               <BackLink onPress={() => setStep('badge')} />
               <Heading style={{ marginTop: 18 }}>where’s home?</Heading>
               <Txt variant="body" tone="soft">
-                This decides which city feed is yours, and it stays put when you travel. It’s a choice you make here, not a
-                location check: your phone isn’t asked where you are.
+                This decides which city’s board is yours, and it stays put when you travel. Use where you are, or pick it
+                from the list.
               </Txt>
 
-              <View style={{ marginTop: 20, gap: 10 }}>
-                {cities.map((c) => {
-                  const on = c === city;
-                  return (
-                    <Pressable
-                      key={c}
-                      onPress={() => {
-                        Haptics.selectionAsync().catch(() => {});
-                        setCity(c);
-                      }}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected: on }}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        borderWidth: 2,
-                        borderColor: colors.ink,
-                        backgroundColor: on ? colors.highlighter : colors.card,
-                        borderRadius: 3,
-                        paddingHorizontal: 14,
-                        minHeight: 48,
-                      }}
-                    >
-                      <Txt variant="titleSm">{c}</Txt>
-                      {on ? <Stamp rotate={-3}>Home</Stamp> : null}
-                    </Pressable>
-                  );
-                })}
+              <View style={{ marginTop: 20 }}>
+                <HomePicker home={city} onChange={setCity} />
               </View>
-              <Txt variant="small" tone="soft" style={{ marginTop: 12 }}>
-                All of these are part of the GTA, which gets its own combined feed.
-              </Txt>
 
               <View style={{ flex: 1, minHeight: 28 }} />
-              <PosterButton label={cloud ? 'next: email and password' : 'next: pick a password'} onPress={() => setStep('password')} />
+              <PosterButton label={city ? (cloud ? 'next: email and password' : 'next: pick a password') : 'pick a city first'} disabled={!city} onPress={() => setStep('password')} />
             </View>
           )}
 
@@ -337,7 +307,7 @@ export default function Welcome() {
               <BackLink onPress={() => setStep('home')} />
               <View style={{ height: 18 }} />
               <CloudSignUp
-                profile={{ name, handle: shownHandle, badge: shownLetters || '?', badgeColor: color, homeCity: city }}
+                profile={{ name, handle: shownHandle, badge: shownLetters || '?', badgeColor: color, homeCity: city ?? 'Toronto' }}
                 onDone={() => {
                   setBusy(true);
                   router.replace('/');

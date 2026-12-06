@@ -64,9 +64,24 @@ const TOWN_ZONES: Zone[] = TOWNS.map(([name, lat, lng]) => ({ id: townId(name), 
 /** How far from a town's centre still counts as that town. */
 const TOWN_KM = 40;
 
+// Named by the phone's geocoder: the names travel in the id, "nb:US|NY|Brooklyn|Williamsburg", so every phone can show it.
+const NAMED_PREFIX = 'nb:';
+
+/** An area from the geocoder's names, or null when it had none worth using. Stays under the server's 64-character id limit. */
+export function namedArea(country: string | null, region: string | null, city: string | null, district: string | null): Area | null {
+  const clean = (s: string | null, n: number) => (s ?? '').replace(/[|]/g, ' ').trim().slice(0, n);
+  const [c, r, town, part] = [clean(country, 2), clean(region, 24), clean(city, 30), clean(district, 30)];
+  if (!town) return null;
+  return areaById(`${NAMED_PREFIX}${c}|${r}|${town}|${part}`.slice(0, 64));
+}
+
 export function areaById(id: string): Area {
   const z = ZONES.find((a) => a.id === id) ?? TOWN_ZONES.find((t) => t.id === id);
   if (z) return { id: z.id, name: z.name, city: z.city };
+  if (id.startsWith(NAMED_PREFIX)) {
+    const [, , city, part] = id.slice(NAMED_PREFIX.length).split('|');
+    if (city) return { id, name: part || city, city };
+  }
   // Somewhere we have no name for: an anonymous ~5 km square.
   return { id, name: 'Somewhere off our map', city: null };
 }
@@ -78,9 +93,14 @@ function km(lat1: number, lng1: number, lat2: number, lng2: number) {
   return Math.hypot(x, y) * 6371;
 }
 
+/** The GTA's own neighbourhood within 8 km, or null. These win over the geocoder's names, so the GTA stays as it was. */
+export function gtaArea(lat: number, lng: number): Area | null {
+  const z = ZONES.map((z) => [z, km(lat, lng, z.lat, z.lng)] as const).sort((a, b) => a[1] - b[1])[0];
+  return z && z[1] <= 8 ? { id: z[0].id, name: z[0].name, city: z[0].city } : null;
+}
+
 /**
- * Coarsen a location reading. This is the only function in the app that takes
- * coordinates, and all it gives back is an area. Inside the GTA that's the
+ * Coarsen a location reading without the geocoder (offline, or it had no name). Inside the GTA that's the
  * nearest named neighbourhood; elsewhere it's the nearest town on earshot's list;
  * failing both, a ~5 km grid square, so Nearby still works anywhere.
  */

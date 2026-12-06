@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { BowlbyOne_400Regular } from '@expo-google-fonts/bowlby-one';
 import {
@@ -55,46 +56,48 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.paper }}>
       <SafeAreaProvider>
-        <DataProvider>
-          <SlipProvider>
-            <CloudSession />
-            <StatusBar style="dark" />
-            <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.paper } }}>
-              <Stack.Screen name="(tabs)" />
-              <Stack.Screen name="welcome" options={{ animation: 'fade' }} />
-              <Stack.Screen name="room/[id]" options={{ animation: 'slide_from_right' }} />
-              <Stack.Screen name="place" options={{ presentation: 'modal' }} />
-              <Stack.Screen name="set-song" options={{ presentation: 'modal' }} />
-              <Stack.Screen name="send/[id]" options={{ presentation: 'modal' }} />
-              {/* one screen per chat: a double tap or a notification tap reuses it instead of stacking a copy */}
-              <Stack.Screen name="chat/[id]" options={{ animation: 'slide_from_right' }} dangerouslySingular={(_, params) => String(params.id)} />
-              <Stack.Screen name="room/edit" options={{ animation: 'slide_from_bottom' }} />
-              <Stack.Screen name="room/section/[index]" options={{ animation: 'slide_from_right' }} />
-              <Stack.Screen name="pick-song" options={{ presentation: 'modal' }} />
-              <Stack.Screen name="sign/[id]" options={{ presentation: 'modal' }} />
-              <Stack.Screen name="post" options={{ presentation: 'modal' }} />
-              <Stack.Screen name="artist/[name]" options={{ animation: 'slide_from_right' }} />
-              <Stack.Screen name="chart" options={{ animation: 'slide_from_right' }} />
-              <Stack.Screen name="map" options={{ animation: 'slide_from_right' }} />
-              <Stack.Screen name="bracket" options={{ animation: 'slide_from_right' }} />
-              <Stack.Screen name="invite" options={{ animation: 'fade', gestureEnabled: false }} />
-              <Stack.Screen name="thread/[id]" options={{ animation: 'slide_from_right' }} />
-              <Stack.Screen name="new-thread" options={{ presentation: 'modal' }} />
-              <Stack.Screen name="login" options={{ presentation: 'modal' }} />
-              <Stack.Screen name="password" options={{ presentation: 'modal' }} />
-              <Stack.Screen name="upgrade" options={{ presentation: 'modal' }} />
-              <Stack.Screen name="finish-profile" options={{ animation: 'fade' }} />
-              <Stack.Screen name="safety/[id]" options={{ presentation: 'modal' }} />
-              <Stack.Screen name="blocked" options={{ presentation: 'modal' }} />
-              <Stack.Screen name="delete-account" options={{ presentation: 'modal' }} />
-              <Stack.Screen name="privacy" options={{ presentation: 'modal' }} />
-              <Stack.Screen name="support" options={{ presentation: 'modal' }} />
-              <Stack.Screen name="terms" options={{ presentation: 'modal' }} />
-            </Stack>
-            <PreviewLink />
-            <Offline />
-          </SlipProvider>
-        </DataProvider>
+        <KeyboardProvider>
+          <DataProvider>
+            <SlipProvider>
+              <CloudSession />
+              <StatusBar style="dark" />
+              <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.paper } }}>
+                <Stack.Screen name="(tabs)" />
+                <Stack.Screen name="welcome" options={{ animation: 'fade' }} />
+                <Stack.Screen name="room/[id]" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="place" options={{ presentation: 'modal' }} />
+                <Stack.Screen name="set-song" options={{ presentation: 'modal' }} />
+                <Stack.Screen name="send/[id]" options={{ presentation: 'modal' }} />
+                {/* one screen per chat: a double tap or a notification tap reuses it instead of stacking a copy */}
+                <Stack.Screen name="chat/[id]" options={{ animation: 'slide_from_right' }} dangerouslySingular={(_, params) => String(params.id)} />
+                <Stack.Screen name="room/edit" options={{ animation: 'slide_from_bottom' }} />
+                <Stack.Screen name="room/section/[index]" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="pick-song" options={{ presentation: 'modal' }} />
+                <Stack.Screen name="sign/[id]" options={{ presentation: 'modal' }} />
+                <Stack.Screen name="post" options={{ presentation: 'modal' }} />
+                <Stack.Screen name="artist/[name]" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="chart" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="map" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="bracket" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="invite" options={{ animation: 'fade', gestureEnabled: false }} />
+                <Stack.Screen name="thread/[id]" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="new-thread" options={{ presentation: 'modal' }} />
+                <Stack.Screen name="login" options={{ presentation: 'modal' }} />
+                <Stack.Screen name="password" options={{ presentation: 'modal' }} />
+                <Stack.Screen name="upgrade" options={{ presentation: 'modal' }} />
+                <Stack.Screen name="finish-profile" options={{ animation: 'fade' }} />
+                <Stack.Screen name="safety/[id]" options={{ presentation: 'modal' }} />
+                <Stack.Screen name="blocked" options={{ presentation: 'modal' }} />
+                <Stack.Screen name="delete-account" options={{ presentation: 'modal' }} />
+                <Stack.Screen name="privacy" options={{ presentation: 'modal' }} />
+                <Stack.Screen name="support" options={{ presentation: 'modal' }} />
+                <Stack.Screen name="terms" options={{ presentation: 'modal' }} />
+              </Stack>
+              <PreviewLink />
+              <Offline />
+            </SlipProvider>
+          </DataProvider>
+        </KeyboardProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

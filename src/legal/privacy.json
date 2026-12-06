@@ -1,6 +1,6 @@
 {
   "title": "Privacy",
-  "updated": "1 December 2026",
+  "updated": "5 December 2026",
   "intro": "This is what earshot knows about you, who else can see it, and how to get rid of it. It is written to be read, so it is short.",
   "sections": [
     {
@@ -8,7 +8,7 @@
       "points": [
         "earshot shows people near you what you are playing, and only while you have sharing switched on.",
         "It shows that someone is nearby. It never shows where they are: no maps, no distances, no pins.",
-        "It keeps a rough area for you, such as a neighbourhood name. Your exact location is worked out on your phone and never leaves it.",
+        "It keeps a rough area for you, such as a neighbourhood name. Your exact location is never sent to earshot. To name your neighbourhood, your phone asks its own map service (Apple’s on an iPhone, Google’s on Android) what that spot is called.",
         "There are no ads, no trackers and no analytics tools in the app, and nothing about you is sold or shared for marketing.",
         "You can delete your account, and everything attached to it, from inside the app at any time."
       ]
@@ -17,7 +17,7 @@
       "heading": "What earshot keeps",
       "points": [
         "Your account: the email address you signed up with, and your name, handle, badge, tagline, bio and home city. If you sign in with Google or Apple, they pass on your email address and, the first time, your name. earshot never sees or stores your Google or Apple password. If you sign up with email, your password is stored only as a scrambled fingerprint that cannot be turned back into the password.",
-        "Your rough area: one neighbourhood-sized area at a time, either worked out from your phone’s location or picked by you from a list. A spot you pick is only for looking around: you can only go on air, and show up on other people’s Nearby, from a spot worked out from your location. Outside the neighbourhoods earshot knows by name, it is the nearest town on earshot’s list, or failing that a square on a coarse grid a few kilometres across. Coordinates are never sent to the server, stored or shown.",
+        "Your rough area: one neighbourhood-sized area at a time, either worked out from your phone’s location or picked by you from a list. A spot you pick is only for looking around: you can only go on air, and show up on other people’s Nearby, from a spot worked out from your location. In the Toronto area it is one of earshot’s own neighbourhoods. Elsewhere it is the neighbourhood or town your phone’s map service (Apple’s on an iPhone, Google’s on Android) names for that spot, or, if that fails, the nearest town on earshot’s list or a square on a coarse grid a few kilometres across. Coordinates are never sent to earshot’s server, stored or shown.",
         "What you play: the song you currently have on in earshot, any note you attach to it, when you put it on, and the area you were sharing it in. Songs you played while sharing was off are not shown to people nearby.",
         "What you send and write: songs you send people, chat messages, your room and everything on it, guestbook signatures, city posts, and threads and replies in artist rooms.",
         "Your crate: the songs you have saved.",
@@ -48,7 +48,8 @@
       "heading": "Other services earshot talks to",
       "points": [
         "Supabase stores earshot’s database and handles sign-in. Everything listed under “What earshot keeps” lives there.",
-        "Apple’s iTunes Search is used to look up songs and play 30-second previews. Apple receives the words you search for, and not who you are.",
+        "Apple’s iTunes Search is used to look up songs and play 30-second previews. Apple receives the words you search for and your phone’s country, and not who you are.",
+        "Your phone’s map service (Apple’s on an iPhone, Google’s on Android), only when earshot uses your location: your phone sends it the spot and gets back the neighbourhood, town and state or province. earshot keeps only those names, never the spot.",
         "Spotify, only if you link it: earshot asks Spotify what you are playing right now and nothing else. The link is stored on your phone, not on earshot’s server, and unlinking deletes it.",
         "Last.fm, only if you link it: earshot looks up the public “now playing” line for the username you give it, and puts that song on for you. Your Last.fm username is stored on your phone and on earshot’s server. While you are sharing, the server checks about once a minute, even when the app is closed, so your song keeps up. Unlinking Last.fm, turning sharing off or deleting your account stops it, and unlinking removes the username from the server. Once a day it also reads your public Last.fm top artists, from the past year and of all time, for taste matches; unlinking deletes them.",
         "Notifications, only if you allow them: they are sent through Expo’s push service and Apple’s or Google’s, which deliver them to your phone. A notification carries the sender’s name and, for a chat message or a guestbook signature, the start of what they wrote. You can turn each kind off on the You tab, under “notifications”. To keep messages off your lock screen, set notification previews to “When Unlocked” or “Never” in your phone’s settings.",

@@ -8,14 +8,14 @@ import { ScrollView, View } from 'react-native';
 import type { Person, Room, RoomSection, RoomTheme, SectionKind } from '@/data/types';
 import type { Track } from '@/music';
 import { fonts, tilt } from '@/theme';
-import { Card, Heading, PinBadge, PosterButton, Stamp, Tape, Txt, useInks, wash } from './print';
+import { Card, Heading, InkLink, PinBadge, PosterButton, Stamp, Tape, Txt, useInks, wash } from './print';
 import { Sleeve } from './Sleeve';
 import { DashedRule } from './SongCard';
 import { ago } from './SongPicker';
 import { Sticker } from './Sticker';
 
 /** The tracks and people a room mentions, looked up once and shared by its sections. */
-export type RoomLookup = { tracks: Record<string, Track>; people: Record<string, Person>; mine: boolean };
+export type RoomLookup = { tracks: Record<string, Track>; people: Record<string, Person>; mine: boolean; meId?: string };
 const LookupContext = createContext<RoomLookup>({ tracks: {}, people: {}, mine: false });
 export const RoomLookupProvider = LookupContext.Provider;
 const useLookup = () => useContext(LookupContext);
@@ -65,6 +65,8 @@ type SectionProps<K extends SectionKind> = {
   theme: RoomTheme;
   width: number;
   onSign?: () => void;
+  /** Take your own entry out of this guestbook. */
+  onUnsign?: () => void;
 };
 
 function Intro({ section }: SectionProps<'intro'>) {
@@ -231,8 +233,11 @@ function Liner({ section }: SectionProps<'liner'>) {
   );
 }
 
-function Guestbook({ section, onSign }: SectionProps<'guestbook'>) {
-  const { tracks, people, mine } = useLookup();
+/** Signed between 2 and 5 in the morning, by the reader's clock. An easter egg. */
+const ungodly = (at?: number) => at !== undefined && new Date(at).getHours() >= 2 && new Date(at).getHours() < 5;
+
+function Guestbook({ section, onSign, onUnsign }: SectionProps<'guestbook'>) {
+  const { tracks, people, mine, meId } = useLookup();
   const entries = section.entries.filter((e) => tracks[e.trackId] && people[e.fromId]);
   return (
     <View style={{ gap: 14 }}>
@@ -272,6 +277,14 @@ function Guestbook({ section, onSign }: SectionProps<'guestbook'>) {
               <Txt variant="hand" style={{ marginTop: 10 }}>
                 {e.why}
               </Txt>
+              {onUnsign && e.fromId === meId ? (
+                <InkLink label="take it back" onPress={onUnsign} style={{ alignSelf: 'flex-start', marginTop: 8 }} />
+              ) : null}
+              {ungodly(e.at) ? (
+                <Stamp rotate={-3} style={{ alignSelf: 'flex-end', marginTop: 8 }}>
+                  signed at an ungodly hour
+                </Stamp>
+              ) : null}
             </Card>
           </View>
         );
@@ -322,11 +335,13 @@ export function SectionBody({
   theme,
   width,
   onSign,
+  onUnsign,
 }: {
   section: RoomSection;
   theme: RoomTheme;
   width: number;
   onSign?: () => void;
+  onUnsign?: () => void;
 }) {
   const { mine } = useLookup();
   if (isEmpty(section)) {
@@ -336,7 +351,7 @@ export function SectionBody({
       </Txt>
     );
   }
-  const common = { theme, width, onSign };
+  const common = { theme, width, onSign, onUnsign };
   return (
     <>
       {section.kind === 'intro' && <Intro section={section} {...common} />}
@@ -355,11 +370,13 @@ export function RoomSectionView({
   room,
   width,
   onSign,
+  onUnsign,
 }: {
   section: RoomSection;
   room: Room;
   width: number;
   onSign?: () => void;
+  onUnsign?: () => void;
 }) {
   const { mine } = useLookup();
   const { layout } = room.theme;
@@ -368,7 +385,7 @@ export function RoomSectionView({
 
   const body = (
     <View>
-      <SectionBody section={section} theme={room.theme} width={layout === 'pages' ? width - 32 : width} onSign={onSign} />
+      <SectionBody section={section} theme={room.theme} width={layout === 'pages' ? width - 32 : width} onSign={onSign} onUnsign={onUnsign} />
       {section.stickers?.map((s, i) => <Sticker key={i} sticker={s} />)}
     </View>
   );

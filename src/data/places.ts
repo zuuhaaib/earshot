@@ -1,0 +1,143 @@
+/**
+ * Home cities: a country, a state or province, a city.
+ *
+ * A home is stored as one string. The seven GTA cities keep their bare names ("Toronto"), as they always have;
+ * everywhere else is "City, Region" ("Austin, Texas"), so two Portlands never share a board.
+ * The server reads the region off the end the same way (app.city_region in supabase/schema.sql),
+ * and its list of regions must match REGIONS here.
+ */
+import { cities as GTA, REGION } from './areas';
+
+export type Country = 'CA' | 'US';
+export type Region = { name: string; abbr: string; country: Country };
+
+export const COUNTRIES: { code: Country; name: string }[] = [
+  { code: 'CA', name: 'Canada' },
+  { code: 'US', name: 'United States' },
+];
+
+/**
+ * Cities you can pick by hand, by region: the bigger ones (roughly 50,000 people and up), so the list stays short.
+ * Location isn't limited to these: it names whatever town you're in.
+ * shortcut: hand-made from census rankings, add a city when someone asks for theirs.
+ */
+const CITIES: Record<string, string[]> = {
+  // Canada
+  Ontario: [...GTA, 'Hamilton', 'Ottawa', 'London', 'Kitchener', 'Waterloo', 'Cambridge', 'Guelph', 'Windsor', 'Burlington', 'Milton', 'Oshawa', 'Whitby', 'Ajax', 'Pickering', 'Newmarket', 'Barrie', 'St. Catharines', 'Niagara Falls', 'Kingston', 'Sudbury', 'Thunder Bay', 'Peterborough', 'Brantford', 'Sarnia', 'Sault Ste. Marie', 'Belleville', 'North Bay'],
+  Quebec: ['Montreal', 'Quebec City', 'Laval', 'Gatineau', 'Longueuil', 'Sherbrooke', 'Saguenay', 'Lévis', 'Trois-Rivières', 'Terrebonne'],
+  'British Columbia': ['Vancouver', 'Surrey', 'Burnaby', 'Richmond', 'Coquitlam', 'Langley', 'Abbotsford', 'Delta', 'North Vancouver', 'Victoria', 'Saanich', 'Nanaimo', 'Kelowna', 'Kamloops', 'Chilliwack', 'Prince George'],
+  Alberta: ['Calgary', 'Edmonton', 'Red Deer', 'Lethbridge', 'St. Albert', 'Medicine Hat', 'Airdrie', 'Grande Prairie'],
+  Manitoba: ['Winnipeg', 'Brandon'],
+  Saskatchewan: ['Saskatoon', 'Regina', 'Prince Albert', 'Moose Jaw'],
+  'Nova Scotia': ['Halifax', 'Sydney', 'Truro'],
+  'New Brunswick': ['Moncton', 'Saint John', 'Fredericton'],
+  'Newfoundland and Labrador': ["St. John's", 'Mount Pearl', 'Corner Brook'],
+  'Prince Edward Island': ['Charlottetown', 'Summerside'],
+  Yukon: ['Whitehorse'],
+  'Northwest Territories': ['Yellowknife'],
+  Nunavut: ['Iqaluit'],
+  // United States
+  Alabama: ['Birmingham', 'Huntsville', 'Montgomery', 'Mobile', 'Tuscaloosa', 'Auburn'],
+  Alaska: ['Anchorage', 'Fairbanks', 'Juneau'],
+  Arizona: ['Phoenix', 'Tucson', 'Mesa', 'Chandler', 'Scottsdale', 'Gilbert', 'Glendale', 'Tempe', 'Peoria', 'Flagstaff'],
+  Arkansas: ['Little Rock', 'Fayetteville', 'Fort Smith', 'Springdale', 'Jonesboro'],
+  California: ['Los Angeles', 'San Diego', 'San Jose', 'San Francisco', 'Fresno', 'Sacramento', 'Long Beach', 'Oakland', 'Bakersfield', 'Anaheim', 'Santa Ana', 'Riverside', 'Irvine', 'Berkeley', 'Pasadena', 'Santa Barbara', 'Santa Cruz', 'Santa Monica', 'Glendale', 'Burbank', 'Stockton', 'Modesto', 'San Bernardino', 'Palo Alto', 'Davis'],
+  Colorado: ['Denver', 'Colorado Springs', 'Aurora', 'Fort Collins', 'Boulder', 'Lakewood', 'Pueblo'],
+  Connecticut: ['Bridgeport', 'New Haven', 'Hartford', 'Stamford', 'Waterbury', 'Norwalk'],
+  Delaware: ['Wilmington', 'Dover', 'Newark'],
+  'District of Columbia': ['Washington'],
+  Florida: ['Jacksonville', 'Miami', 'Tampa', 'Orlando', 'St. Petersburg', 'Tallahassee', 'Gainesville', 'Fort Lauderdale', 'Hialeah', 'Cape Coral', 'Pensacola', 'West Palm Beach', 'Sarasota', 'Boca Raton'],
+  Georgia: ['Atlanta', 'Savannah', 'Athens', 'Augusta', 'Columbus', 'Macon', 'Decatur'],
+  Hawaii: ['Honolulu', 'Hilo', 'Kailua'],
+  Idaho: ['Boise', 'Meridian', 'Nampa', 'Idaho Falls', 'Pocatello'],
+  Illinois: ['Chicago', 'Aurora', 'Naperville', 'Joliet', 'Rockford', 'Springfield', 'Peoria', 'Evanston', 'Champaign', 'Urbana'],
+  Indiana: ['Indianapolis', 'Fort Wayne', 'Evansville', 'South Bend', 'Bloomington', 'Carmel', 'Lafayette'],
+  Iowa: ['Des Moines', 'Cedar Rapids', 'Davenport', 'Iowa City', 'Ames', 'Sioux City'],
+  Kansas: ['Wichita', 'Overland Park', 'Kansas City', 'Topeka', 'Lawrence', 'Manhattan'],
+  Kentucky: ['Louisville', 'Lexington', 'Bowling Green', 'Owensboro', 'Covington'],
+  Louisiana: ['New Orleans', 'Baton Rouge', 'Shreveport', 'Lafayette', 'Lake Charles'],
+  Maine: ['Portland', 'Lewiston', 'Bangor'],
+  Maryland: ['Baltimore', 'Columbia', 'Germantown', 'Silver Spring', 'Frederick', 'Annapolis', 'College Park'],
+  Massachusetts: ['Boston', 'Worcester', 'Springfield', 'Cambridge', 'Lowell', 'Somerville', 'Quincy', 'New Bedford', 'Amherst'],
+  Michigan: ['Detroit', 'Grand Rapids', 'Ann Arbor', 'Lansing', 'Warren', 'Sterling Heights', 'Dearborn', 'Flint', 'Kalamazoo'],
+  Minnesota: ['Minneapolis', 'St. Paul', 'Rochester', 'Duluth', 'Bloomington'],
+  Mississippi: ['Jackson', 'Gulfport', 'Hattiesburg', 'Oxford'],
+  Missouri: ['Kansas City', 'St. Louis', 'Springfield', 'Columbia', 'Independence'],
+  Montana: ['Billings', 'Missoula', 'Bozeman', 'Great Falls', 'Helena'],
+  Nebraska: ['Omaha', 'Lincoln'],
+  Nevada: ['Las Vegas', 'Henderson', 'Reno', 'North Las Vegas'],
+  'New Hampshire': ['Manchester', 'Nashua', 'Concord', 'Portsmouth'],
+  'New Jersey': ['Newark', 'Jersey City', 'Paterson', 'Hoboken', 'Trenton', 'Camden', 'New Brunswick', 'Princeton', 'Elizabeth'],
+  'New Mexico': ['Albuquerque', 'Las Cruces', 'Santa Fe', 'Rio Rancho'],
+  'New York': ['New York', 'Brooklyn', 'Queens', 'The Bronx', 'Staten Island', 'Buffalo', 'Rochester', 'Syracuse', 'Albany', 'Yonkers', 'Ithaca', 'White Plains'],
+  'North Carolina': ['Charlotte', 'Raleigh', 'Durham', 'Greensboro', 'Winston-Salem', 'Chapel Hill', 'Asheville', 'Wilmington', 'Fayetteville'],
+  'North Dakota': ['Fargo', 'Bismarck', 'Grand Forks'],
+  Ohio: ['Columbus', 'Cleveland', 'Cincinnati', 'Toledo', 'Akron', 'Dayton', 'Athens'],
+  Oklahoma: ['Oklahoma City', 'Tulsa', 'Norman', 'Broken Arrow', 'Stillwater'],
+  Oregon: ['Portland', 'Eugene', 'Salem', 'Bend', 'Gresham', 'Hillsboro', 'Corvallis'],
+  Pennsylvania: ['Philadelphia', 'Pittsburgh', 'Allentown', 'Erie', 'Reading', 'Scranton', 'Lancaster', 'Harrisburg', 'State College'],
+  'Rhode Island': ['Providence', 'Warwick', 'Cranston', 'Newport'],
+  'South Carolina': ['Charleston', 'Columbia', 'Greenville', 'Myrtle Beach', 'Rock Hill'],
+  'South Dakota': ['Sioux Falls', 'Rapid City'],
+  Tennessee: ['Nashville', 'Memphis', 'Knoxville', 'Chattanooga', 'Clarksville', 'Murfreesboro'],
+  Texas: ['Houston', 'San Antonio', 'Dallas', 'Austin', 'Fort Worth', 'El Paso', 'Arlington', 'Corpus Christi', 'Plano', 'Lubbock', 'Laredo', 'Irving', 'Frisco', 'McKinney', 'Denton', 'Waco', 'College Station'],
+  Utah: ['Salt Lake City', 'West Valley City', 'Provo', 'Ogden', 'St. George', 'Orem'],
+  Vermont: ['Burlington', 'Montpelier'],
+  Virginia: ['Virginia Beach', 'Norfolk', 'Richmond', 'Arlington', 'Alexandria', 'Chesapeake', 'Charlottesville', 'Roanoke', 'Blacksburg'],
+  Washington: ['Seattle', 'Spokane', 'Tacoma', 'Vancouver', 'Bellevue', 'Everett', 'Olympia', 'Bellingham'],
+  'West Virginia': ['Charleston', 'Huntington', 'Morgantown'],
+  Wisconsin: ['Milwaukee', 'Madison', 'Green Bay', 'Kenosha', 'Eau Claire'],
+  Wyoming: ['Cheyenne', 'Casper', 'Laramie'],
+};
+
+// prettier-ignore
+const ABBR: Record<string, string> = {
+  Ontario: 'ON', Quebec: 'QC', 'British Columbia': 'BC', Alberta: 'AB', Manitoba: 'MB', Saskatchewan: 'SK', 'Nova Scotia': 'NS',
+  'New Brunswick': 'NB', 'Newfoundland and Labrador': 'NL', 'Prince Edward Island': 'PE', Yukon: 'YT', 'Northwest Territories': 'NT', Nunavut: 'NU',
+  Alabama: 'AL', Alaska: 'AK', Arizona: 'AZ', Arkansas: 'AR', California: 'CA', Colorado: 'CO', Connecticut: 'CT', Delaware: 'DE',
+  'District of Columbia': 'DC', Florida: 'FL', Georgia: 'GA', Hawaii: 'HI', Idaho: 'ID', Illinois: 'IL', Indiana: 'IN', Iowa: 'IA',
+  Kansas: 'KS', Kentucky: 'KY', Louisiana: 'LA', Maine: 'ME', Maryland: 'MD', Massachusetts: 'MA', Michigan: 'MI', Minnesota: 'MN',
+  Mississippi: 'MS', Missouri: 'MO', Montana: 'MT', Nebraska: 'NE', Nevada: 'NV', 'New Hampshire': 'NH', 'New Jersey': 'NJ',
+  'New Mexico': 'NM', 'New York': 'NY', 'North Carolina': 'NC', 'North Dakota': 'ND', Ohio: 'OH', Oklahoma: 'OK', Oregon: 'OR',
+  Pennsylvania: 'PA', 'Rhode Island': 'RI', 'South Carolina': 'SC', 'South Dakota': 'SD', Tennessee: 'TN', Texas: 'TX', Utah: 'UT',
+  Vermont: 'VT', Virginia: 'VA', Washington: 'WA', 'West Virginia': 'WV', Wisconsin: 'WI', Wyoming: 'WY',
+};
+
+export const REGIONS: Region[] = Object.keys(CITIES).map((name, i) => ({ name, abbr: ABBR[name], country: i < 13 ? 'CA' : 'US' }));
+
+export const regionsIn = (country: Country) => REGIONS.filter((r) => r.country === country);
+export const citiesIn = (region: string) => CITIES[region] ?? [];
+
+/** A region from what a geocoder says: "NY", "New York", "ON" or "Ontario". */
+export const findRegion = (s: string | null | undefined) =>
+  s ? REGIONS.find((r) => r.abbr === s.toUpperCase() || r.name.toLowerCase() === s.toLowerCase()) ?? null : null;
+
+const isGta = (s: string) => (GTA as readonly string[]).includes(s);
+
+/** The one string a home is stored as. */
+export const homeKey = (city: string, region: string) => (region === 'Ontario' && isGta(city) ? city : `${city}, ${region}`);
+
+/** "Austin" from "Austin, Texas"; GTA names as they are. */
+export const cityOf = (home: string) => home.split(', ')[0];
+
+/** "Texas" from "Austin, Texas"; the GTA is in Ontario. */
+export const regionOf = (home: string) => (isGta(home) ? 'Ontario' : (home.split(', ')[1] ?? null));
+
+/** The wider board above a home: the GTA for GTA cities, otherwise the whole state or province. */
+export const widerOf = (home: string) => (isGta(home) ? REGION : (regionOf(home) ?? REGION));
+
+/** The boards to offer from a home: your own, the wider one, and in the GTA its other cities. */
+export const scopesFor = (home: string) => [home, widerOf(home), ...(isGta(home) ? GTA.filter((c) => c !== home) : [])];
+
+/** A board's name in a sentence: "the GTA", "Texas", "Austin". */
+export const scopeName = (scope: string) => (scope === REGION ? 'the GTA' : cityOf(scope));
+
+/** Whether a city's posts belong on a board (the same rule as app.in_scope on the server). */
+export const inScope = (city: string, scope: string) =>
+  scope === REGION ? isGta(city) : REGIONS.some((r) => r.name === scope) ? regionOf(city) === scope : city === scope;
+
+/** A home someone may pick (the same rule as app.good_home on the server). */
+export const goodHome = (home: string) => isGta(home) || (/^[^,]+, [^,]+$/.test(home) && home.length <= 80 && REGIONS.some((r) => r.name === regionOf(home)));
+
+/** Whether a board is a wide one (the GTA or a whole state or province), where posts show their city. */
+export const isWide = (scope: string) => scope === REGION || REGIONS.some((r) => r.name === scope);

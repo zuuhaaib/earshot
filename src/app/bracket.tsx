@@ -15,7 +15,8 @@ import { colors, fonts, tilt } from '@/theme';
 import { BackLink, TrackRow } from '@/ui/Field';
 import { chooseSong } from '@/ui/roomDraft';
 import { Sleeve } from '@/ui/Sleeve';
-import { Card, Heading, InkLink, Paper, PinBadge, PosterButton, Stamp, Txt } from '@/ui/print';
+import { Card, Heading, InkLink, Paper, PinBadge, PosterButton, Stamp, Tape, Txt, wash } from '@/ui/print';
+import { Sheet } from '@/ui/Sheet';
 import { useSlip } from '@/ui/Slip';
 import { DashedRule } from '@/ui/SongCard';
 import { ago } from '@/ui/SongPicker';
@@ -84,7 +85,7 @@ function LiveMatchup({ kind, m }: { kind: BracketKind; m: Matchup }) {
 }
 
 /** One comment or reply. */
-function Said({ said, meId, onReply }: { said: TalkReply; meId: string; onReply: () => void }) {
+function Said({ said, meId, onReply, onDelete }: { said: TalkReply; meId: string; onReply: () => void; onDelete: () => void }) {
   const p = said.person;
   return (
     <View style={{ paddingVertical: 10 }}>
@@ -111,7 +112,13 @@ function Said({ said, meId, onReply }: { said: TalkReply; meId: string; onReply:
             reply
           </Txt>
         </Pressable>
-        {p.id === meId ? null : (
+        {p.id === meId ? (
+          <Pressable onPress={onDelete} hitSlop={10} accessibilityRole="button" accessibilityLabel="Delete your comment">
+            <Txt variant="meta" tone="faint" style={{ textDecorationLine: 'underline' }}>
+              delete
+            </Txt>
+          </Pressable>
+        ) : (
           <Pressable
             onPress={() => router.push({ pathname: '/safety/[id]', params: { id: p.id, kind: 'comment', cid: said.id } })}
             hitSlop={10}
@@ -134,28 +141,51 @@ function Talk({ m, onReply }: { m: Matchup; onReply: (to: ReplyTo) => void }) {
   const { data: talk } = useLive((a) => a.getMatchupTalk(m.id), ['city'], [m.id]);
   const meId = session?.me?.id ?? '';
   const reply = (to: TalkReply, under: string) => () => onReply({ matchup: m.id, id: under, name: to.person.name });
+  const api = useApi();
+  const slip = useSlip();
+  const [doomed, setDoomed] = useState<{ id: string; replies: number } | null>(null);
   return (
     <View style={{ marginTop: 22 }}>
       <Heading kicker={talk?.length ? `${m.talk} ${m.talk === 1 ? 'comment' : 'comments'}` : undefined}>the talk</Heading>
-      {talk?.length ? (
-        talk.map((c, i) => (
-          <View key={c.id}>
-            {i > 0 ? <DashedRule /> : null}
-            <Said said={c} meId={meId} onReply={reply(c, c.id)} />
-            {c.replies.length ? (
-              <View style={{ marginLeft: 14, paddingLeft: 12, borderLeftWidth: 2, borderLeftColor: colors.inkFaint }}>
-                {c.replies.map((r) => (
-                  <Said key={r.id} said={r} meId={meId} onReply={reply(r, c.id)} />
-                ))}
-              </View>
-            ) : null}
+      {/* its own pinned-up sheet, tinted, so the matchup above stays the loudest thing */}
+      <View>
+        <Card rotate={0.4} shadow={4}>
+          <View style={{ backgroundColor: wash(colors.highlighter, 0.16), paddingHorizontal: 14, paddingVertical: 12 }}>
+            {talk?.length ? (
+              talk.map((c, i) => (
+                <View key={c.id}>
+                  {i > 0 ? <DashedRule /> : null}
+                  <Said said={c} meId={meId} onReply={reply(c, c.id)} onDelete={() => setDoomed({ id: c.id, replies: c.replies.length })} />
+                  {c.replies.length ? (
+                    <View style={{ marginLeft: 14, paddingLeft: 12, borderLeftWidth: 2, borderLeftColor: colors.inkFaint }}>
+                      {c.replies.map((r) => (
+                        <Said key={r.id} said={r} meId={meId} onReply={reply(r, c.id)} onDelete={() => setDoomed({ id: r.id, replies: 0 })} />
+                      ))}
+                    </View>
+                  ) : null}
+                </View>
+              ))
+            ) : (
+              <Txt variant="hand" tone="soft" style={{ fontSize: 22, lineHeight: 25 }}>
+                nobody’s said anything yet. pick a side and defend it.
+              </Txt>
+            )}
           </View>
-        ))
-      ) : (
-        <Txt variant="hand" tone="soft" style={{ fontSize: 22, lineHeight: 25 }}>
-          nobody’s said anything yet. pick a side and defend it.
-        </Txt>
-      )}
+        </Card>
+        <Tape rotate={-3} width={60} style={{ top: -9, left: '42%' }} />
+      </View>
+      <Sheet
+        spec={
+          doomed && {
+            title: 'Delete what you said?',
+            note: doomed.replies
+              ? `The ${doomed.replies === 1 ? 'reply' : `${doomed.replies} replies`} under it go too. There’s no undo.`
+              : 'There’s no undo.',
+            actions: [{ label: 'delete it', loud: true, onPress: () => api.deleteTalk(doomed.id).catch(() => slip('That didn’t delete. Try again.')) }],
+          }
+        }
+        onClose={() => setDoomed(null)}
+      />
     </View>
   );
 }
@@ -311,7 +341,7 @@ function Next({ n }: { n: NextBracket }) {
     if (!t) return;
     try {
       const r = await api.nominate(n.id, t);
-      slip({ ok: 'Nominated. Get people to back it.', backed: 'Someone beat you to it, so you’re backing it.', 'too-many': 'That’s your three nominations.', closed: 'Nominations just closed.' }[r]);
+      slip({ ok: 'Nominated. Get people to back it.', backed: 'Someone beat you to it, so you’re backing it.', 'too-many': 'That’s your three. Spend the rest of the week campaigning.', closed: 'Nominations just closed.' }[r]);
     } catch {
       slip(n.kind === 'album' ? 'That one didn’t work. Pick an album.' : 'That didn’t go through. Try again.');
     }

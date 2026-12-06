@@ -9,7 +9,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLive, usePulse, useSession, type ThreadSummary } from '@/data';
-import { cities, REGION } from '@/data/areas';
+import { cities } from '@/data/areas';
+import { cityOf, isWide, scopeName, widerOf } from '@/data/places';
 import { colors, tilt } from '@/theme';
 import { BackLink } from '@/ui/Field';
 import { Card, Heading, InkLink, Paper, PinBadge, PosterButton, Stamp, Tape, Txt } from '@/ui/print';
@@ -75,8 +76,9 @@ export default function ArtistRoom() {
   const space = data?.scope === scope ? data : null;
   const artist = space?.artist ?? name;
   // Home first, then the whole region, then wherever you came from if that's somewhere else.
-  const scopes = [...new Set([home, REGION, ...(asked && asked !== home && asked !== REGION ? [asked] : [])])];
-  const place = scope === REGION ? 'the GTA' : scope;
+  const scopes = [...new Set([home, widerOf(home), ...(asked && asked !== home && !isWide(asked) ? [asked] : [])])];
+  const place = scopeName(scope);
+  const wider = widerOf(scope);
 
   const start = (title?: string) => router.push({ pathname: '/new-thread', params: { artist, ...(title ? { title } : {}) } });
 
@@ -128,15 +130,15 @@ export default function ArtistRoom() {
                   justifyContent: 'center',
                 }}
               >
-                <Txt variant="titleSm">{s === REGION ? 'All of the GTA' : s === home ? `${s} (home)` : s}</Txt>
+                <Txt variant="titleSm">{isWide(s) ? `All of ${scopeName(s)}` : s === home ? `${cityOf(s)} (home)` : cityOf(s)}</Txt>
               </Pressable>
             );
           })}
         </View>
         <Txt variant="small" tone="soft" style={{ marginTop: 10 }}>
-          {scope === REGION
+          {isWide(scope)
             ? 'Every city’s threads in one room. Handy when your city only has three fans and one of them is you.'
-            : `Threads started by people who call ${scope} home. Anyone can read and reply.`}
+            : `Threads started by people who call ${place} home. Anyone can read and reply.`}
         </Txt>
 
         {/* their records, for a quick listen */}
@@ -203,7 +205,7 @@ export default function ArtistRoom() {
           ) : space.threads.length ? (
             <View style={{ gap: 16 }}>
               {space.threads.map((t) => (
-                <ThreadCard key={t.id} thread={t} showCity={scope === REGION} />
+                <ThreadCard key={t.id} thread={t} showCity={isWide(scope)} />
               ))}
             </View>
           ) : (
@@ -212,11 +214,11 @@ export default function ArtistRoom() {
                 <Txt variant="title">Quiet in here.</Txt>
                 <Txt variant="body" tone="soft" style={{ marginTop: 6 }}>
                   {space.elsewhere
-                    ? `Nobody in ${scope} has started a thread about ${artist}, but the rest of the GTA has ${space.elsewhere === 1 ? 'one' : space.elsewhere} going.`
+                    ? `Nobody in ${place} has started a thread about ${artist}, but the rest of ${scopeName(wider)} has ${space.elsewhere === 1 ? 'one' : space.elsewhere} going.`
                     : `Nobody around here has started a thread about ${artist} yet. Every room starts with one person talking to themselves.`}
                 </Txt>
                 {space.elsewhere ? (
-                  <PosterButton label="see the GTA room" kind="plain" small onPress={() => setPicked(REGION)} style={{ alignSelf: 'flex-start', marginTop: 12 }} />
+                  <PosterButton label={`see the ${scopeName(wider)} room`} kind="plain" small onPress={() => setPicked(wider)} style={{ alignSelf: 'flex-start', marginTop: 12 }} />
                 ) : null}
               </Card>
               <Tape rotate={-4} width={60} style={{ top: -9, left: '40%' }} />

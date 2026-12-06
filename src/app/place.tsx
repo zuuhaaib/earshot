@@ -18,7 +18,7 @@ import { useSlip } from '@/ui/Slip';
 
 const PROMISES = [
   'Only while earshot is open. Never in the background.',
-  'Your phone turns it into a neighbourhood name, like “Queen West”. Your exact location is never saved or sent.',
+  'Your phone turns it into a neighbourhood name, like “Queen West”, asking its own map service what the spot is called. Earshot never gets or saves your exact location.',
   'People nearby see what you’re playing, never where you are. Sharing off, and you’re gone from Nearby.',
 ];
 

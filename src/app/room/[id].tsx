@@ -1,14 +1,16 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useLive, type Link } from '@/data';
+import { useApi, useLive, useSession, type Link } from '@/data';
 import { tilt } from '@/theme';
 import { BackLink } from '@/ui/Field';
 import { Card, houseInks, InkProvider, Paper, PinBadge, PosterButton, Stamp, Txt, useInks } from '@/ui/print';
 import { inksFor, isDark } from '@/ui/roomInks';
 import { RoomLookupProvider, RoomSectionView } from '@/ui/RoomSections';
+import { Sheet } from '@/ui/Sheet';
+import { useSlip } from '@/ui/Slip';
 
 const sendLabel = (link: Link, first: string) =>
   link.kind === 'chat'
@@ -67,10 +69,15 @@ export default function RoomScreen() {
   const view = data?.view ?? null;
   const link: Link = data?.link ?? { kind: 'none' };
   const inks = useMemo(() => (view ? inksFor(view.room.theme) : houseInks), [view]);
+  const { data: session } = useSession();
+  const meId = session?.me?.id;
   const lookup = useMemo(
-    () => ({ tracks: view?.tracks ?? {}, people: view?.people ?? {}, mine: view?.mine ?? false }),
-    [view],
+    () => ({ tracks: view?.tracks ?? {}, people: view?.people ?? {}, mine: view?.mine ?? false, meId }),
+    [view, meId],
   );
+  const api = useApi();
+  const slip = useSlip();
+  const [unsigning, setUnsigning] = useState(false);
 
   const width = Math.min(screen, 560) - 32;
 
@@ -212,11 +219,24 @@ export default function RoomScreen() {
                   room={room}
                   width={width}
                   onSign={mine ? undefined : () => router.push({ pathname: '/sign/[id]', params: { id: who.id } })}
+                  onUnsign={mine ? undefined : () => setUnsigning(true)}
                 />
               </View>
             ))}
           </ScrollView>
         </Paper>
+        <Sheet
+          spec={
+            unsigning
+              ? {
+                  title: 'Take your entry back?',
+                  note: `It comes out of ${who.name.split(' ')[0]}’s guestbook. You can always sign again.`,
+                  actions: [{ label: 'take it back', loud: true, onPress: () => api.unsignGuestbook(who.id).catch(() => slip('That didn’t come out. Try again.')) }],
+                }
+              : null
+          }
+          onClose={() => setUnsigning(false)}
+        />
       </RoomLookupProvider>
     </InkProvider>
   );

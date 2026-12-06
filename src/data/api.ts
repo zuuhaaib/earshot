@@ -150,6 +150,8 @@ export interface EarshotApi {
   getLink(personId: string): Promise<Link>;
   getChat(chatId: string): Promise<Chat | null>;
   sendMessage(chatId: string, body: string): Promise<void>;
+  /** Unsend one of your own messages: gone for both of you. */
+  unsendMessage(messageId: string): Promise<void>;
   markChatRead(chatId: string): Promise<void>;
   /**
    * Delete a chat for you only. It empties and leaves your inbox; the other
@@ -186,6 +188,8 @@ export interface EarshotApi {
   getMatchupTalk(matchupId: string): Promise<TalkComment[]>;
   /** Comment under a matchup, or reply to a comment. Throws 'too-many' past the daily limit. */
   talkOnMatchup(matchupId: string, body: string, parentId: string | null): Promise<void>;
+  /** Delete one of your own comments or replies under a matchup. A comment takes its replies with it. */
+  deleteTalk(id: string): Promise<void>;
 
   // ---- artists' local rooms -------------------------------------------
   /**
@@ -198,6 +202,10 @@ export interface EarshotApi {
   startThread(artist: string, title: string, body: string): Promise<string>;
   /** Reply to a thread, optionally with a song attached. Threads don't close. */
   replyToThread(threadId: string, body: string, track?: Track | null): Promise<void>;
+  /** Delete a thread you started, with its replies. */
+  deleteThread(threadId: string): Promise<void>;
+  /** Delete one of your own replies. */
+  deleteReply(replyId: string): Promise<void>;
 
   // ---- your crate (saved tracks) ---------------------------------------
   /** Save or unsave. Resolves to whether it's saved now. */
@@ -216,6 +224,8 @@ export interface EarshotApi {
   saveRoom(room: Room, tracks?: Track[]): Promise<void>;
   /** Leave a track in someone's guestbook, with why. Signing again replaces your entry. */
   signGuestbook(personId: string, track: Track, why: string): Promise<void>;
+  /** Take your entry out of someone's guestbook. */
+  unsignGuestbook(personId: string): Promise<void>;
 
   // ---- safety -----------------------------------------------------------
   /**

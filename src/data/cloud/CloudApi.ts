@@ -360,6 +360,9 @@ export class CloudApi implements EarshotApi {
     if (!body.trim()) return;
     await this.write<void>('send_message', { p_chat: chatId, p_body: body }, 'inbox');
   }
+  unsendMessage(messageId: string) {
+    return this.write<void>('unsend_message', { p_message: messageId }, 'inbox');
+  }
   markChatRead(chatId: string) {
     return this.write<void>('mark_chat_read', { p_chat: chatId }, 'inbox');
   }
@@ -386,6 +389,9 @@ export class CloudApi implements EarshotApi {
   }
   getMatchupTalk(matchupId: string) {
     return this.read<TalkComment[]>('get_matchup_talk', { p_matchup: matchupId });
+  }
+  deleteTalk(id: string) {
+    return this.write<void>('delete_talk', { p_id: id }, 'city');
   }
   talkOnMatchup(matchupId: string, body: string, parentId: string | null) {
     return this.write<void>('talk_on_matchup', { p_matchup: matchupId, p_body: body, p_parent: parentId }, 'city');
@@ -416,6 +422,12 @@ export class CloudApi implements EarshotApi {
   }
   startThread(artist: string, title: string, body: string) {
     return this.write<string>('start_thread', { p_artist: artist, p_title: title, p_body: body }, 'artist');
+  }
+  deleteThread(threadId: string) {
+    return this.write<void>('delete_thread', { p_thread: threadId }, 'artist');
+  }
+  deleteReply(replyId: string) {
+    return this.write<void>('delete_reply', { p_reply: replyId }, 'artist');
   }
   async replyToThread(threadId: string, body: string, track?: Track | null) {
     if (!body.trim() && !track) return;
@@ -467,6 +479,9 @@ export class CloudApi implements EarshotApi {
   }
   saveRoom(room: Room, tracks: Track[] = []) {
     return this.write<void>('save_room', { p_room: room, p_tracks: tracks }, 'room');
+  }
+  unsignGuestbook(personId: string) {
+    return this.write<void>('unsign_guestbook', { p_person: personId }, 'room');
   }
   signGuestbook(personId: string, track: Track, why: string) {
     return this.write<void>('sign_guestbook', { p_person: personId, p_track: track, p_why: why }, 'room');

@@ -2,8 +2,9 @@
  * A chat. It exists because someone accepted a song, and that song is taped to
  * the top of the conversation for as long as the conversation exists.
  */
-import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, FlatList, KeyboardAvoidingView, Pressable, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { FlatList, LayoutAnimation, Pressable, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,12 +16,12 @@ import { colors, fonts, tilt } from '@/theme';
 import { BackLink } from '@/ui/Field';
 import { Card, Paper, PinBadge, PosterButton, Tape, Txt } from '@/ui/print';
 import { Sleeve } from '@/ui/Sleeve';
+import { Sheet } from '@/ui/Sheet';
 import { useSlip } from '@/ui/Slip';
 
-const clock = (at: number) =>
-  new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase();
+const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase();
 
-/** The song that started it. Never scrolls away. */
+/** The song that started it: the first thing in the conversation. */
 function Pinned({ chat, meId }: { chat: Chat; meId: string }) {
   const { opener } = chat;
   const mine = opener.from.id === meId;
@@ -55,24 +56,52 @@ function Pinned({ chat, meId }: { chat: Chat; meId: string }) {
   );
 }
 
-const Bubble = React.memo(function Bubble({ message, mine, otherId }: { message: ChatMessage; mine: boolean; otherId: string }) {
-  const report = () => router.push({ pathname: '/safety/[id]', params: { id: otherId, kind: 'message', cid: message.id } });
-  // Hold their message for the options. Your own messages have none.
-  const options = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    Alert.alert('This message', undefined, [
-      { text: 'Report message', style: 'destructive', onPress: report },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
-  };
+/** Messages closer together than this, from the same person, share one timestamp. */
+const GROUP_MS = 5 * 60_000;
+const exactly = (at: number) =>
+  new Date(at)
+    .toLocaleString([], {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    })
+    .toLowerCase();
+
+const Bubble = React.memo(function Bubble({
+  message,
+  mine,
+  showTime,
+  onHold,
+}: {
+  message: ChatMessage;
+  mine: boolean;
+  /** The last of a run: the next message is someone else's, or a while later. */
+  showTime: boolean;
+  onHold: (message: ChatMessage) => void;
+}) {
+  const [open, setOpen] = useState(false); // tapped: the exact day and time
   return (
-    <View style={{ alignItems: mine ? 'flex-end' : 'flex-start', marginBottom: 12 }}>
+    <View
+      style={{
+        alignItems: mine ? 'flex-end' : 'flex-start',
+        marginBottom: showTime || open ? 12 : 4,
+      }}
+    >
       <Pressable
-        onLongPress={mine ? undefined : options}
-        disabled={mine}
-        // screen readers can't hold, so the same option is offered as an action
-        accessibilityActions={mine ? undefined : [{ name: 'report', label: 'Report this message' }]}
-        onAccessibilityAction={(e) => e.nativeEvent.actionName === 'report' && report()}
+        onPress={() => {
+          // ease the time in and the bubbles below apart, instead of a jump
+          LayoutAnimation.configureNext(
+            LayoutAnimation.create(200, LayoutAnimation.Types.easeInEaseOut, LayoutAnimation.Properties.opacity),
+          );
+          setOpen((o) => !o);
+        }}
+        onLongPress={() => onHold(message)}
+        // screen readers can't hold, so the same options are offered as actions
+        accessibilityHint="Tap for the time it was sent. Hold for more."
+        accessibilityActions={[mine ? { name: 'unsend', label: 'Unsend this message' } : { name: 'report', label: 'Report this message' }]}
+        onAccessibilityAction={() => onHold(message)}
         style={{
           maxWidth: '84%',
           backgroundColor: mine ? colors.highlighter : colors.card,
@@ -85,7 +114,16 @@ const Bubble = React.memo(function Bubble({ message, mine, otherId }: { message:
         }}
       >
         {message.track ? (
-          <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center', paddingLeft: 6, paddingBottom: message.body ? 8 : 4, paddingTop: 2 }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              gap: 12,
+              alignItems: 'center',
+              paddingLeft: 6,
+              paddingBottom: message.body ? 8 : 4,
+              paddingTop: 2,
+            }}
+          >
             <Sleeve track={message.track} size={52} record={false} />
             <View style={{ flexShrink: 1 }}>
               <Txt variant="titleSm" numberOfLines={2}>
@@ -99,9 +137,11 @@ const Bubble = React.memo(function Bubble({ message, mine, otherId }: { message:
         ) : null}
         {message.body ? <Txt variant="body">{message.body}</Txt> : null}
       </Pressable>
-      <Txt variant="meta" tone="faint" style={{ marginTop: 3, fontSize: 10, lineHeight: 13 }}>
-        {clock(message.sentAt)}
-      </Txt>
+      {open || showTime ? (
+        <Txt variant="meta" tone="faint" style={{ marginTop: 3, fontSize: 10, lineHeight: 13 }}>
+          {open ? exactly(message.sentAt) : clock(message.sentAt)}
+        </Txt>
+      ) : null}
     </View>
   );
 });
@@ -119,6 +159,11 @@ export default function ChatScreen() {
   const [sending, setSending] = useState(false);
   const [menu, setMenu] = useState(false);
   const [sure, setSure] = useState(false);
+  const [held, setHeld] = useState<ChatMessage | null>(null);
+  const hold = useCallback((m: ChatMessage) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    setHeld(m);
+  }, []);
 
   // Seeing it counts as reading it, and clears this chat's notifications (only this chat's) from the tray.
   const count = chat?.messages.length ?? -1;
@@ -163,7 +208,11 @@ export default function ChatScreen() {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     } catch (e) {
       setDraft(text); // give it back so nothing typed is lost
-      slip(hitLimit(e) ? 'That’s a lot of messages very fast. Give it a minute; your message is still in the box.' : 'That didn’t send. Your message is still in the box.');
+      slip(
+        hitLimit(e)
+          ? 'That’s a lot of messages very fast. Give it a minute; your message is still in the box.'
+          : 'That didn’t send. Your message is still in the box.',
+      );
     } finally {
       setSending(false);
     }
@@ -189,7 +238,11 @@ export default function ChatScreen() {
   const toggleMute = async () => {
     try {
       await api.setChatMuted(chat.id, !chat.muted);
-      slip(chat.muted ? `Unmuted. You’ll hear when ${first} writes.` : `Muted. ${first}’s messages still arrive, just quietly. They aren’t told.`);
+      slip(
+        chat.muted
+          ? `Unmuted. You’ll hear when ${first} writes.`
+          : `Muted. ${first}’s messages still arrive, just quietly. They aren’t told.`,
+      );
     } catch {
       slip('That didn’t save. Try again.');
     }
@@ -197,6 +250,7 @@ export default function ChatScreen() {
 
   return (
     <Paper>
+      {/* keyboard-controller's version follows the keyboard frame by frame, including when you drag it down */}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <View style={{ flex: 1, width: '100%', maxWidth: 560, alignSelf: 'center' }}>
           {/* who you're talking to */}
@@ -230,10 +284,21 @@ export default function ChatScreen() {
               </Txt>
             </Pressable>
             <Pressable
-              onPress={() => router.push({ pathname: '/room/[id]', params: { id: chat.other.id } })}
+              onPress={() =>
+                router.push({
+                  pathname: '/room/[id]',
+                  params: { id: chat.other.id },
+                })
+              }
               accessibilityRole="button"
               accessibilityLabel={`Open ${chat.other.name}'s room`}
-              style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 10 }}
+              style={{
+                flex: 1,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'flex-end',
+                gap: 10,
+              }}
             >
               <Txt variant="titleSm" numberOfLines={1} style={{ flexShrink: 1 }}>
                 {chat.other.name}
@@ -243,47 +308,85 @@ export default function ChatScreen() {
           </View>
 
           {menu ? (
-            <View style={{ paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 2, borderBottomColor: colors.ink, backgroundColor: colors.paper }}>
+            <View
+              style={{
+                paddingHorizontal: 16,
+                paddingVertical: 12,
+                borderBottomWidth: 2,
+                borderBottomColor: colors.ink,
+                backgroundColor: colors.paper,
+              }}
+            >
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
                 {api.kind === 'server' ? (
                   <PosterButton label={chat.muted ? 'unmute' : 'mute'} kind="plain" small onPress={toggleMute} />
                 ) : null}
-                <PosterButton label={sure ? 'tap again to delete' : 'delete chat'} kind={sure ? 'primary' : 'plain'} small onPress={remove} />
+                <PosterButton
+                  label={sure ? 'tap again to delete' : 'delete chat'}
+                  kind={sure ? 'primary' : 'plain'}
+                  small
+                  onPress={remove}
+                />
                 <PosterButton
                   label="block or report"
                   kind="plain"
                   small
                   onPress={() => {
                     setMenu(false);
-                    router.push({ pathname: '/safety/[id]', params: { id: chat.other.id, kind: 'chat', cid: chat.id } });
+                    router.push({
+                      pathname: '/safety/[id]',
+                      params: { id: chat.other.id, kind: 'chat', cid: chat.id },
+                    });
                   }}
                 />
               </View>
               <Txt variant="small" tone="soft" style={{ marginTop: 10 }}>
-                Deleting clears it on your side only; {first} isn’t told. To report one message, press and hold it.
+                Deleting clears it on your side only; {first} isn’t told. Hold a message to report it, or to unsend one of yours.
               </Txt>
             </View>
           ) : null}
 
-          <Pinned chat={chat} meId={meId} />
-
           {newestFirst.length === 0 ? (
-            <View style={{ flex: 1, justifyContent: 'flex-end', paddingVertical: 24, paddingHorizontal: 28 }}>
-              <Txt variant="hand" tone="soft" center style={{ fontSize: 24, lineHeight: 26 }}>
-                you both said yes to a song. that’s further than most conversations get. say something to {first.toLowerCase()}.
-              </Txt>
+            <View style={{ flex: 1 }}>
+              <Pinned chat={chat} meId={meId} />
+              <View
+                style={{
+                  flex: 1,
+                  justifyContent: 'flex-end',
+                  paddingVertical: 24,
+                  paddingHorizontal: 28,
+                }}
+              >
+                <Txt variant="hand" tone="soft" center style={{ fontSize: 24, lineHeight: 26 }}>
+                  you both said yes to a song. that’s further than most conversations get. say something to {first.toLowerCase()}.
+                </Txt>
+              </View>
             </View>
           ) : (
-          <FlatList
-            data={newestFirst}
-            inverted
-            keyExtractor={(m) => m.id}
-            renderItem={({ item }) => <Bubble message={item} mine={item.fromId === meId} otherId={chat.other.id} />}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="interactive"
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, flexGrow: 1 }}
-          />
+            <FlatList
+              data={newestFirst}
+              inverted
+              keyExtractor={(m) => m.id}
+              renderItem={({ item, index }) => {
+                const newer = newestFirst[index - 1]; // drawn bottom-up, so the next message in time is the one before
+                const showTime = !newer || newer.fromId !== item.fromId || newer.sentAt - item.sentAt > GROUP_MS;
+                return <Bubble message={item} mine={item.fromId === meId} showTime={showTime} onHold={hold} />;
+              }}
+              // the song that started it is the first thing in the conversation, and scrolls away like the rest (inverted: the footer is the top)
+              ListFooterComponent={
+                <View style={{ marginHorizontal: -16 }}>
+                  <Pinned chat={chat} meId={meId} />
+                </View>
+              }
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="interactive"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{
+                paddingHorizontal: 16,
+                paddingTop: 4,
+                flexGrow: 1,
+              }}
+            />
           )}
 
           {/* composer */}
@@ -305,7 +408,12 @@ export default function ChatScreen() {
               kind="plain"
               small
               accessibilityLabel={`Send ${first} another song`}
-              onPress={() => router.push({ pathname: '/send/[id]', params: { id: chat.other.id } })}
+              onPress={() =>
+                router.push({
+                  pathname: '/send/[id]',
+                  params: { id: chat.other.id },
+                })
+              }
             />
             <TextInput
               value={draft}
@@ -336,6 +444,44 @@ export default function ChatScreen() {
           </View>
         </View>
       </KeyboardAvoidingView>
+      <Sheet
+        spec={
+          !held
+            ? null
+            : held.fromId === meId
+              ? {
+                  title: 'Take it back?',
+                  note: `Unsending removes it for you and for ${first}. If they’ve already read it, well, they’ve read it.`,
+                  actions: [
+                    {
+                      label: 'unsend',
+                      loud: true,
+                      onPress: () => api.unsendMessage(held.id).catch(() => slip('That didn’t unsend. Try again.')),
+                    },
+                  ],
+                }
+              : {
+                  title: `${first} said…`,
+                  note: `If this one crossed a line, report it. ${first} isn’t told who reported it, or that anyone did.`,
+                  actions: [
+                    {
+                      label: 'report this message',
+                      loud: true,
+                      onPress: () =>
+                        router.push({
+                          pathname: '/safety/[id]',
+                          params: {
+                            id: chat.other.id,
+                            kind: 'message',
+                            cid: held.id,
+                          },
+                        }),
+                    },
+                  ],
+                }
+        }
+        onClose={() => setHeld(null)}
+      />
     </Paper>
   );
 }
