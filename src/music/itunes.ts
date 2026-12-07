@@ -1,4 +1,4 @@
-import type { MusicSource, Track } from './types';
+import type { ArtistHit, MusicSource, Track } from './types';
 
 type ItunesSong = {
   trackId: number;
@@ -127,4 +127,26 @@ export const itunes: MusicSource = {
     const json = (await res.json()) as { results: ItunesSong[] };
     return json.results[0]?.trackName ? toTrack(json.results[0]) : null;
   },
+  async searchArtists(query, opts) {
+    const q = query.trim();
+    if (!q) return [];
+    // Songs matched on the artist's name, not the artist entity: that has no pictures, and a song's cover does.
+    const url =
+      `https://itunes.apple.com/search?media=music&entity=song&attribute=artistTerm&country=${COUNTRY}` +
+      `&limit=50&term=${encodeURIComponent(q)}`;
+    const res = await fetch(url, { signal: opts?.signal });
+    if (!res.ok) throw new Error(`artist search failed (${res.status})`);
+    return artistsOf(((await res.json()) as { results: ItunesSong[] }).results, opts?.limit ?? 8);
+  },
 };
+
+/** One entry per artist, in the order iTunes ranked their songs, with the first cover as their picture. */
+export function artistsOf(songs: Pick<ItunesSong, 'artistName' | 'artworkUrl100'>[], limit: number): ArtistHit[] {
+  const seen = new Map<string, ArtistHit>();
+  for (const r of songs) {
+    const name = r.artistName?.trim();
+    if (!name || seen.has(name.toLowerCase())) continue;
+    seen.set(name.toLowerCase(), { name, artworkUrl: r.artworkUrl100 ? r.artworkUrl100.replace('100x100bb', '600x600bb') : null });
+  }
+  return [...seen.values()].slice(0, limit);
+}

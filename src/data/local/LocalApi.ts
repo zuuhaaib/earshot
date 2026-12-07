@@ -24,6 +24,7 @@ import type {
   NominateResult,
   VoteResult,
   ArtistHeat,
+  ArtistPick,
   ArtistSpace,
   ChartEntry,
   Chat,
@@ -1224,6 +1225,40 @@ export class LocalApi implements EarshotApi, SimHost {
   }
 
   // ---- artists' local rooms ------------------------------------------------
+
+  async findArtists(scope: string, names: string[]): Promise<ArtistPick[]> {
+    const me = (await this.meta('current_user')) ?? '';
+    const now = this.now();
+    const inScope = await this.citiesIn(scope);
+    const marks = inScope.map(() => '?').join(', ');
+    const counts = new Map(
+      (
+        await this.db.all<{ k: string; name: string; n: number; recent: number }>(
+          `SELECT artist_key AS k, MIN(artist) AS name, COUNT(*) AS n, MAX(created_at) AS recent FROM threads
+           WHERE city IN (${marks}) AND created_at <= ? GROUP BY artist_key ORDER BY n DESC, recent DESC`,
+          [...inScope, now],
+        )
+      ).map((r) => [r.k, r]),
+    );
+    const art = async (k: string) =>
+      (await this.db.all<{ a: string }>('SELECT artwork_url AS a FROM tracks WHERE LOWER(artist) = ? LIMIT 1', [k]))[0]?.a ?? null;
+    if (names.length)
+      return names
+        .map((n) => n.trim())
+        .filter(Boolean)
+        .slice(0, 12)
+        .map((name) => ({ name, threads: counts.get(name.toLowerCase())?.n ?? 0, artworkUrl: null }));
+    const mine = await this.db.all<{ name: string }>(
+      `SELECT MIN(t.artist) AS name, MAX(m.w) AS w FROM (
+         SELECT track_id, started_at AS w FROM plays WHERE user_id = ? AND started_at > ? AND started_at <= ?
+         UNION ALL SELECT track_id, saved_at FROM saves WHERE user_id = ? AND saved_at > ?) m
+       JOIN tracks t ON t.id = m.track_id GROUP BY LOWER(t.artist) ORDER BY w DESC`,
+      [me, now - 30 * 86400000, now, me, now - 30 * 86400000],
+    );
+    const picks = [...counts.values()].map((r) => ({ name: r.name, threads: r.n }));
+    for (const m of mine) if (!counts.has(m.name.toLowerCase())) picks.push({ name: m.name, threads: 0 });
+    return Promise.all(picks.slice(0, 8).map(async (p) => ({ ...p, artworkUrl: await art(p.name.toLowerCase()) })));
+  }
 
   async getArtistSpace(artist: string, scope: string): Promise<ArtistSpace> {
     const now = this.now();

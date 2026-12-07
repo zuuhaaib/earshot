@@ -1622,6 +1622,41 @@ begin
   return jsonb_build_object('artist', name, 'scope', p_scope, 'tracks', tracks, 'listeners', fans, 'threads', threads, 'elsewhere', elsewhere);
 end $$;
 
+-- Finding an artist's room: how many threads each named artist has on a board. With no names, a few to suggest:
+-- the artists people on that board are talking about, then the ones you've played or saved lately.
+create or replace function public.find_artists(p_scope text, p_names text[]) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare v text := app.me(); at bigint := app.now_ms();
+begin
+  if v is null then return '[]'::jsonb; end if;
+  if coalesce(cardinality(p_names), 0) > 0 then
+    return (select coalesce(jsonb_agg(jsonb_build_object('name', n.name, 'threads', (
+        select count(*)::integer from app.threads t
+        where t.artist_key = lower(n.name) and app.in_scope(t.city, p_scope) and t.created_at <= at and not app.blocked(v, t.user_id)),
+      'artworkUrl', null) order by n.i), '[]'::jsonb)
+      from (select trim(x) as name, i from unnest(p_names[1:12]) with ordinality as u(x, i) where trim(x) <> '') n);
+  end if;
+  return (select coalesce(jsonb_agg(jsonb_build_object('name', c.name, 'threads', c.threads,
+      'artworkUrl', (select max(tr.artwork_url) from app.tracks tr where lower(tr.artist) = c.k))
+      order by c.mine, c.threads desc, c.recent desc), '[]'::jsonb)
+    from (
+      select * from (
+        select distinct on (k) * from (
+          select t.artist_key as k, min(t.artist) as name, count(*)::integer as threads, false as mine, max(t.created_at) as recent
+            from app.threads t
+            where app.in_scope(t.city, p_scope) and t.created_at <= at and not app.blocked(v, t.user_id)
+            group by t.artist_key
+          union all
+          select lower(tr.artist), min(tr.artist), 0, true, max(m.w)
+            from (select track_id, started_at as w from app.plays where user_id = v and started_at > at - 2592000000 and started_at <= at
+                  union all select track_id, saved_at from app.saves where user_id = v and saved_at > at - 2592000000) m
+            join app.tracks tr on tr.id = m.track_id
+            group by lower(tr.artist)
+        ) a order by k, mine
+      ) d order by mine, threads desc, recent desc limit 8
+    ) c);
+end $$;
+
 create or replace function public.get_thread(p_thread text) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare v text := app.me(); at bigint := app.now_ms(); t app.threads;

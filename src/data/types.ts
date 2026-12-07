@@ -264,6 +264,9 @@ export type CityPost = {
 /** An artist a city has been posting and playing lately. */
 export type ArtistHeat = { artist: string; posts: number; plays: number; artworkUrl: string };
 
+/** An artist to open the room of, with how many threads they have on the board. */
+export type ArtistPick = { name: string; threads: number; artworkUrl: string | null };
+
 /** A city's feed, or the whole region's when the scope is 'GTA'. */
 export type CityFeed = { scope: string; posts: CityPost[]; trending: ArtistHeat[] };
 

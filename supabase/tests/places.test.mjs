@@ -98,6 +98,30 @@ describe('home cities anywhere in Canada and the US', () => {
     assert.deepEqual((await api.rpc('get_artist_space', { p_artist: 'Geese', p_scope: 'Texas' })).threads.map((t) => t.title), ['dallas show']);
   });
 
+  test('finding an artist: thread counts on a board, and suggestions before you type', async () => {
+    const api = await freshDb({ seed: false });
+    const dal = await api.signUp({ handle: 'dal3', homeCity: 'Dallas, Texas' });
+    await api.rpc('start_thread', { p_artist: 'Geese', p_title: 'one', p_body: '' });
+    await api.rpc('start_thread', { p_artist: 'geese ', p_title: 'two', p_body: '' });
+    await api.rpc('start_thread', { p_artist: 'Wednesday', p_title: 'three', p_body: '' });
+    await api.signUp({ handle: 'den3', homeCity: 'Denver, Colorado' });
+    await api.rpc('start_thread', { p_artist: 'MJ Lenderman', p_title: 'elsewhere', p_body: '' });
+    await api.signUp({ handle: 'aus3', homeCity: 'Austin, Texas' });
+    await api.rpc('toggle_save', { p_track: track('s1', 'Fiona Apple') });
+
+    const counts = await api.rpc('find_artists', { p_scope: 'Texas', p_names: ['Geese', 'MJ Lenderman', ' ', 'Fiona Apple'] });
+    assert.deepEqual(counts.map((a) => [a.name, a.threads]), [['Geese', 2], ['MJ Lenderman', 0], ['Fiona Apple', 0]], 'in order, blanks dropped');
+
+    const picks = await api.rpc('find_artists', { p_scope: 'Texas', p_names: [] });
+    assert.deepEqual(picks.map((a) => [a.name.toLowerCase(), a.threads]), [['geese', 2], ['wednesday', 1], ['fiona apple', 0]], 'the board’s first, then yours');
+    assert.ok(picks[2].artworkUrl, 'a picture from a song of theirs');
+
+    await api.rpc('block_person', { p_person: dal });
+    assert.deepEqual(await api.rpc('find_artists', { p_scope: 'Texas', p_names: ['Geese'] }), [{ name: 'Geese', threads: 0, artworkUrl: null }], 'not counting people you blocked');
+    await api.as(null);
+    assert.deepEqual(await api.rpc('find_artists', { p_scope: 'Texas', p_names: [] }), []);
+  });
+
   test('areas the phone named: their name, and their own time zone for "this evening"', async () => {
     const api = await freshDb({ seed: false });
     const one = async (sql, args) => Object.values((await api.db.query(sql, args)).rows[0])[0];

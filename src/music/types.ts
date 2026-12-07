@@ -24,4 +24,8 @@ export interface MusicSource {
   /** Albums, as records for a wall: the title is the album's, and there's no preview. */
   searchAlbums(query: string, opts?: { limit?: number; signal?: AbortSignal }): Promise<Track[]>;
   lookup(sourceId: string): Promise<Track | null>;
+  /** Artists by name, each with a cover of theirs as a picture when there is one. */
+  searchArtists(query: string, opts?: { limit?: number; signal?: AbortSignal }): Promise<ArtistHit[]>;
 }
+
+export type ArtistHit = { name: string; artworkUrl: string | null };

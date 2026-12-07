@@ -13,6 +13,7 @@ import type {
   TalkComment,
   NominateResult,
   VoteResult,
+  ArtistPick,
   ArtistSpace,
   Chat,
   ChartEntry,
@@ -207,6 +208,11 @@ export interface EarshotApi {
    * roll every city's threads into one list.
    */
   getArtistSpace(artist: string, scope: string): Promise<ArtistSpace>;
+  /**
+   * How many threads each named artist has on a board, in the order given. With no names: a few artists to suggest,
+   * the ones people on that board are talking about first, then ones you've played or saved lately.
+   */
+  findArtists(scope: string, names: string[]): Promise<ArtistPick[]>;
   getThread(threadId: string): Promise<Thread | null>;
   /** Start a thread in the artist's room for your home city. Resolves to its id. */
   startThread(artist: string, title: string, body: string): Promise<string>;

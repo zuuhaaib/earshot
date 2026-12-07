@@ -12,6 +12,7 @@ import { pushProfile } from '@/backend/sync';
 import { useApi, useLive, usePulse, useSession, type ArtistHeat, type CityPost } from '@/data';
 import { areaById, cities, REGION } from '@/data/areas';
 import { cityOf, countryOf, isWide, scopeName, scopesFor, widerOf } from '@/data/places';
+import { ArtistSearch } from '@/ui/ArtistSearch';
 import { BracketStrip } from '@/ui/BracketStrip';
 import { HomePicker } from '@/ui/HomePicker';
 import { colors, tilt } from '@/theme';
@@ -270,6 +271,7 @@ export default function CityScreen() {
         keyExtractor={(p) => p.id}
         renderItem={renderItem}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
         initialNumToRender={4}
         windowSize={7}
         refreshControl={
@@ -352,6 +354,8 @@ export default function CityScreen() {
                     ? 'Your home board. It stays yours wherever you go; Nearby is the one that travels.'
                     : `You’re reading ${cityOf(scope)}’s board as a visitor. Anything you post still goes to ${cityOf(home)}.`}
             </Txt>
+
+            <ArtistSearch scope={scope} />
 
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14, flexWrap: 'wrap' }}>
               <PosterButton label={`post a song to ${cityOf(home).toLowerCase()}`} onPress={() => router.push('/post')} style={{ flexGrow: 1 }} />

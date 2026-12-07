@@ -17,6 +17,7 @@ import type {
   TalkComment,
   NominateResult,
   VoteResult,
+  ArtistPick,
   ArtistSpace,
   Chat,
   ChartEntry,
@@ -429,6 +430,9 @@ export class CloudApi implements EarshotApi {
 
   getArtistSpace(artist: string, scope: string) {
     return this.read<ArtistSpace>('get_artist_space', { p_artist: artist, p_scope: scope });
+  }
+  findArtists(scope: string, names: string[]) {
+    return this.read<ArtistPick[]>('find_artists', { p_scope: scope, p_names: names });
   }
   getThread(threadId: string) {
     return this.read<Thread | null>('get_thread', { p_thread: threadId });
