@@ -36,10 +36,10 @@ describe('home cities', () => {
 
 describe('the rest of the world', () => {
   test('every country and its regions, with names unique across all of them (a name is the key on both sides)', () => {
-    const counts = ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO'].map((c) => regionsIn(c as never).length);
-    expect(counts).toEqual([4, 26, 8, 16, 1, 7, 16, 13, 19, 20, 9, 15]);
+    const counts = ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'IN'].map((c) => regionsIn(c as never).length);
+    expect(counts).toEqual([4, 26, 8, 16, 1, 7, 16, 13, 19, 20, 9, 15, 36]);
     expect(new Set(REGIONS.map((r) => r.name)).size).toBe(REGIONS.length);
-    for (const c of ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO'])
+    for (const c of ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'IN'])
       expect(new Set(regionsIn(c as never).map((r) => r.abbr)).size).toBe(regionsIn(c as never).length);
   });
 
@@ -68,11 +68,15 @@ describe('the rest of the world', () => {
     expect([at('Catalunya', 'ES'), at('Catalonia', 'ES'), at('Comunitat Valenciana', 'ES'), at('Euskadi', 'ES')]).toEqual(['Cataluña', 'Cataluña', 'Comunidad Valenciana', 'País Vasco']);
     expect([at('Lisbon', 'PT'), at('Azores', 'PT'), at('Brittany', 'FR'), at("Provence-Alpes-Cote d'Azur", 'FR')]).toEqual(['Lisboa', 'Açores', 'Bretagne', "Provence-Alpes-Côte d'Azur"]);
     expect([at('More og Romsdal', 'NO'), at('Møre og Romsdal', 'NO'), at('Manawatu-Wanganui Region', 'NZ'), at('Hawkes Bay', 'NZ')]).toEqual(['Møre og Romsdal', 'Møre og Romsdal', 'Manawatū-Whanganui', "Hawke's Bay"]);
+    expect([at('NCT of Delhi', 'IN'), at('Orissa', 'IN'), at('TG', 'IN'), at('Jammu & Kashmir', 'IN'), at('MH', 'IN'), at('Pondicherry', 'IN')]).toEqual([
+      'Delhi', 'Odisha', 'Telangana', 'Jammu and Kashmir', 'Maharashtra', 'Puducherry',
+    ]);
     expect([at('دبي', 'AE'), at('Abu Zaby', 'AE'), at('Dubai Emirate', 'AE')]).toEqual(['Dubai', 'Abu Dhabi', 'Dubai']);
   });
 
   test('cities as the lists spell them, and Singapore with nothing named', () => {
     expect([cityName('Munich', 'Bayern'), cityName('München', 'Bayern'), cityName('Vienna', 'Wien'), cityName('Erding', 'Bayern')]).toEqual(['München', 'München', 'Wien', 'Erding']);
+    expect([cityName('Bangalore', 'Karnataka'), cityName('Gurgaon', 'Haryana'), cityName('Bombay', 'Maharashtra')]).toEqual(['Bengaluru', 'Gurugram', 'Mumbai']);
     expect([cityName('Frankfurt', 'Hessen'), cityName('Frankfurt', 'Brandenburg')]).toEqual(['Frankfurt am Main', 'Frankfurt']);
     expect(placeNames({ isoCountryCode: 'SG', region: null, city: null })).toEqual({ region: expect.objectContaining({ name: 'Singapore' }), city: 'Singapore' });
     expect(placeNames({ isoCountryCode: 'DE', region: 'Bavaria', city: 'Munich' }).city).toBe('München');

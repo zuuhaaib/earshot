@@ -53,7 +53,7 @@ describe('home cities anywhere in Canada and the US', () => {
   test('the rest of the world: homes in local spellings, countries, time zones, moving between them', async () => {
     const api = await freshDb({ seed: false });
     for (const home of ['Manchester, England', 'Dublin, Dublin', "Napier, Hawke's Bay", 'Singapore, Singapore', 'Dubai, Dubai',
-      'München, Bayern', "Nice, Provence-Alpes-Côte d'Azur", 'València, Comunidad Valenciana', 'Porto, Porto', 'Wien, Wien', 'Ålesund, Møre og Romsdal']) {
+      'München, Bayern', "Nice, Provence-Alpes-Côte d'Azur", 'València, Comunidad Valenciana', 'Porto, Porto', 'Wien, Wien', 'Bengaluru, Karnataka', 'Ålesund, Møre og Romsdal']) {
       await api.signUp({ homeCity: home });
       assert.equal((await api.rpc('get_session')).me.homeCity, home, home);
     }
@@ -66,16 +66,16 @@ describe('home cities anywhere in Canada and the US', () => {
         app.city_country('Cork, Cork'), app.city_country('Perth, Western Australia'), app.city_country('Nelson, Nelson'),
         app.city_country('Singapore, Singapore'), app.city_country('Al Ain, Abu Dhabi'), app.city_country('Köln, Nordrhein-Westfalen'),
         app.city_country('Lyon, Auvergne-Rhône-Alpes'), app.city_country('Bilbao, País Vasco'), app.city_country('Funchal, Madeira'),
-        app.city_country('Graz, Steiermark'), app.city_country('Tromsø, Troms')]`),
-      ['CA', 'US', 'GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO'],
+        app.city_country('Graz, Steiermark'), app.city_country('Tromsø, Troms'), app.city_country('Pune, Maharashtra')]`),
+      ['CA', 'US', 'GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'IN'],
     );
     // the same short form, different places: the country decides
     assert.deepEqual(
       await one(`select array[app.area_zone('nb:AU|WA|Perth|Northbridge'), app.area_zone('nb:US|WA|Seattle|Fremont'),
         app.area_zone('nb:ES|CN|Las Palmas de Gran Canaria|Vegueta'), app.area_zone('nb:ES|MD|Madrid|Malasaña'),
         app.area_zone('nb:PT|20|Ponta Delgada|'), app.area_zone('nb:SG|SG|Singapore|Tiong Bahru'), app.area_zone('nb:AE|DU|Dubai|Marina'),
-        app.area_zone('nb:NO|03|Oslo|Grünerløkka'), app.area_zone('nb:IE|D|Dublin|Rathmines')]`),
-      ['Australia/Perth', 'America/Los_Angeles', 'Atlantic/Canary', 'Europe/Madrid', 'Atlantic/Azores', 'Asia/Singapore', 'Asia/Dubai', 'Europe/Oslo', 'Europe/Dublin'],
+        app.area_zone('nb:NO|03|Oslo|Grünerløkka'), app.area_zone('nb:IE|D|Dublin|Rathmines'), app.area_zone('nb:IN|MH|Mumbai|Bandra')]`),
+      ['Australia/Perth', 'America/Los_Angeles', 'Atlantic/Canary', 'Europe/Madrid', 'Atlantic/Azores', 'Asia/Singapore', 'Asia/Dubai', 'Europe/Oslo', 'Europe/Dublin', 'Asia/Kolkata'],
     );
 
     // Perth to Perth is another country, so the 30-day rule applies
