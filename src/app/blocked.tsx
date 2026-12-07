@@ -7,6 +7,7 @@ import { tilt } from '@/theme';
 import { BackLink } from '@/ui/Field';
 import { Card, Heading, Paper, PinBadge, PosterButton, Txt } from '@/ui/print';
 import { useSlip } from '@/ui/Slip';
+import { SkeletonRows } from '@/ui/Skeleton';
 
 export default function Blocked() {
   const insets = useSafeAreaInsets();
@@ -62,7 +63,7 @@ export default function Blocked() {
               <PosterButton label={busy === p.id ? '…' : 'unblock'} kind="plain" small disabled={busy !== null} onPress={() => unblock(p)} />
             </Card>
           ))
-        ) : loading ? null : (
+        ) : loading ? <SkeletonRows n={2} round style={{ marginTop: 0 }} /> : (
           <Txt variant="hand" tone="soft">
             nobody. long may it last.
           </Txt>

@@ -49,7 +49,11 @@ const WORDS: Record<SpotifyError['code'], string> = {
   expired: 'The link to Spotify lapsed or was removed. Connect again to carry on.',
   network: 'Couldn’t reach Spotify just now. It’ll try again shortly.',
 };
-export const spotifyWords = (e: unknown) => (e instanceof SpotifyError ? WORDS[e.code] : 'Something went wrong talking to Spotify.');
+// The setup ones above are for whoever runs earshot; the App Store build says something plain instead.
+const BROKEN = 'Spotify isn’t working right now. Try again later.';
+const PLAIN: Partial<Record<SpotifyError['code'], string>> = { 'not-configured': BROKEN, denied: BROKEN, 'not-allowed': BROKEN };
+export const spotifyWords = (e: unknown) =>
+  e instanceof SpotifyError ? (!__DEV__ && PLAIN[e.code]) || WORDS[e.code] : 'Something went wrong talking to Spotify.';
 
 // What this link last did, so it doesn't fight with songs you pick by hand.
 let lastActedOn: string | null = null;

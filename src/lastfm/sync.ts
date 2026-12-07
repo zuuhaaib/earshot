@@ -52,7 +52,11 @@ const WORDS: Record<LastfmError['code'], string> = {
   busy: 'Last.fm says we’re asking too often. It’ll try again shortly.',
   network: 'Couldn’t reach Last.fm just now. It’ll try again shortly.',
 };
-export const lastfmWords = (e: unknown) => (e instanceof LastfmError ? WORDS[e.code] : 'Something went wrong talking to Last.fm.');
+// The setup ones above are for whoever runs earshot; the App Store build says something plain instead.
+const BROKEN = 'Last.fm isn’t working on our end right now. Try again later.';
+const PLAIN: Partial<Record<LastfmError['code'], string>> = { 'not-configured': BROKEN, 'not-deployed': BROKEN, 'bad-key': BROKEN };
+export const lastfmWords = (e: unknown) =>
+  e instanceof LastfmError ? (!__DEV__ && PLAIN[e.code]) || WORDS[e.code] : 'Something went wrong talking to Last.fm.';
 
 // What this link last did, so it doesn't fight with songs you pick by hand.
 let lastActedOn: string | null = null;

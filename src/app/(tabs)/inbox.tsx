@@ -11,6 +11,7 @@ import { Sheet, type SheetSpec } from '@/ui/Sheet';
 import { Sleeve } from '@/ui/Sleeve';
 import { useSlip } from '@/ui/Slip';
 import { ago } from '@/ui/SongPicker';
+import { SkeletonScreen } from '@/ui/Skeleton';
 
 const openRoom = (id: string) => router.push({ pathname: '/room/[id]', params: { id } });
 const openChat = (id: string) => router.push({ pathname: '/chat/[id]', params: { id } });
@@ -205,7 +206,7 @@ export default function InboxScreen() {
     });
   };
 
-  if (!session?.me || !inbox) return <Paper />;
+  if (!session?.me || !inbox) return <Paper><SkeletonScreen kind="inbox" back={false} /></Paper>;
   const empty = !inbox.waiting.length && !inbox.chats.length && !inbox.sent.length;
 
   return (

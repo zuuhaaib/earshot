@@ -22,6 +22,7 @@ import { Sheet } from '@/ui/Sheet';
 import { useSlip } from '@/ui/Slip';
 import { DashedRule } from '@/ui/SongCard';
 import { ago } from '@/ui/SongPicker';
+import { SkeletonFaceOff } from '@/ui/Skeleton';
 
 const NOUN: Record<BracketKind, string> = { song: 'song', album: 'album', artist: 'artist' };
 /** What a bit of talk is under: a matchup, or the next bracket's nominations. */
@@ -413,6 +414,7 @@ export default function BracketScreen() {
             contentContainerStyle={{ paddingTop: insets.top + 14, paddingBottom: 32, paddingHorizontal: 20 }}
           >
             <BackLink />
+            {loading && !data ? <SkeletonFaceOff /> : null}
             {b ? <Current b={b} past={!!id} featured={featured} onPick={pick} onReply={over ? undefined : replyHere} /> : null}
             {next ? <Next n={next} onReply={replyHere} onSay={matchupWhere && !aboutNoms ? () => setAboutNoms(true) : undefined} /> : null}
             {data?.past.length ? <Past list={data.past} /> : null}

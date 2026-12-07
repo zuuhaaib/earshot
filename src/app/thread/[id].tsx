@@ -17,6 +17,7 @@ import { Sheet } from '@/ui/Sheet';
 import { useSlip } from '@/ui/Slip';
 import { DashedRule } from '@/ui/SongCard';
 import { ago } from '@/ui/SongPicker';
+import { SkeletonScreen } from '@/ui/Skeleton';
 import { cityOf } from '@/data/places';
 
 const openRoom = (id: string) => router.push({ pathname: '/room/[id]', params: { id } });
@@ -131,7 +132,7 @@ export default function ThreadScreen() {
   const [doomed, setDoomed] = useState<{ kind: 'thread' | 'reply'; id: string } | null>(null);
   const deleteReply = useCallback((replyId: string) => setDoomed({ kind: 'reply', id: replyId }), []);
 
-  if (loading || !session?.me) return <Paper />;
+  if (loading || !session?.me) return <Paper><SkeletonScreen kind="thread" /></Paper>;
   const meId = session.me.id;
 
   if (!thread) {

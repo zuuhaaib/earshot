@@ -128,7 +128,8 @@ export function SpotifyCard({ userId }: { userId: string }) {
         />
       )}
 
-      {!on ? (
+      {/* setup help for whoever runs earshot, never in the App Store build */}
+      {!on && __DEV__ ? (
         <View style={{ marginTop: 14 }}>
           <Txt variant="label" tone="soft">
             Spotify must know this address

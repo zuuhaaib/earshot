@@ -115,13 +115,16 @@ export function LastfmCard({ userId }: { userId: string }) {
       ) : null}
 
       {!lastfmConfigured() ? (
-        <View style={{ marginTop: 14 }}>
-          <Txt variant="titleSm">One thing to fill in first</Txt>
-          <Txt variant="small" tone="soft" style={{ marginTop: 4 }}>
-            With no backend, this build needs a Last.fm API key of its own. Make a free one at last.fm/api/account/create, put it
-            in the .env file as EXPO_PUBLIC_LASTFM_API_KEY, and restart Expo.
-          </Txt>
-        </View>
+        // setup help for whoever runs earshot, never in the App Store build
+        __DEV__ ? (
+          <View style={{ marginTop: 14 }}>
+            <Txt variant="titleSm">One thing to fill in first</Txt>
+            <Txt variant="small" tone="soft" style={{ marginTop: 4 }}>
+              With no backend, this build needs a Last.fm API key of its own. Make a free one at last.fm/api/account/create, put it
+              in the .env file as EXPO_PUBLIC_LASTFM_API_KEY, and restart Expo.
+            </Txt>
+          </View>
+        ) : null
       ) : on ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 14 }}>
           <PosterButton label="check now" kind="plain" small onPress={() => checkLastfm(api, userId)} />

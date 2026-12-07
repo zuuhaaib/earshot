@@ -11,6 +11,7 @@ import { inksFor, isDark } from '@/ui/roomInks';
 import { RoomLookupProvider, RoomSectionView } from '@/ui/RoomSections';
 import { Sheet } from '@/ui/Sheet';
 import { useSlip } from '@/ui/Slip';
+import { SkeletonScreen } from '@/ui/Skeleton';
 
 const sendLabel = (link: Link, first: string) =>
   link.kind === 'chat'
@@ -81,7 +82,7 @@ export default function RoomScreen() {
 
   const width = Math.min(screen, 560) - 32;
 
-  if (loading) return <Paper />;
+  if (loading) return <Paper><SkeletonScreen kind="room" /></Paper>;
 
   if (!view) {
     return (

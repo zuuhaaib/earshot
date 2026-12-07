@@ -148,8 +148,9 @@ function CodeStep({
         <InkLink label="use a different email" onPress={onBack} />
       </View>
       <Txt variant="small" tone="soft" style={{ marginTop: 16 }}>
-        Nothing there? Check spam. Codes last an hour, and the server only sends one a minute. If the email has a link but no
-        code, the “Confirm signup” email template in Supabase needs the code added to it.
+        Nothing there? Check spam. Codes last an hour, and the server only sends one a minute.
+        {/* a setup hint for whoever runs earshot, never in the App Store build */}
+        {__DEV__ ? ' If the email has a link but no code, the “Confirm signup” email template in Supabase needs the code added to it.' : ''}
       </Txt>
     </View>
   );
@@ -191,7 +192,8 @@ export function GoogleButton({ onDone }: { onDone: (account: CloudProfile) => vo
           {error}
         </Txt>
       ) : null}
-      {stuck ? (
+      {/* setup help for whoever runs earshot, never in the App Store build */}
+      {stuck && __DEV__ ? (
         <View style={{ marginTop: 10 }}>
           {googleRedirectIsNumeric() ? (
             <Txt variant="small" tone="soft">

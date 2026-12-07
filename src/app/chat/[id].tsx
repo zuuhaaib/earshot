@@ -18,6 +18,7 @@ import { Card, Paper, PinBadge, PosterButton, Tape, Txt } from '@/ui/print';
 import { Sleeve } from '@/ui/Sleeve';
 import { Sheet } from '@/ui/Sheet';
 import { useSlip } from '@/ui/Slip';
+import { SkeletonScreen } from '@/ui/Skeleton';
 
 const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase();
 
@@ -178,7 +179,7 @@ export default function ChatScreen() {
   const newestFirst = useMemo(() => (chat ? [...chat.messages].reverse() : []), [chat]);
   const meId = session?.me?.id;
 
-  if (loading || !meId) return <Paper />;
+  if (loading || !meId) return <Paper><SkeletonScreen kind="chat" /></Paper>;
 
   if (!chat) {
     return (

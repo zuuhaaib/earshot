@@ -9,6 +9,7 @@ import { colors } from '@/theme';
 import { BackLink, TrackRow } from '@/ui/Field';
 import { Card, Heading, Paper, Stamp, Txt } from '@/ui/print';
 import { DashedRule } from '@/ui/SongCard';
+import { SkeletonRows } from '@/ui/Skeleton';
 
 export default function ChartScreen() {
   const insets = useSafeAreaInsets();
@@ -39,7 +40,7 @@ export default function ChartScreen() {
           The songs the most different people played here on air over the last seven days. Playing one on repeat only counts once.
         </Txt>
 
-        {loading ? null : chart?.length ? (
+        {loading ? <SkeletonRows n={6} /> : chart?.length ? (
           <Card style={{ marginTop: 18 }} innerStyle={{ paddingHorizontal: 12, paddingVertical: 4 }}>
             {chart.map((c, i) => (
               <View key={c.track.id}>

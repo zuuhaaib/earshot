@@ -72,8 +72,15 @@ const WORDS: Record<CloudError['code'], string> = {
   'no-setup': 'The backend is reachable but its database hasn’t been set up. Run supabase/schema.sql in the Supabase SQL editor.',
   network: 'Couldn’t reach the server. Check your connection and try again.',
 };
+// The setup hints above are for whoever runs earshot; the App Store build says something plain instead.
+const PLAIN: Partial<Record<CloudError['code'], string>> = {
+  'not-configured': 'earshot can’t reach its server right now. Try again in a bit.',
+  'apple-off': 'Apple sign-in isn’t working right now. Try another way in.',
+  'google-off': 'Google sign-in isn’t working right now. Try another way in.',
+  'no-setup': 'earshot’s having trouble on its end. Try again in a bit.',
+};
 export const cloudWords = (e: unknown, fallback = 'Something went wrong on the way to the server. Try again.') =>
-  e instanceof CloudError ? WORDS[e.code] : fallback;
+  e instanceof CloudError ? ((!__DEV__ && PLAIN[e.code]) || WORDS[e.code]) : fallback;
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export const looksLikeEmail = (email: string) => EMAIL.test(email.trim());
