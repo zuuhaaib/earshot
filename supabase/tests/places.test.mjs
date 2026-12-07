@@ -44,6 +44,41 @@ describe('home cities anywhere in Canada and the US', () => {
     assert.equal((await api.rpc('get_session')).me.homeCity, 'Toronto');
   });
 
+  test('the rest of the world: homes in local spellings, countries, time zones, moving between them', async () => {
+    const api = await freshDb({ seed: false });
+    for (const home of ['Manchester, England', 'Dublin, Dublin', "Napier, Hawke's Bay", 'Singapore, Singapore', 'Dubai, Dubai',
+      'München, Bayern', "Nice, Provence-Alpes-Côte d'Azur", 'València, Comunidad Valenciana', 'Porto, Porto', 'Wien, Wien', 'Ålesund, Møre og Romsdal']) {
+      await api.signUp({ homeCity: home });
+      assert.equal((await api.rpc('get_session')).me.homeCity, home, home);
+    }
+    await api.rpc('post_to_city', { p_track: track('t1'), p_note: 'from ålesund' });
+    assert.deepEqual((await api.rpc('get_city_feed', { p_scope: 'Møre og Romsdal' })).posts.map((p) => p.note), ['from ålesund']);
+
+    const one = async (sql) => Object.values((await api.db.query(sql)).rows[0])[0];
+    assert.deepEqual(
+      await one(`select array[app.city_country('Toronto'), app.city_country('Austin, Texas'), app.city_country('Leeds, England'),
+        app.city_country('Cork, Cork'), app.city_country('Perth, Western Australia'), app.city_country('Nelson, Nelson'),
+        app.city_country('Singapore, Singapore'), app.city_country('Al Ain, Abu Dhabi'), app.city_country('Köln, Nordrhein-Westfalen'),
+        app.city_country('Lyon, Auvergne-Rhône-Alpes'), app.city_country('Bilbao, País Vasco'), app.city_country('Funchal, Madeira'),
+        app.city_country('Graz, Steiermark'), app.city_country('Tromsø, Troms')]`),
+      ['CA', 'US', 'GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO'],
+    );
+    // the same short form, different places: the country decides
+    assert.deepEqual(
+      await one(`select array[app.area_zone('nb:AU|WA|Perth|Northbridge'), app.area_zone('nb:US|WA|Seattle|Fremont'),
+        app.area_zone('nb:ES|CN|Las Palmas de Gran Canaria|Vegueta'), app.area_zone('nb:ES|MD|Madrid|Malasaña'),
+        app.area_zone('nb:PT|20|Ponta Delgada|'), app.area_zone('nb:SG|SG|Singapore|Tiong Bahru'), app.area_zone('nb:AE|DU|Dubai|Marina'),
+        app.area_zone('nb:NO|03|Oslo|Grünerløkka'), app.area_zone('nb:IE|D|Dublin|Rathmines')]`),
+      ['Australia/Perth', 'America/Los_Angeles', 'Atlantic/Canary', 'Europe/Madrid', 'Atlantic/Azores', 'Asia/Singapore', 'Asia/Dubai', 'Europe/Oslo', 'Europe/Dublin'],
+    );
+
+    // Perth to Perth is another country, so the 30-day rule applies
+    await api.signUp({ handle: 'perth', homeCity: 'Perth, Western Australia' });
+    await api.rpc('set_home_city', { p_city: 'Perth, Scotland' });
+    assert.equal(await api.fails('set_home_city', { p_city: 'Sydney, New South Wales' }), 'country-too-soon');
+    await api.rpc('set_home_city', { p_city: 'Glasgow, Scotland' });
+  });
+
   test('an artist room counts threads in the wider board around a city', async () => {
     const api = await freshDb({ seed: false });
     await api.signUp({ handle: 'dallas2', homeCity: 'Dallas, Texas' });

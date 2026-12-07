@@ -550,7 +550,9 @@ language sql immutable as $$
 $$;
 
 -- Home cities. The seven GTA cities keep their bare names; everywhere else is "City, Region" ("Austin, Texas").
--- The regions: Canada's provinces and territories, the US states and DC. Keep in step with REGIONS in src/data/places.ts.
+-- The regions: Canada's provinces and territories, the US states and DC, then the rest of the world in the order of
+-- WORLD in src/data/world.ts (in local spellings: 'Bayern', 'Wien'). Keep in step with REGIONS in src/data/places.ts;
+-- a test checks the names, their order and their countries (app.region_countries) against it.
 create or replace function app.regions() returns text[]
 language sql immutable as $$
   select array['Ontario','Quebec','British Columbia','Alberta','Manitoba','Saskatchewan','Nova Scotia','New Brunswick',
@@ -559,7 +561,29 @@ language sql immutable as $$
     'Georgia','Hawaii','Idaho','Illinois','Indiana','Iowa','Kansas','Kentucky','Louisiana','Maine','Maryland','Massachusetts',
     'Michigan','Minnesota','Mississippi','Missouri','Montana','Nebraska','Nevada','New Hampshire','New Jersey','New Mexico',
     'New York','North Carolina','North Dakota','Ohio','Oklahoma','Oregon','Pennsylvania','Rhode Island','South Carolina',
-    'South Dakota','Tennessee','Texas','Utah','Vermont','Virginia','Washington','West Virginia','Wisconsin','Wyoming']
+    'South Dakota','Tennessee','Texas','Utah','Vermont','Virginia','Washington','West Virginia','Wisconsin','Wyoming',
+    'England','Scotland','Wales','Northern Ireland',
+    'Carlow','Cavan','Clare','Cork','Donegal','Dublin','Galway','Kerry','Kildare','Kilkenny','Laois','Leitrim','Limerick','Longford','Louth','Mayo','Meath','Monaghan','Offaly','Roscommon','Sligo','Tipperary','Waterford','Westmeath','Wexford','Wicklow',
+    'New South Wales','Victoria','Queensland','Western Australia','South Australia','Tasmania','Australian Capital Territory','Northern Territory',
+    'Northland','Auckland','Waikato','Bay of Plenty','Gisborne','Hawke''s Bay','Taranaki','Manawatū-Whanganui','Wellington','Tasman','Nelson','Marlborough','West Coast','Canterbury','Otago','Southland',
+    'Singapore',
+    'Abu Dhabi','Dubai','Sharjah','Ajman','Umm Al Quwain','Ras Al Khaimah','Fujairah',
+    'Baden-Württemberg','Bayern','Berlin','Brandenburg','Bremen','Hamburg','Hessen','Mecklenburg-Vorpommern','Niedersachsen','Nordrhein-Westfalen','Rheinland-Pfalz','Saarland','Sachsen','Sachsen-Anhalt','Schleswig-Holstein','Thüringen',
+    'Auvergne-Rhône-Alpes','Bourgogne-Franche-Comté','Bretagne','Centre-Val de Loire','Corse','Grand Est','Hauts-de-France','Île-de-France','Normandie','Nouvelle-Aquitaine','Occitanie','Pays de la Loire','Provence-Alpes-Côte d''Azur',
+    'Andalucía','Aragón','Asturias','Islas Baleares','Canarias','Cantabria','Castilla y León','Castilla-La Mancha','Cataluña','Comunidad Valenciana','Extremadura','Galicia','Comunidad de Madrid','Región de Murcia','Navarra','País Vasco','La Rioja','Ceuta','Melilla',
+    'Aveiro','Beja','Braga','Bragança','Castelo Branco','Coimbra','Évora','Faro','Guarda','Leiria','Lisboa','Portalegre','Porto','Santarém','Setúbal','Viana do Castelo','Vila Real','Viseu','Açores','Madeira',
+    'Burgenland','Kärnten','Niederösterreich','Oberösterreich','Salzburg','Steiermark','Tirol','Vorarlberg','Wien',
+    'Oslo','Akershus','Østfold','Buskerud','Innlandet','Vestfold','Telemark','Agder','Rogaland','Vestland','Møre og Romsdal','Trøndelag','Nordland','Troms','Finnmark']
+$$;
+
+-- The country of each region in app.regions(), position for position.
+create or replace function app.region_countries() returns text[]
+language sql immutable as $$
+  select array_fill('CA'::text, array[13]) || array_fill('US'::text, array[51]) || array_fill('GB'::text, array[4])
+    || array_fill('IE'::text, array[26]) || array_fill('AU'::text, array[8]) || array_fill('NZ'::text, array[16])
+    || array_fill('SG'::text, array[1]) || array_fill('AE'::text, array[7]) || array_fill('DE'::text, array[16])
+    || array_fill('FR'::text, array[13]) || array_fill('ES'::text, array[19]) || array_fill('PT'::text, array[20])
+    || array_fill('AT'::text, array[9]) || array_fill('NO'::text, array[15])
 $$;
 
 -- "Texas" from "Austin, Texas"; the GTA cities are in Ontario.
@@ -583,10 +607,10 @@ language sql immutable as $$
               else city = scope end
 $$;
 
--- 'CA' or 'US': the first 13 regions are Canada's.
+-- The country a home city is in ('CA', 'US', 'GB'…), from its region. Anything unknown counts as the US, as before.
 create or replace function app.city_country(city text) returns text
 language sql immutable as $$
-  select case when app.city_region(city) = any((app.regions())[1:13]) then 'CA' else 'US' end
+  select coalesce((app.region_countries())[array_position(app.regions(), app.city_region(city))], 'US')
 $$;
 
 -- The wider board above a home city: the GTA for its cities, otherwise the state or province.
@@ -945,6 +969,8 @@ language sql stable security definer set search_path = '' as $$
     from app.plays pl join app.profiles u on u.id = pl.user_id
     where pl.area_id is not null and pl.started_at > app.now_ms() - 7200000 and u.sharing and not u.seeded
       and pl.area_id is distinct from (select area_id from app.profiles where id = app.me())
+      -- only people from your own patch (the GTA, or your state, province or region), so Austin isn't sent to Kensington
+      and app.wider(u.home_city) = (select app.wider(home_city) from app.profiles where id = app.me())
     group by pl.area_id having count(distinct pl.user_id) >= 2
     order by n desc, pl.area_id limit 3
   ) busy
@@ -2053,12 +2079,28 @@ language sql immutable set search_path = '' as $$
   case when p_id like 'nb:%' then coalesce(nullif(split_part(p_id, '|', 4), ''), nullif(split_part(p_id, '|', 3), '')) end, 'you')
 $$;
 
--- The time zone an area is in, for saying "this evening". By state or province; the GTA and anything unknown is Toronto.
+-- The time zone an area is in, for saying "this evening". By country, and by state or province where a country has
+-- several; the GTA and anything unknown is Toronto.
 -- shortcut: one zone per state or province (most of Indiana, Idaho's north and so on are an hour off), split them if anyone notices.
 create or replace function app.area_zone(p_id text) returns text
 language sql immutable set search_path = '' as $$
   select case
     when p_id not like 'nb:%' then 'America/Toronto'
+    -- outside North America first: the short forms repeat (WA is Western Australia there, Washington here)
+    when p_id like 'nb:GB|%' then 'Europe/London'
+    when p_id like 'nb:IE|%' then 'Europe/Dublin'
+    when p_id like 'nb:SG|%' then 'Asia/Singapore'
+    when p_id like 'nb:AE|%' then 'Asia/Dubai'
+    when p_id like 'nb:DE|%' then 'Europe/Berlin'
+    when p_id like 'nb:FR|%' then 'Europe/Paris'
+    when p_id like 'nb:AT|%' then 'Europe/Vienna'
+    when p_id like 'nb:NO|%' then 'Europe/Oslo'
+    when p_id like 'nb:NZ|%' then 'Pacific/Auckland'
+    when p_id like 'nb:ES|%' then case split_part(p_id, '|', 2) when 'CN' then 'Atlantic/Canary' else 'Europe/Madrid' end
+    when p_id like 'nb:PT|%' then case split_part(p_id, '|', 2) when '20' then 'Atlantic/Azores' else 'Europe/Lisbon' end
+    when p_id like 'nb:AU|%' then case split_part(p_id, '|', 2)
+      when 'WA' then 'Australia/Perth' when 'SA' then 'Australia/Adelaide' when 'NT' then 'Australia/Darwin'
+      when 'QLD' then 'Australia/Brisbane' when 'TAS' then 'Australia/Hobart' else 'Australia/Sydney' end
     when split_part(p_id, '|', 2) in ('BC','WA','OR','CA','NV') then 'America/Los_Angeles'
     when split_part(p_id, '|', 2) in ('AB','NT','MT','WY','CO','UT','NM','ID') then 'America/Edmonton'
     when split_part(p_id, '|', 2) in ('YT') then 'America/Whitehorse'
@@ -2273,9 +2315,10 @@ begin
     for update skip locked
   ), stamped as (
     update app.profiles p set lastfm_checked_at = app.now_ms() from due where p.id = due.id
-    returning p.id, p.lastfm_user, p.lastfm_key
+    returning p.id, p.lastfm_user, p.lastfm_key, p.home_city
   )
-  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'user', lastfm_user, 'key', lastfm_key)), '[]'::jsonb) into result from stamped;
+  -- country: which iTunes store to look their songs up in
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'user', lastfm_user, 'key', lastfm_key, 'country', app.city_country(home_city))), '[]'::jsonb) into result from stamped;
   return result;
 end $$;
 

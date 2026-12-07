@@ -1,5 +1,7 @@
 import { areaById, namedArea } from '../areas';
-import { cityOf, findRegion, goodHome, homeKey, inScope, regionOf, REGIONS, regionsIn, scopeName, scopesFor, spotPrefix, widerOf } from '../places';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { cityName, cityOf, findRegion, goodHome, homeKey, inScope, placeNames, regionOf, REGIONS, regionsIn, scopeName, scopesFor, spotPrefix, widerOf } from '../places';
 import { storeCountry } from '../../music/itunes';
 
 describe('home cities', () => {
@@ -23,8 +25,51 @@ describe('home cities', () => {
     expect(REGIONS.every((r) => r.abbr)).toBe(true);
     expect(findRegion('NY')?.name).toBe('New York');
     expect(findRegion('ontario')?.abbr).toBe('ON');
-    expect(findRegion('Bavaria')).toBeNull();
+    expect(findRegion('Narnia')).toBeNull();
     expect([goodHome('Toronto'), goodHome('Austin, Texas'), goodHome('Ottawa'), goodHome('Gotham, Nowhere')]).toEqual([true, true, false, false]);
+  });
+});
+
+describe('the rest of the world', () => {
+  test('every country and its regions, with names unique across all of them (a name is the key on both sides)', () => {
+    const counts = ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO'].map((c) => regionsIn(c as never).length);
+    expect(counts).toEqual([4, 26, 8, 16, 1, 7, 16, 13, 19, 20, 9, 15]);
+    expect(new Set(REGIONS.map((r) => r.name)).size).toBe(REGIONS.length);
+    for (const c of ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO'])
+      expect(new Set(regionsIn(c as never).map((r) => r.abbr)).size).toBe(regionsIn(c as never).length);
+  });
+
+  test('the server lists the same regions, in the same order, in the same countries', () => {
+    const sql = readFileSync(join(__dirname, '../../../supabase/schema.sql'), 'utf8');
+    const list = /function app\.regions\(\)[\s\S]*?array\[([\s\S]*?)\]\s*\$\$/.exec(sql)![1];
+    const names = [...list.matchAll(/'((?:[^']|'')*)'/g)].map((m) => m[1].replace(/''/g, "'"));
+    expect(names).toEqual(REGIONS.map((r) => r.name));
+    const fills = /function app\.region_countries\(\)[\s\S]*?\$\$([\s\S]*?)\$\$/.exec(sql)![1];
+    const countries = [...fills.matchAll(/array_fill\('(\w\w)'::text, array\[(\d+)\]\)/g)].flatMap((m) => Array(Number(m[2])).fill(m[1]));
+    expect(countries).toEqual(REGIONS.map((r) => r.country));
+  });
+
+  test('regions however phones spell them, and short forms by the phone’s country', () => {
+    const at = (s: string, c: string) => findRegion(s, c)?.name;
+    expect([at('WA', 'US'), at('WA', 'AU'), at('TAS', 'NZ'), at('NSW', 'AU')]).toEqual(['Washington', 'Western Australia', 'Tasman', 'New South Wales']);
+    expect([at('Bavaria', 'DE'), at('Bayern', 'DE'), at('North Rhine-Westphalia', 'DE'), at('Vienna', 'AT'), at('Styria', 'AT')]).toEqual(['Bayern', 'Bayern', 'Nordrhein-Westfalen', 'Wien', 'Steiermark']);
+    expect([at('County Dublin', 'IE'), at('Co. Cork', 'IE'), at('Fingal', 'IE'), at('Limerick City and County', 'IE')]).toEqual(['Dublin', 'Cork', 'Dublin', 'Limerick']);
+    expect([at('Catalunya', 'ES'), at('Catalonia', 'ES'), at('Comunitat Valenciana', 'ES'), at('Euskadi', 'ES')]).toEqual(['Cataluña', 'Cataluña', 'Comunidad Valenciana', 'País Vasco']);
+    expect([at('Lisbon', 'PT'), at('Azores', 'PT'), at('Brittany', 'FR'), at("Provence-Alpes-Cote d'Azur", 'FR')]).toEqual(['Lisboa', 'Açores', 'Bretagne', "Provence-Alpes-Côte d'Azur"]);
+    expect([at('More og Romsdal', 'NO'), at('Møre og Romsdal', 'NO'), at('Manawatu-Wanganui Region', 'NZ'), at('Hawkes Bay', 'NZ')]).toEqual(['Møre og Romsdal', 'Møre og Romsdal', 'Manawatū-Whanganui', "Hawke's Bay"]);
+    expect([at('دبي', 'AE'), at('Abu Zaby', 'AE'), at('Dubai Emirate', 'AE')]).toEqual(['Dubai', 'Abu Dhabi', 'Dubai']);
+  });
+
+  test('cities as the lists spell them, and Singapore with nothing named', () => {
+    expect([cityName('Munich', 'Bayern'), cityName('München', 'Bayern'), cityName('Vienna', 'Wien'), cityName('Erding', 'Bayern')]).toEqual(['München', 'München', 'Wien', 'Erding']);
+    expect([cityName('Frankfurt', 'Hessen'), cityName('Frankfurt', 'Brandenburg')]).toEqual(['Frankfurt am Main', 'Frankfurt']);
+    expect(placeNames({ isoCountryCode: 'SG', region: null, city: null })).toEqual({ region: expect.objectContaining({ name: 'Singapore' }), city: 'Singapore' });
+    expect(placeNames({ isoCountryCode: 'DE', region: 'Bavaria', city: 'Munich' }).city).toBe('München');
+    expect(placeNames({ isoCountryCode: 'AU', region: 'WA', city: 'Perth' }).region?.name).toBe('Western Australia');
+    expect(placeNames({ isoCountryCode: 'JP', region: 'Tokyo', city: 'Shibuya' }).region).toBeNull();
+    // a home city's spots start the way the phone's ids do, whichever language the phone speaks
+    expect(spotPrefix('München, Bayern')).toBe('nb:DE|BY|München|');
+    expect(namedArea('DE', findRegion('Bavaria', 'DE')!.abbr, placeNames({ isoCountryCode: 'DE', region: 'Bavaria', city: 'Munich' }).city, 'Schwabing')!.id).toBe('nb:DE|BY|München|Schwabing');
   });
 });
 

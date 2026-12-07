@@ -23,7 +23,7 @@ describe('Last.fm, checked by the server', () => {
     assert.deepEqual(await api.rpc('lastfm_due', { p_limit: 10 }), [], 'sharing but not linked');
     await api.rpc('set_lastfm', { p_user: 'ana_listens' });
 
-    assert.deepEqual(await api.rpc('lastfm_due', { p_limit: 10 }), [{ id: ana, user: 'ana_listens', key: null }]);
+    assert.deepEqual(await api.rpc('lastfm_due', { p_limit: 10 }), [{ id: ana, user: 'ana_listens', key: null, country: 'CA' }], 'with the iTunes store to look songs up in');
     assert.ok(quiet);
 
     const may = async (role, fn) => (await api.db.query(`select has_function_privilege('${role}', '${fn}', 'execute') as ok`)).rows[0].ok;
@@ -70,11 +70,12 @@ describe('Last.fm, checked by the server', () => {
 describe('busier areas, for an empty Nearby', () => {
   test('counts only, at least two people, never your own area', async () => {
     const api = await freshDb({ seed: false });
-    const onAir = async (handle, area) => {
-      await api.signUp({ handle });
+    const onAir = async (handle, area, homeCity = 'Toronto') => {
+      const id = await api.signUp({ handle, homeCity });
       await api.rpc('set_area', { p_area: area, p_source: 'gps' });
       await api.rpc('set_sharing', { p_on: true });
       await api.rpc('set_now_playing', { p_track: track(`t-${handle}`), p_note: null });
+      return id;
     };
     await onAir('k1', 'to-kensington');
     await onAir('k2', 'to-kensington');
@@ -83,10 +84,18 @@ describe('busier areas, for an empty Nearby', () => {
     await onAir('d2', 'to-downtown');
     await onAir('lonely', 'to-junction');
 
-    await onAir('me', 'to-downtown');
+    const me = await onAir('me', 'to-downtown');
     assert.deepEqual(await api.rpc('get_busy_areas'), [{ areaId: 'to-kensington', onAir: 3 }], 'not my own area, and not the Junction with one person');
     const text = JSON.stringify(await api.rpc('get_busy_areas'));
     assert.ok(!text.includes('k1'), 'never who');
+
+    // only your own patch: Texas doesn't see Kensington, Toronto doesn't see Austin
+    await onAir('a1', 'nb:US|TX|Austin|Zilker', 'Austin, Texas');
+    await onAir('a2', 'nb:US|TX|Austin|Zilker', 'Austin, Texas');
+    await api.signUp({ handle: 'tex', homeCity: 'Dallas, Texas' });
+    assert.deepEqual(await api.rpc('get_busy_areas'), [{ areaId: 'nb:US|TX|Austin|Zilker', onAir: 2 }], 'anywhere in Texas');
+    await api.as(me);
+    assert.deepEqual(await api.rpc('get_busy_areas'), [{ areaId: 'to-kensington', onAir: 3 }], 'Toronto still only sees the GTA');
   });
 });
 

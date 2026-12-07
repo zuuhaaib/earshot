@@ -5,8 +5,9 @@ import * as Haptics from 'expo-haptics';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApi, useLive, useSession, type Session, type Sighting } from '@/data';
-import { areaById } from '@/data/areas';
+import { areaById, REGION } from '@/data/areas';
 import { relocateQuietly } from '@/data/locate';
+import { widerOf } from '@/data/places';
 import { colors, fonts, type } from '@/theme';
 import { Card, InkLink, Paper, PosterButton, Stamp, Txt } from '@/ui/print';
 import { Sleeve } from '@/ui/Sleeve';
@@ -150,7 +151,8 @@ function NoPlaceYet() {
 }
 
 /** Shown when you're placed but nobody near you is on air: somewhere to go instead of a dead end. */
-function QuietHere() {
+/** `gta`: only the GTA has a map drawn. */
+function QuietHere({ gta }: { gta: boolean }) {
   const busy = useLive((a) => a.getBusyAreas(), ['nearby']);
   const spots = busy.data ?? [];
   return (
@@ -172,7 +174,7 @@ function QuietHere() {
         </View>
       ) : null}
       <View style={{ gap: 10, marginTop: 16 }}>
-        <PosterButton label="see the map" onPress={() => router.push('/map' as Href)} />
+        {gta ? <PosterButton label="see the map" onPress={() => router.push('/map' as Href)} /> : null}
         <PosterButton label="see the City board" kind="plain" onPress={() => router.navigate('/city')} />
         <PosterButton label="pick a different spot" kind="plain" onPress={() => router.push('/place')} />
       </View>
@@ -349,7 +351,7 @@ export default function NearbyScreen() {
               holding a glass to the wall…
             </Txt>
           ) : (
-            <QuietHere />
+            <QuietHere gta={widerOf(homeCity) === REGION} />
           )
         }
         ListFooterComponent={

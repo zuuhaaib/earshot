@@ -42,6 +42,11 @@ export interface SimHost {
 }
 
 const MIN = 60_000;
+// `npm run demo` (recording videos): residents notice you within seconds and keep sending
+const DEMO = process.env.EXPO_PUBLIC_DEMO === '1';
+const NOTICE = DEMO ? 5_000 : 40_000;
+const SPACING = DEMO ? 20_000 : 25 * MIN;
+const MOST = DEMO ? 20 : 4;
 
 /** Small, fast, seedable random numbers (mulberry32). */
 export function rng(seed: number) {
@@ -181,9 +186,9 @@ export class Simulator {
     }
 
     const onAir = viewer.onAir;
-    if (!onAir || now - onAir.since < 40_000) return; // give them a moment to notice
-    if (state.unanswered > 0 || state.received >= 4) return; // never a pile-up
-    if (state.lastReceivedAt !== null && now - state.lastReceivedAt < 25 * MIN) return;
+    if (!onAir || now - onAir.since < NOTICE) return; // give them a moment to notice
+    if (state.unanswered > 0 || state.received >= MOST) return; // never a pile-up
+    if (state.lastReceivedAt !== null && now - state.lastReceivedAt < SPACING) return;
 
     const here = (await this.host.presences()).filter((p) => p.areaId === areaId && p.until > now).map((p) => p.userId);
     const keen = here.filter((id) => this.openers[id] && !state.knows.includes(id));

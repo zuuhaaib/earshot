@@ -25,10 +25,22 @@ const supabaseUrl = env('EXPO_PUBLIC_SUPABASE_URL').replace(/\/+$/, ''), supabas
 const waitlistOn = supabaseUrl.startsWith('https://') && supabaseKey.length > 0;
 if (!waitlistOn) console.warn('No Supabase URL and publishable key in .env: the home page goes out without the waitlist.');
 
-const APP_STORE = 'https://apps.apple.com/ca/app/id6838103408';
+const APP_STORE = 'https://apps.apple.com/app/id6838103408'; // no country: Apple sends each visitor to their own store
 /** The App Store button, in the same poster style as the app's buttons. */
 const download = () => `<p><a href="${APP_STORE}" style="display:inline-block;margin-top:14px;font:700 17px/1 'Courier New',monospace;letter-spacing:0.04em;color:#FFFDF7;background:#F0502F;border:2px solid #1F2A6B;box-shadow:4px 4px 0 #1F2A6B;padding:14px 20px;text-decoration:none">Get it on the App Store</a></p>
 <p class="meta">iPhone, in Canada for now. Invite-only while it starts in Toronto.</p>`;
+
+/** What Google and link previews show for the home page, and the "Open in earshot" banner in Safari on iPhone. */
+const ABOUT = 'earshot is a social music app. Open it anywhere and see what the people nearby are playing, then say hello by sending them a song.';
+const SEARCH_TAGS = `<meta name="description" content="${ABOUT}">
+<link rel="canonical" href="https://earshot.lol/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://earshot.lol/">
+<meta property="og:title" content="earshot: Find out what everyone around you has on.">
+<meta property="og:description" content="${ABOUT}">
+<meta property="og:image" content="https://earshot.lol/demo.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="apple-itunes-app" content="app-id=6838103408">`;
 
 /** The demo video (docs/demo.mp4, poster docs/demo.jpg): plays muted on a loop, sound on via its controls. */
 const demo = () => `<video src="demo.mp4" poster="demo.jpg" autoplay muted loop playsinline controls preload="metadata"
@@ -38,7 +50,7 @@ const MIN_AGE = 18; // keep in step with MIN_AGE in src/legal/config.ts
 const esc = (s) => s.split('&').join('&amp;').split('<').join('&lt;').split('>').join('&gt;');
 const fill = (s) => esc(s).split('{age}').join(String(MIN_AGE)).split('{email}').join(email ? `<a href="mailto:${esc(email)}">${esc(email)}</a>` : 'the support address (not set up yet)');
 
-function page(doc, links, extra = '') {
+function page(doc, links, extra = '', head = '') {
   const sections = doc.sections
     .map((s) => `<h2>${esc(s.heading)}</h2>\n${s.points.map((p) => `<p>${fill(p)}</p>`).join('\n')}`)
     .join('\n');
@@ -48,7 +60,8 @@ function page(doc, links, extra = '') {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>earshot: ${esc(doc.title)}</title>
-<style>
+${head ? `${head}
+` : ''}<style>
   body { margin: 0; background: #EFE6D2; color: #1F2A6B; font: 17px/1.55 Georgia, 'Times New Roman', serif; }
   main { max-width: 620px; margin: 0 auto; padding: 32px 20px 64px; }
   .mark { font: 900 15px/1 'Courier New', monospace; letter-spacing: 0.08em; text-transform: uppercase; }
@@ -166,6 +179,7 @@ writeFileSync(
     },
     all,
     download() + (waitlistOn ? waitlist() : '') + demo(),
+    SEARCH_TAGS,
   ),
 );
 writeFileSync(join(out, 'CNAME'), 'earshot.lol'); // tells GitHub Pages which domain these pages belong to

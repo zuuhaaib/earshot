@@ -7,14 +7,20 @@
  * and its list of regions must match REGIONS here.
  */
 import { cities as GTA, REGION } from './areas';
+import { CITY_ALSO, WORLD } from './world';
 
-export type Country = 'CA' | 'US';
+export type Country = 'CA' | 'US' | 'GB' | 'IE' | 'AU' | 'NZ' | 'SG' | 'AE' | 'DE' | 'FR' | 'ES' | 'PT' | 'AT' | 'NO';
 export type Region = { name: string; abbr: string; country: Country };
 
 export const COUNTRIES: { code: Country; name: string }[] = [
   { code: 'CA', name: 'Canada' },
   { code: 'US', name: 'United States' },
+  ...WORLD.map((c) => ({ code: c.code as Country, name: c.name })),
 ];
+
+/** What a country calls the step between country and city, for the home picker. */
+export const regionWord = (country: Country) =>
+  country === 'CA' ? 'Province or territory' : country === 'US' ? 'State' : (WORLD.find((c) => c.code === country)?.word ?? 'Region');
 
 /**
  * Cities you can pick by hand, by region: the bigger ones (roughly 50,000 people and up), so the list stays short.
@@ -103,14 +109,64 @@ const ABBR: Record<string, string> = {
   Vermont: 'VT', Virginia: 'VA', Washington: 'WA', 'West Virginia': 'WV', Wisconsin: 'WI', Wyoming: 'WY',
 };
 
-export const REGIONS: Region[] = Object.keys(CITIES).map((name, i) => ({ name, abbr: ABBR[name], country: i < 13 ? 'CA' : 'US' }));
+// Canada's 13 come first in CITIES, then the US; then the rest of the world, in WORLD's order (the server's too).
+for (const c of WORLD) for (const r of c.regions) CITIES[r.name] = r.cities;
+const ALSO: Record<string, string[]> = Object.fromEntries(WORLD.flatMap((c) => c.regions.map((r) => [r.name, r.also ?? []])));
+export const REGIONS: Region[] = [
+  ...Object.keys(CITIES).filter((name) => name in ABBR).map((name, i) => ({ name, abbr: ABBR[name], country: (i < 13 ? 'CA' : 'US') as Country })),
+  ...WORLD.flatMap((c) => c.regions.map((r) => ({ name: r.name, abbr: r.abbr, country: c.code as Country }))),
+];
 
 export const regionsIn = (country: Country) => REGIONS.filter((r) => r.country === country);
 export const citiesIn = (region: string) => CITIES[region] ?? [];
 
-/** A region from what a geocoder says: "NY", "New York", "ON" or "Ontario". */
-export const findRegion = (s: string | null | undefined) =>
-  s ? REGIONS.find((r) => r.abbr === s.toUpperCase() || r.name.toLowerCase() === s.toLowerCase()) ?? null : null;
+/**
+ * A name as phones spell it, for comparing: no accents, case, punctuation, "County" or "Region"
+ * ("Co. Dublin", "Manawatu-Wanganui Region", "Møre og Romsdal"). Letters of any script survive, so Arabic names compare too.
+ */
+const plain = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/^(county|co\.)\s+/, '')
+    .replace(/\s+(region|emirate|city|city and county|county)$/, '')
+    .replace(/ø/g, 'o')
+    .replace(/æ/g, 'ae')
+    .replace(/ß/g, 'ss')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^\p{L}\p{N}]/gu, '');
+
+/**
+ * A region from what a geocoder says: "NY", "New York", "ON", "Ontario", "Bavaria" or "Bayern". Give the country when
+ * you have it: short forms repeat across countries (WA is Washington and Western Australia), and a country with one
+ * region (Singapore) is that region even when the phone names none.
+ */
+export const findRegion = (s: string | null | undefined, country?: string | null) => {
+  const here = country ? REGIONS.filter((r) => r.country === country.toUpperCase()) : REGIONS;
+  const said = s ? plain(s) : '';
+  const found = said
+    ? (here.find((r) => plain(r.name) === said || ALSO[r.name]?.some((a) => plain(a) === said)) ??
+      here.find((r) => r.abbr === s!.toUpperCase()))
+    : undefined;
+  return found ?? (country && here.length === 1 ? here[0] : null);
+};
+
+/** A city as the lists spell it, from what a phone said ("Munich" → "München", "cork city" → "Cork"); otherwise as said. */
+export const cityName = (said: string, region: string) => {
+  const listed = citiesIn(region);
+  return listed.find((c) => plain(c) === plain(said)) ?? (listed.includes(CITY_ALSO[said]) ? CITY_ALSO[said] : said);
+};
+
+/**
+ * The region and city a phone's reverse geocode is in, the way earshot spells them, or nulls. A country with one
+ * city (Singapore) is that city even when the phone names none.
+ */
+export function placeNames(p: { isoCountryCode?: string | null; region?: string | null; city?: string | null }) {
+  const region = findRegion(p.region, p.isoCountryCode);
+  const only = region && regionsIn(region.country).length === 1 ? citiesIn(region.name)[0] : null;
+  const said = p.city?.trim() || only;
+  return { region, city: said ? (region ? cityName(said, region.name) : said) : null };
+}
 
 const isGta = (s: string) => (GTA as readonly string[]).includes(s);
 

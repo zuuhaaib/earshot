@@ -78,9 +78,10 @@ export function pickTrack(playing: Playing, candidates: Track[]): Track | null {
 
 type ItunesSong = { trackId: number; trackName: string; artistName: string; collectionName?: string; releaseDate?: string; primaryGenreName?: string; artworkUrl100: string; previewUrl?: string };
 
-async function itunes(term: string): Promise<Track[]> {
+/** `country`: the person's own store ('US', 'GB'…), so a release only out there still matches. */
+async function itunes(term: string, country: string): Promise<Track[]> {
   try {
-    const res = await fetch(`https://itunes.apple.com/search?media=music&entity=song&country=CA&limit=8&term=${encodeURIComponent(term)}`);
+    const res = await fetch(`https://itunes.apple.com/search?media=music&entity=song&country=${country}&limit=8&term=${encodeURIComponent(term)}`);
     if (!res.ok) return [];
     const json = (await res.json()) as { results: ItunesSong[] };
     return json.results
@@ -111,7 +112,9 @@ async function rpc(fn: string, args: Record<string, unknown>): Promise<unknown> 
   return res.status === 204 ? null : res.json();
 }
 
-type Due = { id: string; user: string; key: string | null };
+// The stores of the countries earshot is in (COUNTRIES in src/data/places.ts); anything else looks in Canada's.
+const STORES = ['CA', 'US', 'GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO'];
+type Due = { id: string; user: string; key: string | null; country?: string };
 
 /** The artist names in a user.getTopArtists answer, most-played first. */
 export function readTopArtists(json: unknown): string[] {
@@ -160,7 +163,7 @@ async function checkOne(person: Due, apiKey: string): Promise<void> {
     return;
   }
   if (playing.key === person.key) return; // same song as last time
-  const track = pickTrack(playing, await itunes(`${playing.artist} ${playing.title}`));
+  const track = pickTrack(playing, await itunes(`${playing.artist} ${playing.title}`, STORES.includes(person.country ?? '') ? person.country! : 'CA'));
   await rpc('lastfm_set', { p_id: person.id, p_key: playing.key, p_track: track });
 }
 

@@ -1,19 +1,19 @@
 /**
- * Where's home: your location in one tap, or a country, then a state or province, then a city.
+ * Where's home: your location in one tap, or a country, then a state, province or region, then a city.
  * Used at sign-up and when moving home from the City tab.
  */
 import React, { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { locateHome } from '@/data/locate';
-import { citiesIn, COUNTRIES, homeKey, REGIONS, regionOf, regionsIn, type Country } from '@/data/places';
+import { citiesIn, COUNTRIES, homeKey, REGIONS, regionOf, regionsIn, regionWord, type Country } from '@/data/places';
 import { colors } from '@/theme';
 import { PosterButton, Stamp, Txt } from './print';
 
 const WHY_NOT: Record<string, string> = {
   denied: 'Location is off for earshot. Pick from the list instead, or allow it in Settings.',
   off: 'Location services are off on this phone. Pick from the list instead.',
-  elsewhere: 'Earshot is only in Canada and the US for now, so pick from the list.',
+  elsewhere: 'Earshot isn’t in this country yet, so pick from the list.',
   unavailable: 'Couldn’t tell where you are just now. Pick from the list instead.',
 };
 
@@ -49,6 +49,13 @@ export function HomePicker({ home, onChange, lockCountry }: { home: string | nul
   const [locating, setLocating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
+  // Singapore has no states: choosing it goes straight to its one city
+  const pickCountry = (c: Country) => {
+    setCountry(c);
+    const only = regionsIn(c).length === 1 ? regionsIn(c)[0].name : null;
+    setRegion(only);
+  };
+
   const useLocation = async () => {
     setLocating(true);
     setNotice(null);
@@ -73,7 +80,7 @@ export function HomePicker({ home, onChange, lockCountry }: { home: string | nul
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {COUNTRIES.filter((c) => !(lockCountry && start) || c.code === start.country).map((c) => (
-          <Chip key={c.code} label={c.name} on={c.code === country} role="tab" onPress={() => (setCountry(c.code), setRegion(null))} />
+          <Chip key={c.code} label={c.name} on={c.code === country} role="tab" onPress={() => pickCountry(c.code)} />
         ))}
       </View>
       {lockCountry && start ? (
@@ -82,10 +89,10 @@ export function HomePicker({ home, onChange, lockCountry }: { home: string | nul
         </Txt>
       ) : null}
 
-      {country ? (
+      {country && regionsIn(country).length > 1 ? (
         <View>
           <Txt variant="label" tone="soft" style={{ marginBottom: 8 }}>
-            {country === 'CA' ? 'Province or territory' : 'State'}
+            {regionWord(country)}
           </Txt>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {regionsIn(country).map((r) => (
