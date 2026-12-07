@@ -177,8 +177,8 @@ export type MapArea = {
   top: { track: Track; people: number } | null;
 };
 
-export type NotifyKind = 'songs' | 'messages' | 'guestbook';
-export const NOTIFY_ALL_ON: Record<NotifyKind, boolean> = { songs: true, messages: true, guestbook: true };
+export type NotifyKind = 'songs' | 'messages' | 'guestbook' | 'brackets';
+export const NOTIFY_ALL_ON: Record<NotifyKind, boolean> = { songs: true, messages: true, guestbook: true, brackets: true };
 
 // ---- rooms ----------------------------------------------------------------
 

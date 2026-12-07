@@ -66,6 +66,7 @@ alter table app.profiles add column if not exists song_matches boolean not null 
 alter table app.profiles add column if not exists notify_songs boolean not null default true;
 alter table app.profiles add column if not exists notify_messages boolean not null default true;
 alter table app.profiles add column if not exists notify_guestbook boolean not null default true;
+alter table app.profiles add column if not exists notify_brackets boolean not null default true;
 -- Whether earshot.lol/@yourhandle finds your room. Off until you turn it on.
 alter table app.profiles add column if not exists findable boolean not null default false;
 -- Last.fm, followed by the server so your song keeps up while the app is closed: the
@@ -743,7 +744,7 @@ begin
   return jsonb_build_object(
     'me', app.person_json(p), 'sharing', p.sharing, 'areaId', p.area_id, 'areaSource', p.area_source,
     'nowPlaying', np, 'needsProfile', not p.onboarded, 'songMatches', p.song_matches,
-    'notify', jsonb_build_object('songs', p.notify_songs, 'messages', p.notify_messages, 'guestbook', p.notify_guestbook),
+    'notify', jsonb_build_object('songs', p.notify_songs, 'messages', p.notify_messages, 'guestbook', p.notify_guestbook, 'brackets', p.notify_brackets),
     'findable', p.findable,
     'member', app.is_member(p.id));
 end $$;
@@ -769,7 +770,7 @@ begin
   return found;
 end $$;
 
--- Turn one kind of notification on or off: 'songs', 'messages' or 'guestbook'.
+-- Turn one kind of notification on or off: 'songs', 'messages', 'guestbook' or 'brackets'.
 create or replace function public.set_notify(p_kind text, p_on boolean) returns void
 language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); on_ boolean := coalesce(p_on, true);
@@ -777,6 +778,7 @@ begin
   if p_kind = 'songs' then update app.profiles set notify_songs = on_ where id = v;
   elsif p_kind = 'messages' then update app.profiles set notify_messages = on_ where id = v;
   elsif p_kind = 'guestbook' then update app.profiles set notify_guestbook = on_ where id = v;
+  elsif p_kind = 'brackets' then update app.profiles set notify_brackets = on_ where id = v;
   else raise exception 'bad-kind';
   end if;
 end $$;
@@ -1956,8 +1958,9 @@ create trigger alert_report after insert on app.reports for each row execute fun
 -- ---------------------------------------------------------------------------
 -- push notifications
 -- ---------------------------------------------------------------------------
--- A phone is told about three things, and nothing else: a song sent to you,
--- a yes to a song you sent, and a new message in a chat. Never who is nearby,
+-- A phone is told about a song sent to you, a yes to a song you sent, a new
+-- message in a chat, a signed guestbook, and how the brackets you're in are
+-- going (further down). Never who is nearby,
 -- never a no. The text names the person and the song, but never quotes a
 -- message, so nothing private shows on a locked screen.
 -- Sending goes through Expo's push service, queued by pg_net after the change is
@@ -2046,6 +2049,58 @@ drop trigger if exists push_request on app.requests;
 create trigger push_request after insert or update on app.requests for each row execute function app.push_on_request();
 drop trigger if exists push_message on app.messages;
 create trigger push_message after insert on app.messages for each row execute function app.push_on_message();
+
+-- Brackets: a matchup is settled, so everyone who voted in it hears how their pick did. Not when catching up on one
+-- that closed a while ago, so a quiet spell never ends in a pile of them.
+create or replace function app.push_on_result() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare br app.brackets; w text; l text; final boolean; tail text; v record;
+begin
+  if old.winner is not null or new.winner is null then return null; end if;
+  select * into br from app.brackets where id = new.bracket_id;
+  if app.now_ms() - (br.starts_at + app.matchup_play(br.rounds, new.round, new.slot) * br.round_ms) > 3600000 then return null; end if;
+  select case br.kind when 'artist' then t.artist else t.title end into w
+    from app.bracket_entries e join app.tracks t on t.id = e.track_id where e.id = new.winner;
+  select case br.kind when 'artist' then t.artist else t.title end into l
+    from app.bracket_entries e join app.tracks t on t.id = e.track_id where e.id = case when new.winner = new.a then new.b else new.a end;
+  final := new.round = br.rounds;
+  tail := case when final then '' else ' The next matchup is open.' end;
+  for v in select bv.user_id, bv.pick from app.bracket_votes bv join app.profiles p on p.id = bv.user_id and p.notify_brackets
+           where bv.matchup_id = new.id loop
+    if v.pick = new.winner then
+      perform app.push(v.user_id, case when final then 'Your pick won the bracket' else 'Your pick went through' end,
+        coalesce(w, 'Yours') || ' beat ' || coalesce(l, 'the other one') || case when final then ' in the final.' else '.' end || tail, '/bracket');
+    else
+      perform app.push(v.user_id, case when final then 'Your pick lost the final' else 'Your pick is out' end,
+        coalesce(l, 'Yours') || ' lost to ' || coalesce(w, 'the other one') || '.' || tail, '/bracket');
+    end if;
+  end loop;
+  return null;
+end $$;
+
+-- Brackets: someone replied to your comment. One buzz per comment an hour, however many replies pile in.
+create or replace function app.push_on_talk() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare author text; sender text;
+begin
+  if new.parent_id is null then return null; end if;
+  select user_id into author from app.bracket_talk where id = new.parent_id;
+  if author is null or author = new.user_id or app.i_blocked(author, new.user_id) then return null; end if;
+  if not (select notify_brackets from app.profiles where id = author) then return null; end if;
+  if exists (select 1 from app.bracket_talk t where t.parent_id = new.parent_id and t.id <> new.id and t.user_id <> author
+             and t.created_at > new.created_at - 3600000 and t.created_at <= new.created_at) then
+    return null;
+  end if;
+  select name into sender from app.profiles where id = new.user_id;
+  perform app.push(author, coalesce(sender, 'Someone') || ' replied to you',
+    case when length(new.body) > 180 then left(new.body, 179) || '…' else new.body end, '/bracket');
+  return null;
+end $$;
+
+drop trigger if exists push_result on app.bracket_matchups;
+create trigger push_result after update of winner on app.bracket_matchups for each row execute function app.push_on_result();
+drop trigger if exists push_talk on app.bracket_talk;
+create trigger push_talk after insert on app.bracket_talk for each row execute function app.push_on_talk();
 
 -- ---------------------------------------------------------------------------
 -- songs that found each other
@@ -2327,6 +2382,9 @@ create or replace function public.lastfm_due(p_limit integer) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare result jsonb;
 begin
+  -- shortcut: brackets have no timer of their own; riding this once-a-minute call settles matchups (and sends their
+  -- notifications) on time even when nobody has the app open. Give brackets their own cron job if this one ever stops.
+  perform app.bracket_tick(app.now_ms());
   with due as (
     select id from app.profiles
     where lastfm_user is not null and sharing and area_id is not null and not seeded
@@ -2513,7 +2571,7 @@ end $$;
 -- Fewer than 4 nominations: give it another day.
 create or replace function app.bracket_build(br app.brackets, p_now bigint) returns void
 language plpgsql set search_path = '' as $$
-declare have integer; n integer := 4; r integer := 2; ord integer[];
+declare have integer; n integer := 4; r integer := 2; ord integer[]; who text; made integer;
 begin
   select count(*) into have from app.bracket_noms where bracket_id = br.id;
   if have < 4 then
@@ -2533,6 +2591,19 @@ begin
     join app.bracket_entries ea on ea.bracket_id = br.id and ea.seed = ord[2 * i - 1]
     join app.bracket_entries eb on eb.bracket_id = br.id and eb.seed = ord[2 * i];
   update app.brackets set rounds = r where id = br.id;
+  -- tell whoever nominated what made it in, once each however many made it; not when catching up on something old
+  if p_now - br.starts_at < 3600000 then
+    for who, made in
+      select nm.nominated_by, count(*) from app.bracket_noms nm
+      join app.bracket_entries e on e.bracket_id = br.id and e.track_id = nm.track_id
+      join app.profiles p on p.id = nm.nominated_by and p.notify_brackets
+      where nm.bracket_id = br.id
+      group by nm.nominated_by
+    loop
+      perform app.push(who, case when made = 1 then 'Your nomination made the bracket' else made || ' of your nominations made the bracket' end,
+        br.title || '. Voting starts now.', '/bracket');
+    end loop;
+  end if;
 end $$;
 
 -- Where a matchup falls in the order of play, from 1: round 1's in slot order, then round 2's, up to the final.

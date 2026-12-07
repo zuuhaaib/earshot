@@ -3,7 +3,7 @@
 //   npm run test:server
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { freshDb, MIN, track } from './harness.mjs';
+import { freshDb, MIN, START, track } from './harness.mjs';
 
 // pg_net, stood in for: outgoing requests are written down instead of sent.
 const PG_NET = `
@@ -132,10 +132,10 @@ describe('guestbook notifications and notification settings', () => {
   test('each kind can be turned off on its own, and still shows in the app', async () => {
     const { api, anna, ben } = await twoPhones();
     await api.as(anna);
-    assert.deepEqual((await api.rpc('get_session')).notify, { songs: true, messages: true, guestbook: true });
+    assert.deepEqual((await api.rpc('get_session')).notify, { songs: true, messages: true, guestbook: true, brackets: true });
     await api.rpc('set_notify', { p_kind: 'guestbook', p_on: false });
     await api.rpc('set_notify', { p_kind: 'songs', p_on: false });
-    assert.deepEqual((await api.rpc('get_session')).notify, { songs: false, messages: true, guestbook: false });
+    assert.deepEqual((await api.rpc('get_session')).notify, { songs: false, messages: true, guestbook: false, brackets: true });
     assert.equal(await api.fails('set_notify', { p_kind: 'everything', p_on: false }), 'bad-kind');
 
     await api.as(ben);
@@ -150,6 +150,65 @@ describe('guestbook notifications and notification settings', () => {
     await api.as(ben);
     await api.rpc('send_message', { p_chat: sent.id, p_body: 'hey' });
     assert.deepEqual((await pushes(api)).map((p) => p[0]), [TOKEN_A], 'messages are still on for Anna');
+  });
+});
+
+describe('bracket notifications', () => {
+  test('your nomination made it, how your pick did, and replies to you; on time, never a pile, and they can be turned off', async () => {
+    const { api, anna, ben } = await twoPhones();
+    const HOUR = 60 * MIN;
+    const tick = () => api.db.query('select public.lastfm_due(10)'); // the once-a-minute schedule
+    await api.db.exec(`select app.make_bracket_host('anna')`);
+    const id = (await api.db.query(`select app.make_bracket('Test songs', 'song', to_timestamp(${(START + HOUR) / 1000}), 4, 1) as id`)).rows[0].id;
+    await api.as(anna);
+    for (const t of ['t1', 't2', 't3']) await api.rpc('nominate', { p_bracket: id, p_track: track(t) });
+    await api.as(ben);
+    await api.rpc('nominate', { p_bracket: id, p_track: track('t4') });
+
+    // nominations close on the minute, with nobody in the app
+    await api.clock.set(START + HOUR);
+    await tick();
+    assert.deepEqual((await pushes(api)).sort(), [
+      [TOKEN_A, '3 of your nominations made the bracket', 'Test songs. Voting starts now.', '/bracket'],
+      [TOKEN_B, 'Your nomination made the bracket', 'Test songs. Voting starts now.', '/bracket'],
+    ]);
+
+    // 1 v 4: Ben backs the 1 seed, Anna the 4
+    const [m1, m2] = (await api.rpc('get_brackets')).current.matchups;
+    await api.rpc('vote_bracket', { p_matchup: m1.id, p_pick: m1.a.id });
+    await api.as(anna);
+    await api.rpc('vote_bracket', { p_matchup: m1.id, p_pick: m1.b.id });
+    await api.rpc('talk_on_matchup', { p_matchup: m1.id, p_body: 'the 4 seed is robbed', p_parent: null });
+    const [c] = await api.rpc('get_matchup_talk', { p_matchup: m1.id });
+    await api.rpc('talk_on_matchup', { p_matchup: m1.id, p_body: 'replying to myself', p_parent: c.id });
+    await api.as(ben);
+    await api.rpc('talk_on_matchup', { p_matchup: m1.id, p_body: 'it really isn’t', p_parent: c.id });
+    await api.rpc('talk_on_matchup', { p_matchup: m1.id, p_body: 'and another thing', p_parent: c.id });
+    assert.deepEqual(await pushes(api), [[TOKEN_A, 'Ben Ito replied to you', 'it really isn’t', '/bracket']], 'one buzz an hour per comment, never for your own');
+
+    await api.clock.set(START + 2 * HOUR);
+    await tick();
+    assert.deepEqual((await pushes(api)).sort(), [
+      [TOKEN_A, 'Your pick is out', 'Song t4 lost to Song t1. The next matchup is open.', '/bracket'],
+      [TOKEN_B, 'Your pick went through', 'Song t1 beat Song t4. The next matchup is open.', '/bracket'],
+    ]);
+
+    // Ben turns them off: only Anna hears about the second matchup
+    await api.rpc('set_notify', { p_kind: 'brackets', p_on: false });
+    await api.rpc('vote_bracket', { p_matchup: m2.id, p_pick: m2.a.id });
+    await api.as(anna);
+    await api.rpc('vote_bracket', { p_matchup: m2.id, p_pick: m2.a.id });
+    await api.clock.set(START + 3 * HOUR);
+    await tick();
+    assert.deepEqual((await pushes(api)).map((p) => [p[0], p[1]]), [[TOKEN_A, 'Your pick went through']]);
+
+    // a final that only settles hours after it closed says nothing
+    const final = (await api.rpc('get_brackets')).current.matchups[2];
+    await api.rpc('vote_bracket', { p_matchup: final.id, p_pick: final.a.id });
+    await api.clock.set(START + 8 * HOUR);
+    await tick();
+    assert.ok((await api.rpc('get_brackets')).current.champion);
+    assert.deepEqual(await pushes(api), [], 'a quiet spell never ends in a pile of them');
   });
 });
 

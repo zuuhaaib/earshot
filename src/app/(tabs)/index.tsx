@@ -10,6 +10,7 @@ import { relocateQuietly } from '@/data/locate';
 import { widerOf } from '@/data/places';
 import { colors, fonts, type } from '@/theme';
 import { Card, InkLink, Paper, PosterButton, Stamp, Txt } from '@/ui/print';
+import { BracketStrip } from '@/ui/BracketStrip';
 import { Sleeve } from '@/ui/Sleeve';
 import { useSpotify } from '@/spotify/sync';
 import { useSlip } from '@/ui/Slip';
@@ -341,6 +342,7 @@ export default function NearbyScreen() {
             )}
             <OnAir on={session.sharing} onFlick={flick} />
             <NowPlayingStrip session={session} />
+            <BracketStrip />
           </View>
         }
         ListEmptyComponent={

@@ -204,7 +204,7 @@ export class CloudApi implements EarshotApi {
       needsPassword: false,
       needsProfile: s.needsProfile,
       songMatches: !!s.songMatches,
-      notify: s.notify ?? NOTIFY_ALL_ON, // an older server without the settings: everything is on
+      notify: { ...NOTIFY_ALL_ON, ...s.notify }, // an older server without some of the settings: those are on
       findable: !!s.findable,
       member: s.member ?? true, // an older server without invites: everyone is in
     };

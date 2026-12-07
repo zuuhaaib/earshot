@@ -216,7 +216,7 @@ function footnote(b: Bracket, m: Matchup): string {
   if (m.closed) return m.aPct === null ? 'nobody voted, so the higher seed went through' : 'final score';
   if (m.play > b.playing) return `opens in ${timeLeft(m.opensAt)}`;
   if (m.picked) return `your pick · ${timeLeft(m.closesAt)} left`;
-  return `tap one · ${timeLeft(m.closesAt)} left · no take-backs`;
+  return `tap one · ${timeLeft(m.closesAt)} left · no takesies backsies`;
 }
 
 function Current({ b, past, featured, onPick, onReply }: { b: Bracket; past: boolean; featured: Matchup | undefined; onPick: (m: Matchup) => void; onReply?: (to: ReplyTo) => void }) {
