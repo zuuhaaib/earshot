@@ -11,7 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { pushProfile } from '@/backend/sync';
 import { useApi, useLive, usePulse, useSession, type ArtistHeat, type CityPost } from '@/data';
 import { areaById, cities, REGION } from '@/data/areas';
-import { cityOf, isWide, scopeName, scopesFor, widerOf } from '@/data/places';
+import { cityOf, countryOf, isWide, scopeName, scopesFor, widerOf } from '@/data/places';
 import { HomePicker } from '@/ui/HomePicker';
 import { shown } from '@/data/brackets';
 import { colors, tilt } from '@/theme';
@@ -371,11 +371,13 @@ export default function CityScreen() {
             </ScrollView>
 
             <Txt variant="small" tone="soft" style={{ marginTop: 12 }}>
-              {isWide(scope)
-                ? 'Every city around here on one board, so the smaller ones are never talking to themselves.'
-                : scope === home
-                  ? 'Your home board. It stays yours wherever you go; Nearby is the one that travels.'
-                  : `You’re reading ${cityOf(scope)}’s board as a visitor. Anything you post still goes to ${cityOf(home)}.`}
+              {scope === countryOf(home)
+                ? `Every city in ${scopeName(scope)} on one board, so the smaller ones are never talking to themselves.`
+                : isWide(scope)
+                  ? 'Every city around here on one board, so the smaller ones are never talking to themselves.'
+                  : scope === home
+                    ? 'Your home board. It stays yours wherever you go; Nearby is the one that travels.'
+                    : `You’re reading ${cityOf(scope)}’s board as a visitor. Anything you post still goes to ${cityOf(home)}.`}
             </Txt>
 
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14, flexWrap: 'wrap' }}>

@@ -10,7 +10,7 @@ import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLive, usePulse, useSession, type ThreadSummary } from '@/data';
 import { cities } from '@/data/areas';
-import { cityOf, isWide, scopeName, widerOf } from '@/data/places';
+import { cityOf, countryOf, isWide, scopeName, widerOf } from '@/data/places';
 import { colors, tilt } from '@/theme';
 import { BackLink } from '@/ui/Field';
 import { Card, Heading, InkLink, Paper, PinBadge, PosterButton, Stamp, Tape, Txt } from '@/ui/print';
@@ -75,8 +75,8 @@ export default function ArtistRoom() {
 
   const space = data?.scope === scope ? data : null;
   const artist = space?.artist ?? name;
-  // Home first, then the whole region, then wherever you came from if that's somewhere else.
-  const scopes = [...new Set([home, widerOf(home), ...(asked && asked !== home && !isWide(asked) ? [asked] : [])])];
+  // Home first, then the whole region and country, then wherever you came from if that's somewhere else.
+  const scopes = [...new Set([home, widerOf(home), ...(countryOf(home) ? [countryOf(home)!] : []), ...(asked && asked !== home && !isWide(asked) ? [asked] : [])])];
   const place = scopeName(scope);
   const wider = widerOf(scope);
 

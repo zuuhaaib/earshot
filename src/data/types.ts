@@ -374,6 +374,8 @@ export type NextBracket = {
   nomsLeft: number | null;
   /** Most backed first. */
   noms: Nomination[];
+  /** Comments about the nominations. */
+  talk: number;
 };
 /** A finished bracket, for the list of past ones. */
 export type PastBracket = { id: string; title: string; kind: BracketKind; startsAt: number; champion: BracketEntry | null };

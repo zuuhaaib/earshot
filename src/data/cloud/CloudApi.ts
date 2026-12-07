@@ -403,6 +403,12 @@ export class CloudApi implements EarshotApi {
   talkOnMatchup(matchupId: string, body: string, parentId: string | null) {
     return this.write<void>('talk_on_matchup', { p_matchup: matchupId, p_body: body, p_parent: parentId }, 'city');
   }
+  getNominationTalk(bracketId: string) {
+    return this.read<TalkComment[]>('get_nomination_talk', { p_bracket: bracketId });
+  }
+  talkOnNominations(bracketId: string, body: string, parentId: string | null) {
+    return this.write<void>('talk_on_nominations', { p_bracket: bracketId, p_body: body, p_parent: parentId }, 'city');
+  }
 
   // ---- city ---------------------------------------------------------------
 

@@ -169,6 +169,41 @@ describe('brackets', () => {
     assert.equal((await api.rpc('get_matchup_talk', { p_matchup: m1.id })).length, 1);
   });
 
+  test('talk about the nominations: its own thread, replies, deleting, and it closes when the bracket is drawn', async () => {
+    const api = await freshDb({ seed: false });
+    const ana = await api.signUp({ handle: 'ana' });
+    await api.db.exec(`select app.make_bracket_host('ana')`);
+    const id = await make(api, { size: 4 });
+    for (const t of ['t1', 't2', 't3', 't4']) await api.rpc('nominate', { p_bracket: id, p_track: track(t) });
+
+    await api.rpc('talk_on_nominations', { p_bracket: id, p_body: 'back t4, it deserves it', p_parent: null });
+    const [c] = await api.rpc('get_nomination_talk', { p_bracket: id });
+    await api.signUp({ handle: 'bea' });
+    await api.rpc('talk_on_nominations', { p_bracket: id, p_body: 'it really doesn’t', p_parent: c.id });
+    await api.rpc('talk_on_nominations', { p_bracket: id, p_body: 'gone soon', p_parent: null });
+    assert.deepEqual((await api.rpc('get_nomination_talk', { p_bracket: id })).map((x) => [x.body, x.replies.map((r) => r.body)]), [
+      ['back t4, it deserves it', ['it really doesn’t']],
+      ['gone soon', []],
+    ]);
+    assert.equal((await api.rpc('get_brackets')).next.talk, 3);
+    const mine = (await api.rpc('get_nomination_talk', { p_bracket: id }))[1].id;
+    await api.rpc('delete_talk', { p_id: mine });
+    assert.equal((await api.rpc('get_brackets')).next.talk, 2);
+    assert.equal(await api.fails('talk_on_nominations', { p_bracket: 999, p_body: 'hi', p_parent: null }), 'bad-bracket');
+
+    // a report carries the comment and which bracket it was about
+    await api.rpc('report_person', { p_person: ana, p_reason: 'spam', p_note: '', p_context: { kind: 'comment', id: c.id } });
+    const [{ context }] = (await api.db.query('select context from app.reports')).rows;
+    assert.deepEqual([context.body, context.bracket, context.matchup], ['back t4, it deserves it', String(id), null]);
+
+    // drawn: no more talk about the nominations; the matchups have their own
+    await api.clock.set(START + HOUR);
+    const m1 = (await api.rpc('get_brackets')).current.matchups[0];
+    assert.equal(await api.fails('talk_on_nominations', { p_bracket: id, p_body: 'late', p_parent: null }), 'closed');
+    assert.equal(await api.fails('talk_on_matchup', { p_matchup: m1.id, p_body: 'wrong place', p_parent: c.id }), 'comment-gone');
+    assert.deepEqual(await api.rpc('get_matchup_talk', { p_matchup: m1.id }), [], 'the two never mix');
+  });
+
   test('finished brackets stay browsable, but their talk is read-only', async () => {
     const api = await freshDb({ seed: false });
     await api.signUp({ handle: 'ana' });

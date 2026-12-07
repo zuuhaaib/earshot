@@ -194,6 +194,10 @@ export interface EarshotApi {
   getMatchupTalk(matchupId: string): Promise<TalkComment[]>;
   /** Comment under a matchup, or reply to a comment. Throws 'too-many' past the daily limit. */
   talkOnMatchup(matchupId: string, body: string, parentId: string | null): Promise<void>;
+  /** What people are saying about the next bracket's nominations, oldest first. */
+  getNominationTalk(bracketId: string): Promise<TalkComment[]>;
+  /** Comment on the nominations, or reply to a comment there. Throws 'too-many' past the daily limit, 'closed' once it's drawn. */
+  talkOnNominations(bracketId: string, body: string, parentId: string | null): Promise<void>;
   /** Delete one of your own comments or replies under a matchup. A comment takes its replies with it. */
   deleteTalk(id: string): Promise<void>;
 

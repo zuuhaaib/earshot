@@ -1,6 +1,6 @@
 /**
  * The community bracket: one matchup at a time to vote on, with talk under it, the whole bracket drawn out,
- * next week's nominations, and finished brackets to look back on (and keep talking in). Matchups close on their own; the server settles them.
+ * next week's nominations (with their own talk), and finished brackets to look back on (and keep talking in). Matchups close on their own; the server settles them.
  */
 import React, { useState } from 'react';
 import { Pressable, ScrollView, TextInput, View } from 'react-native';
@@ -24,7 +24,10 @@ import { DashedRule } from '@/ui/SongCard';
 import { ago } from '@/ui/SongPicker';
 
 const NOUN: Record<BracketKind, string> = { song: 'song', album: 'album', artist: 'artist' };
-type ReplyTo = { matchup: string; id: string; name: string };
+/** What a bit of talk is under: a matchup, or the next bracket's nominations. */
+type Where = { kind: 'matchup' | 'noms'; id: string };
+const keyOf = (w: Where) => `${w.kind}:${w.id}`;
+type ReplyTo = { where: string; id: string; name: string };
 
 /** One comment or reply. */
 function Said({ said, meId, onReply, onDelete }: { said: TalkReply; meId: string; onReply?: () => void; onDelete: () => void }) {
@@ -79,18 +82,21 @@ function Said({ said, meId, onReply, onDelete }: { said: TalkReply; meId: string
   );
 }
 
-/** The talk under a matchup: comments, with replies tucked under each. */
-function Talk({ m, onReply }: { m: Matchup; onReply?: (to: ReplyTo) => void }) {
+/** The talk under a matchup or about the nominations: comments, with replies tucked under each. */
+function Talk({ where, count, empty, onReply, onSay }: { where: Where; count: number; empty: string; onReply?: (to: ReplyTo) => void; onSay?: () => void }) {
   const { data: session } = useSession();
-  const { data: talk } = useLive((a) => a.getMatchupTalk(m.id), ['city'], [m.id]);
+  const { data: talk } = useLive((a) => (where.kind === 'noms' ? a.getNominationTalk(where.id) : a.getMatchupTalk(where.id)), ['city'], [keyOf(where)]);
   const meId = session?.me?.id ?? '';
-  const reply = (to: TalkReply, under: string) => onReply && (() => onReply({ matchup: m.id, id: under, name: to.person.name }));
+  const reply = (to: TalkReply, under: string) => onReply && (() => onReply({ where: keyOf(where), id: under, name: to.person.name }));
   const api = useApi();
   const slip = useSlip();
   const [doomed, setDoomed] = useState<{ id: string; replies: number } | null>(null);
   return (
     <View style={{ marginTop: 22 }}>
-      <Heading kicker={talk?.length ? `${m.talk} ${m.talk === 1 ? 'comment' : 'comments'}` : undefined}>the talk</Heading>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 }}>
+        <Heading kicker={talk?.length ? `${count} ${count === 1 ? 'comment' : 'comments'}` : undefined}>the talk</Heading>
+        {onSay ? <InkLink label="say something" onPress={onSay} style={{ marginBottom: 12 }} /> : null}
+      </View>
       {/* its own pinned-up sheet, tinted, so the matchup above stays the loudest thing */}
       <View>
         <Card rotate={0.4} shadow={4}>
@@ -111,7 +117,7 @@ function Talk({ m, onReply }: { m: Matchup; onReply?: (to: ReplyTo) => void }) {
               ))
             ) : (
               <Txt variant="hand" tone="soft" style={{ fontSize: 22, lineHeight: 25 }}>
-                {onReply ? 'nobody’s said anything yet. pick a side and defend it.' : 'nobody said anything about this one.'}
+                {empty}
               </Txt>
             )}
           </View>
@@ -134,7 +140,7 @@ function Talk({ m, onReply }: { m: Matchup; onReply?: (to: ReplyTo) => void }) {
   );
 }
 
-function Composer({ matchupId, replyTo, onDone }: { matchupId: string; replyTo: ReplyTo | null; onDone: () => void }) {
+function Composer({ where, replyTo, onDone, onBack }: { where: Where; replyTo: ReplyTo | null; onDone: () => void; onBack?: () => void }) {
   const insets = useSafeAreaInsets();
   const api = useApi();
   const slip = useSlip();
@@ -145,7 +151,8 @@ function Composer({ matchupId, replyTo, onDone }: { matchupId: string; replyTo: 
     if (!text || sending) return;
     setSending(true);
     try {
-      await api.talkOnMatchup(matchupId, text, replyTo?.id ?? null);
+      const parent = replyTo?.id ?? null;
+      await (where.kind === 'noms' ? api.talkOnNominations(where.id, text, parent) : api.talkOnMatchup(where.id, text, parent));
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       setDraft('');
       onDone();
@@ -164,12 +171,19 @@ function Composer({ matchupId, replyTo, onDone }: { matchupId: string; replyTo: 
           </Txt>
           <InkLink label="cancel" onPress={onDone} />
         </View>
+      ) : onBack ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+          <Txt variant="small" numberOfLines={1} style={{ flex: 1 }}>
+            Talking about the nominations
+          </Txt>
+          <InkLink label="back to the matchup" onPress={onBack} />
+        </View>
       ) : null}
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
         <TextInput
           value={draft}
           onChangeText={setDraft}
-          placeholder={replyTo ? 'Your reply' : 'Say something about this matchup'}
+          placeholder={replyTo ? 'Your reply' : where.kind === 'noms' ? 'Say something about the nominations' : 'Say something about this matchup'}
           placeholderTextColor={colors.inkFaint}
           selectionColor={colors.tomato}
           multiline
@@ -237,14 +251,19 @@ function Current({ b, past, featured, onPick, onReply }: { b: Bracket; past: boo
             {`${roundName(featured.round, b.rounds)}${live ? ' · voting now' : ''}`}
           </Txt>
           <FaceOff kind={b.kind} m={featured} onVote={live && !featured.picked ? vote : undefined} footnote={footnote(b, featured)} />
-          <Talk m={featured} onReply={onReply} />
+          <Talk
+            where={{ kind: 'matchup', id: featured.id }}
+            count={featured.talk}
+            empty={onReply ? 'nobody’s said anything yet. pick a side and defend it.' : 'nobody said anything about this one.'}
+            onReply={onReply}
+          />
         </>
       ) : null}
     </View>
   );
 }
 
-function Next({ n }: { n: NextBracket }) {
+function Next({ n, onReply, onSay }: { n: NextBracket; onReply: (to: ReplyTo) => void; onSay?: () => void }) {
   const api = useApi();
   const slip = useSlip();
   const noun = NOUN[n.kind];
@@ -316,6 +335,7 @@ function Next({ n }: { n: NextBracket }) {
           Nothing nominated yet. Be first.
         </Txt>
       )}
+      <Talk where={{ kind: 'noms', id: n.id }} count={n.talk} empty="nobody’s said anything yet. make the case for yours." onReply={onReply} onSay={onSay} />
     </View>
   );
 }
@@ -367,7 +387,16 @@ export default function BracketScreen() {
   // the one you tapped in the tree; otherwise the one open now; once it's all over, the final
   const featured = b ? (b.matchups.find((m) => m.id === picked) ?? b.matchups.find((m) => m.play === b.playing) ?? b.matchups.find((m) => m.play === b.total)) : undefined;
   const over = !!b?.champion; // the talk closes with the bracket; after that it's there to read
-  const replying = replyTo && replyTo.matchup === featured?.id ? replyTo : null; // a reply in progress ends with its matchup
+  const next = data?.next ?? null;
+  // the box at the bottom talks about the open matchup, or the nominations once you've picked those (or there's no matchup)
+  const [aboutNoms, setAboutNoms] = useState(false);
+  const matchupWhere: Where | null = featured && !over ? { kind: 'matchup', id: featured.id } : null;
+  const where: Where | null = next && (aboutNoms || !matchupWhere) ? { kind: 'noms', id: next.id } : matchupWhere;
+  const replying = replyTo && where && replyTo.where === keyOf(where) ? replyTo : null; // a reply in progress ends with what it's under
+  const replyHere = (to: ReplyTo) => {
+    setAboutNoms(to.where.startsWith('noms:'));
+    setReplyTo(to);
+  };
   const pick = (m: Matchup) => {
     Haptics.selectionAsync();
     setPicked(m.id);
@@ -384,8 +413,8 @@ export default function BracketScreen() {
             contentContainerStyle={{ paddingTop: insets.top + 14, paddingBottom: 32, paddingHorizontal: 20 }}
           >
             <BackLink />
-            {b ? <Current b={b} past={!!id} featured={featured} onPick={pick} onReply={over ? undefined : setReplyTo} /> : null}
-            {data?.next ? <Next n={data.next} /> : null}
+            {b ? <Current b={b} past={!!id} featured={featured} onPick={pick} onReply={over ? undefined : replyHere} /> : null}
+            {next ? <Next n={next} onReply={replyHere} onSay={matchupWhere && !aboutNoms ? () => setAboutNoms(true) : undefined} /> : null}
             {data?.past.length ? <Past list={data.past} /> : null}
             {!loading && !b && !data?.next ? (
               <Card rotate={-0.6} style={{ marginTop: 18 }} innerStyle={{ padding: 16 }}>
@@ -396,7 +425,16 @@ export default function BracketScreen() {
               </Card>
             ) : null}
           </ScrollView>
-          {featured && !over ? <Composer matchupId={featured.id} replyTo={replying} onDone={() => setReplyTo(null)} /> : <View style={{ height: insets.bottom }} />}
+          {where ? (
+            <Composer
+              where={where}
+              replyTo={replying}
+              onDone={() => setReplyTo(null)}
+              onBack={where.kind === 'noms' && matchupWhere ? () => setAboutNoms(false) : undefined}
+            />
+          ) : (
+            <View style={{ height: insets.bottom }} />
+          )}
         </View>
       </KeyboardAvoidingView>
     </Paper>

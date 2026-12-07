@@ -1,7 +1,7 @@
 import { areaById, namedArea } from '../areas';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cityName, cityOf, findRegion, goodHome, homeKey, inScope, placeNames, regionOf, REGIONS, regionsIn, scopeName, scopesFor, spotPrefix, widerOf } from '../places';
+import { cityName, cityOf, COUNTRIES, countryOf, findRegion, goodHome, homeKey, inScope, isWide, placeNames, regionOf, REGIONS, regionsIn, scopeName, scopesFor, spotPrefix, widerOf } from '../places';
 import { storeCountry } from '../../music/itunes';
 
 describe('home cities', () => {
@@ -12,9 +12,13 @@ describe('home cities', () => {
     expect([cityOf('Austin, Texas'), regionOf('Austin, Texas'), regionOf('Vaughan')]).toEqual(['Austin', 'Texas', 'Ontario']);
   });
 
-  test('boards: your city, the wider one, and the GTA’s other cities in the GTA', () => {
-    expect(scopesFor('Austin, Texas')).toEqual(['Austin, Texas', 'Texas']);
-    expect(scopesFor('Toronto').slice(0, 3)).toEqual(['Toronto', 'GTA', 'Vaughan']);
+  test('boards: your city, the wider one, the whole country, and the GTA’s other cities in the GTA', () => {
+    expect(scopesFor('Austin, Texas')).toEqual(['Austin, Texas', 'Texas', 'United States']);
+    expect(scopesFor('Toronto').slice(0, 4)).toEqual(['Toronto', 'GTA', 'Canada', 'Vaughan']);
+    expect(scopesFor('Singapore, Singapore')).toEqual(['Singapore, Singapore', 'Singapore']); // one region is already all of it
+    expect([scopeName('Canada'), scopeName('United States'), scopeName('United Kingdom')]).toEqual(['Canada', 'the United States', 'the United Kingdom']);
+    expect([inScope('Vaughan', 'Canada'), inScope('Ottawa, Ontario', 'Canada'), inScope('Austin, Texas', 'Canada'), inScope('Leeds, England', 'United Kingdom')]).toEqual([true, true, false, true]);
+    expect([isWide('Canada'), isWide('Norway'), isWide('Oslo, Oslo')]).toEqual([true, true, false]);
     expect(widerOf('Ottawa, Ontario')).toBe('Ontario');
     expect([scopeName('GTA'), scopeName('Texas'), scopeName('Austin, Texas')]).toEqual(['the GTA', 'Texas', 'Austin']);
     expect([inScope('Dallas, Texas', 'Texas'), inScope('Portland, Maine', 'Portland, Oregon'), inScope('Toronto', 'Ontario')]).toEqual([true, false, true]);
@@ -47,6 +51,13 @@ describe('the rest of the world', () => {
     const fills = /function app\.region_countries\(\)[\s\S]*?\$\$([\s\S]*?)\$\$/.exec(sql)![1];
     const countries = [...fills.matchAll(/array_fill\('(\w\w)'::text, array\[(\d+)\]\)/g)].flatMap((m) => Array(Number(m[2])).fill(m[1]));
     expect(countries).toEqual(REGIONS.map((r) => r.country));
+    // and the same whole-country boards, none of them sharing a name with a region or a city
+    const boards = /function app\.country_code\(scope text\)[\s\S]*?\$\$([\s\S]*?)\$\$/.exec(sql)![1];
+    const server = [...boards.matchAll(/when '([^']+)' then '(\w\w)'/g)].map((m) => [m[1], m[2]]);
+    const app = COUNTRIES.filter((c) => regionsIn(c.code).length > 1).map((c) => [c.name, c.code]);
+    expect(server).toEqual(app);
+    expect(app.every(([name]) => !REGIONS.some((r) => r.name === name))).toBe(true);
+    expect(REGIONS.map((r) => countryOf(`X, ${r.name}`))).toEqual(REGIONS.map((r) => (r.country === 'SG' ? null : COUNTRIES.find((c) => c.code === r.country)!.name)));
   });
 
   test('regions however phones spell them, and short forms by the phone’s country', () => {

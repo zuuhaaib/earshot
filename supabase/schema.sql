@@ -388,6 +388,12 @@ create table if not exists app.bracket_talk (
 );
 create index if not exists bracket_talk_by_matchup on app.bracket_talk (matchup_id, created_at);
 create index if not exists bracket_talk_by_user on app.bracket_talk (user_id, created_at);
+-- Talk about the nominations for a bracket that hasn't been drawn yet: the same comments, under the bracket instead.
+alter table app.bracket_talk add column if not exists bracket_id bigint references app.brackets (id) on delete cascade;
+alter table app.bracket_talk alter column matchup_id drop not null;
+alter table app.bracket_talk drop constraint if exists bracket_talk_under_one;
+alter table app.bracket_talk add constraint bracket_talk_under_one check (num_nonnulls(matchup_id, bracket_id) = 1);
+create index if not exists bracket_talk_by_bracket on app.bracket_talk (bracket_id, created_at) where bracket_id is not null;
 
 do $$
 declare t text;
@@ -599,11 +605,24 @@ language sql immutable as $$
     or (length(city) <= 80 and city ~ '^[^,]+, [^,]+$' and app.city_region(city) = any(app.regions())), false)
 $$;
 
--- Whether a city's posts and threads belong on a board: the GTA's, a whole state or province's, or one city's.
+-- A whole-country board's country ('Canada' → 'CA'), or null for anything else. Singapore has none: its one
+-- region's board is already all of it. Keep in step with countryOf in src/data/places.ts; a test checks.
+create or replace function app.country_code(scope text) returns text
+language sql immutable as $$
+  select case scope when 'Canada' then 'CA' when 'United States' then 'US' when 'United Kingdom' then 'GB'
+    when 'Ireland' then 'IE' when 'Australia' then 'AU' when 'New Zealand' then 'NZ' when 'United Arab Emirates' then 'AE'
+    when 'Germany' then 'DE' when 'France' then 'FR' when 'Spain' then 'ES' when 'Portugal' then 'PT'
+    when 'Austria' then 'AT' when 'Norway' then 'NO' end
+$$;
+
+-- Whether a city's posts and threads belong on a board: the GTA's, a whole state or province's, a whole country's,
+-- or one city's.
 create or replace function app.in_scope(city text, scope text) returns boolean
 language sql immutable as $$
   select case when scope = 'GTA' then city = any(app.scope_cities('GTA'))
               when scope = any(app.regions()) then app.city_region(city) = scope
+              when app.country_code(scope) is not null
+                then (app.region_countries())[array_position(app.regions(), app.city_region(city))] = app.country_code(scope)
               else city = scope end
 $$;
 
@@ -1593,7 +1612,7 @@ begin
   ) u;
 
   -- one city's room: how many threads the wider board around it has that this one doesn't
-  if not (p_scope = 'GTA' or p_scope = any(app.regions())) then
+  if not (p_scope = 'GTA' or p_scope = any(app.regions()) or app.country_code(p_scope) is not null) then
     select count(*)::integer into elsewhere from app.threads t
       where t.artist_key = k and t.city <> p_scope and app.in_scope(t.city, app.wider(p_scope)) and t.created_at <= at;
   end if;
@@ -1713,7 +1732,7 @@ begin
                               from app.replies r join app.threads t on t.id = r.thread_id
                               where r.id = cid::bigint and r.user_id = p_person), '{}'::jsonb);
   elsif kind = 'comment' and cid ~ '^[0-9]+$' then
-    copy := copy || coalesce((select jsonb_build_object('kind', 'comment', 'id', cid, 'matchup', c.matchup_id::text, 'body', c.body)
+    copy := copy || coalesce((select jsonb_build_object('kind', 'comment', 'id', cid, 'matchup', c.matchup_id::text, 'bracket', c.bracket_id::text, 'body', c.body)
                               from app.bracket_talk c where c.id = cid::bigint and c.user_id = p_person), '{}'::jsonb);
   elsif kind = 'post' and cid ~ '^[0-9]+$' then
     copy := copy || coalesce((select jsonb_build_object('kind', 'post', 'id', cid, 'note', p.note, 'track', p.track_id)
@@ -2604,6 +2623,7 @@ create or replace function app.noms_json(br app.brackets, v text) returns jsonb
 language sql stable set search_path = '' as $$
   select jsonb_build_object(
     'id', br.id::text, 'title', br.title, 'kind', br.kind, 'size', br.size, 'startsAt', br.starts_at,
+    'talk', (select count(*) from app.bracket_talk t where t.bracket_id = br.id and not app.blocked(v, t.user_id)),
     'nomsLeft', case when app.is_bracket_host(v) then null
                      else greatest(0, 3 - (select count(*) from app.bracket_noms where bracket_id = br.id and nominated_by = v))::int end,
     'noms', coalesce((
@@ -2705,19 +2725,31 @@ begin
   end if;
 end $$;
 
--- The talk under a matchup: comments oldest first, each with its replies. Nothing from people you've blocked or who blocked you.
-create or replace function public.get_matchup_talk(p_matchup bigint) returns jsonb
-language plpgsql stable security definer set search_path = '' as $$
-declare v text := app.need_me();
-begin
-  return (select coalesce(jsonb_agg(jsonb_build_object(
+-- The talk under a matchup, or about a bracket's nominations: comments oldest first, each with its replies.
+-- Nothing from people you've blocked or who blocked you.
+create or replace function app.talk_json(v text, p_matchup bigint, p_bracket bigint) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
       'id', c.id::text, 'person', app.person_by_id(c.user_id), 'body', c.body, 'at', c.created_at,
       'replies', (select coalesce(jsonb_agg(jsonb_build_object('id', r.id::text, 'person', app.person_by_id(r.user_id), 'body', r.body, 'at', r.created_at)
                     order by r.created_at, r.id), '[]'::jsonb)
                   from app.bracket_talk r where r.parent_id = c.id and not app.blocked(v, r.user_id)))
     order by c.created_at, c.id), '[]'::jsonb)
-  from (select * from app.bracket_talk where matchup_id = p_matchup and parent_id is null and not app.blocked(v, user_id)
-        order by created_at, id limit 300) c);
+  from (select * from app.bracket_talk
+        where (matchup_id = p_matchup or bracket_id = p_bracket) and parent_id is null and not app.blocked(v, user_id)
+        order by created_at, id limit 300) c
+$$;
+
+create or replace function public.get_matchup_talk(p_matchup bigint) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  return app.talk_json(app.need_me(), p_matchup, null);
+end $$;
+
+create or replace function public.get_nomination_talk(p_bracket bigint) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  return app.talk_json(app.need_me(), null, p_bracket);
 end $$;
 
 -- Say something under a matchup, or reply to a comment (a reply to a reply goes under the same comment).
@@ -2739,6 +2771,24 @@ begin
     if parent is null then raise exception 'comment-gone'; end if;
   end if;
   insert into app.bracket_talk (matchup_id, user_id, parent_id, body, created_at) values (p_matchup, v, parent, left(body, 500), app.now_ms());
+end $$;
+
+-- Say something about the nominations for the next bracket, or reply to a comment there. Open until it's drawn.
+create or replace function public.talk_on_nominations(p_bracket bigint, p_body text, p_parent bigint) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); body text := trim(coalesce(p_body, '')); parent bigint;
+begin
+  perform app.need_member();
+  if body = '' then return; end if;
+  if (select count(*) from app.bracket_talk where user_id = v and created_at > app.now_ms() - 86400000) >= 60 then raise exception 'too-many'; end if;
+  if not exists (select 1 from app.brackets where id = p_bracket) then raise exception 'bad-bracket'; end if;
+  perform app.bracket_tick(app.now_ms());
+  if (select rounds from app.brackets where id = p_bracket) is not null then raise exception 'closed'; end if;
+  if p_parent is not null then
+    select coalesce(t.parent_id, t.id) into parent from app.bracket_talk t where t.id = p_parent and t.bracket_id = p_bracket;
+    if parent is null then raise exception 'comment-gone'; end if;
+  end if;
+  insert into app.bracket_talk (bracket_id, user_id, parent_id, body, created_at) values (p_bracket, v, parent, left(body, 500), app.now_ms());
 end $$;
 
 -- For whoever runs earshot: take down a comment, and the replies under it.

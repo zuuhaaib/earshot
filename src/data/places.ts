@@ -182,15 +182,37 @@ export const regionOf = (home: string) => (isGta(home) ? 'Ontario' : (home.split
 /** The wider board above a home: the GTA for GTA cities, otherwise the whole state or province. */
 export const widerOf = (home: string) => (isGta(home) ? REGION : (regionOf(home) ?? REGION));
 
-/** The boards to offer from a home: your own, the wider one, and in the GTA its other cities. */
-export const scopesFor = (home: string) => [home, widerOf(home), ...(isGta(home) ? GTA.filter((c) => c !== home) : [])];
+/**
+ * The whole-country board above a home ("Canada", "United States"), or null where the country is a single region
+ * (Singapore, whose region board is already all of it). Same list as app.country_code on the server.
+ */
+export const countryOf = (home: string) => {
+  const r = findRegion(regionOf(home));
+  return r && regionsIn(r.country).length > 1 ? (COUNTRIES.find((c) => c.code === r.country)?.name ?? null) : null;
+};
+const isCountry = (scope: string) => COUNTRIES.some((c) => c.name === scope && regionsIn(c.code).length > 1);
 
-/** A board's name in a sentence: "the GTA", "Texas", "Austin". */
-export const scopeName = (scope: string) => (scope === REGION ? 'the GTA' : cityOf(scope));
+/** The boards to offer from a home: your own, the wider one, the whole country, and in the GTA its other cities. */
+export const scopesFor = (home: string) => [
+  home,
+  widerOf(home),
+  ...(countryOf(home) ? [countryOf(home)!] : []),
+  ...(isGta(home) ? GTA.filter((c) => c !== home) : []),
+];
+
+const THE = ['United States', 'United Kingdom', 'United Arab Emirates'];
+/** A board's name in a sentence: "the GTA", "Texas", "Austin", "Canada", "the United States". */
+export const scopeName = (scope: string) => (scope === REGION ? 'the GTA' : THE.includes(scope) ? `the ${scope}` : cityOf(scope));
 
 /** Whether a city's posts belong on a board (the same rule as app.in_scope on the server). */
 export const inScope = (city: string, scope: string) =>
-  scope === REGION ? isGta(city) : REGIONS.some((r) => r.name === scope) ? regionOf(city) === scope : city === scope;
+  scope === REGION
+    ? isGta(city)
+    : REGIONS.some((r) => r.name === scope)
+      ? regionOf(city) === scope
+      : isCountry(scope)
+        ? countryOf(city) === scope
+        : city === scope;
 
 /** A home someone may pick (the same rule as app.good_home on the server). */
 export const goodHome = (home: string) => isGta(home) || (/^[^,]+, [^,]+$/.test(home) && home.length <= 80 && REGIONS.some((r) => r.name === regionOf(home)));
@@ -201,5 +223,5 @@ export const spotPrefix = (home: string) => {
   return r ? `nb:${r.country}|${r.abbr}|${cityOf(home)}|` : null;
 };
 
-/** Whether a board is a wide one (the GTA or a whole state or province), where posts show their city. */
-export const isWide = (scope: string) => scope === REGION || REGIONS.some((r) => r.name === scope);
+/** Whether a board is a wide one (the GTA, a whole state or province, or a country), where posts show their city. */
+export const isWide = (scope: string) => scope === REGION || REGIONS.some((r) => r.name === scope) || isCountry(scope);

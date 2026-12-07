@@ -12,7 +12,7 @@ import { seedThreads } from '@/seed/threads';
 import seedTracks from '@/seed/tracks.json';
 import { Simulator, type SimHost } from '@/sim/simulator';
 import { AuthError, SendError, type EarshotApi, type Topic } from '../api';
-import { areaById, cities, REGION } from '../areas';
+import { areaById, cities } from '../areas';
 import { goodHome, inScope, isWide } from '../places';
 import { NOTIFY_ALL_ON } from '../types';
 import { scoreTaste } from '../taste';
@@ -1063,6 +1063,10 @@ export class LocalApi implements EarshotApi, SimHost {
     return [];
   }
   async talkOnMatchup(): Promise<void> {}
+  async getNominationTalk(): Promise<TalkComment[]> {
+    return [];
+  }
+  async talkOnNominations(): Promise<void> {}
   async deleteTalk(): Promise<void> {}
 
   // ---- SimHost: residents sending you songs -------------------------------
@@ -1122,10 +1126,10 @@ export class LocalApi implements EarshotApi, SimHost {
 
   // ---- city ---------------------------------------------------------------
 
-  /** Every home city on a board: one city, or all the ones in the GTA or a state that anyone calls home. */
+  /** Every home city on a board: one city, or all the ones in the GTA, a state or a country that anyone calls home. */
   private async citiesIn(scope: string) {
     const homes = (await this.db.all<{ c: string }>('SELECT DISTINCT home_city AS c FROM users')).map((r) => r.c);
-    return [...new Set([...(scope === REGION ? cities : []), ...homes.filter((c) => inScope(c, scope)), scope])];
+    return [...new Set([...cities.filter((c) => inScope(c, scope)), ...homes.filter((c) => inScope(c, scope)), scope])];
   }
 
   async getCityFeed(scope: string): Promise<CityFeed> {

@@ -25,6 +25,12 @@ describe('home cities anywhere in Canada and the US', () => {
     assert.deepEqual(await notes('Portland, Maine'), ['from maine'], 'two Portlands, two boards');
     assert.deepEqual(await notes('Ontario'), ['from toronto'], 'the GTA is in Ontario');
     assert.deepEqual(await notes('GTA'), ['from toronto']);
+    // the whole-country boards: everyone in it, nobody outside it
+    assert.deepEqual(await notes('United States'), ['from austin', 'from dallas', 'from maine', 'from oregon']);
+    assert.deepEqual(await notes('Canada'), ['from toronto']);
+    await api.rpc('start_thread', { p_artist: 'Geese', p_title: 'texas show', p_body: '' });
+    assert.deepEqual((await api.rpc('get_artist_space', { p_artist: 'Geese', p_scope: 'United States' })).threads.map((t) => t.title), []);
+    assert.equal((await api.rpc('get_artist_space', { p_artist: 'Geese', p_scope: 'Canada' })).threads.length, 1, 'toronto’s thread');
 
     // moving home: anywhere real, nowhere made up
     await api.rpc('set_home_city', { p_city: 'Ottawa, Ontario' });
