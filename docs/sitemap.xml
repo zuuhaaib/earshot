@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://earshot.lol/</loc></url>
-  <url><loc>https://earshot.lol/support.html</loc></url>
-  <url><loc>https://earshot.lol/privacy.html</loc></url>
-  <url><loc>https://earshot.lol/terms.html</loc></url>
-  <url><loc>https://earshot.lol/delete-account.html</loc></url>
+  <url><loc>https://earshot.lol/support</loc></url>
+  <url><loc>https://earshot.lol/privacy</loc></url>
+  <url><loc>https://earshot.lol/terms</loc></url>
+  <url><loc>https://earshot.lol/delete-account</loc></url>
 </urlset>
