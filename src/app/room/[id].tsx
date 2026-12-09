@@ -63,7 +63,11 @@ export default function RoomScreen() {
   const { width: screen } = useWindowDimensions();
 
   const { data, loading } = useLive(
-    async (api) => ({ view: await api.getRoom(id), link: await api.getLink(id) }),
+    // both at once: one round trip of waiting, not two
+    async (api) => {
+      const [view, link] = await Promise.all([api.getRoom(id), api.getLink(id)]);
+      return { view, link };
+    },
     ['room', 'session', 'inbox'],
     [id],
   );
