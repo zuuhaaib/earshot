@@ -135,6 +135,39 @@ describe('home cities anywhere in Canada and the US', () => {
     assert.equal(await one(`select app.when_words($1, $2, 'America/Los_Angeles')`, [at, at + 2 * 3600_000]), 'this evening');
   });
 
+  test('nearby: when nobody in your town is on air, the rest of your state, marked as such', async () => {
+    const api = await freshDb({ seed: false });
+    const onAir = async (handle, area, song = true) => {
+      const id = await api.signUp({ handle, homeCity: 'Hartford, Connecticut' });
+      await api.rpc('set_area', { p_area: area, p_source: 'gps' });
+      await api.rpc('set_sharing', { p_on: true });
+      if (song) await api.rpc('set_now_playing', { p_track: track(handle), p_note: null });
+      return id;
+    };
+    const chaplin = await onAir('chaplin1', 'nb:US|CT|Chaplin|');
+    await onAir('hampton1', 'nb:US|CT|Hampton|');
+    await onAir('mass1', 'nb:US|MA|Amherst|');
+    await onAir('storrs1', 'nb:US|CT|Storrs Mansfield|', false);
+    const seen = async () => (await api.rpc('get_nearby')).map((x) => [x.person.handle, x.around]).sort();
+    assert.deepEqual(await seen(), [['chaplin1', 'US|CT'], ['hampton1', 'US|CT']], 'Connecticut, not Massachusetts');
+
+    // someone on air in your own town: just them, as before
+    await onAir('storrs2', 'nb:US|CT|Storrs Mansfield|');
+    await api.as((await api.db.query("select id from app.profiles where handle = 'storrs1'")).rows[0].id);
+    assert.deepEqual(await seen(), [['storrs2', null]]);
+
+    // a region the phone didn't name, or the GTA: no wider look
+    await onAir('noregion', 'nb:US||Nowhere|', false);
+    assert.deepEqual(await seen(), []);
+    await onAir('annex1', 'to-annex', false);
+    assert.deepEqual(await seen(), []);
+
+    // blocks still hold
+    await onAir('willington1', 'nb:US|CT|Willington|', false);
+    await api.rpc('block_person', { p_person: chaplin });
+    assert.deepEqual(await seen(), [['hampton1', 'US|CT'], ['storrs2', 'US|CT']]);
+  });
+
   test('spots to visit in a city: the neighbourhoods people there have been on air in, busiest first', async () => {
     const api = await freshDb({ seed: false });
     const play = async (handle, area) => {

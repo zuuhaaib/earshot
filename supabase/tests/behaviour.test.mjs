@@ -32,7 +32,7 @@ describe('nearby', () => {
     const firstQuiet = feed.findIndex((s) => s.status !== 'playing');
     assert.ok(feed.slice(firstQuiet).every((s) => s.status !== 'playing'), 'mid-song first');
     // a sighting carries a person and a song, and nothing about where
-    assert.deepEqual(Object.keys(feed[0]).sort(), ['id', 'link', 'minutesAgo', 'note', 'person', 'saved', 'status', 'track']);
+    assert.deepEqual(Object.keys(feed[0]).sort(), ['around', 'id', 'link', 'minutesAgo', 'note', 'person', 'saved', 'status', 'track']);
     assert.ok(!JSON.stringify(feed).includes('to-queen-west'));
   });
 

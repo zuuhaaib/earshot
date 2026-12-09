@@ -998,20 +998,29 @@ language sql stable security definer set search_path = '' as $$
   ) busy
 $$;
 
+-- Who's on air in your area. When nobody is and the phone named your area (outside the GTA, where a small town is a
+-- whole area and the next one over is someone else's), the rest of your state or province instead, marked 'around'.
 create or replace function public.get_nearby() returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
-declare v text := app.me(); a text; at bigint := app.now_ms(); result jsonb;
+declare v text := app.me(); a text; at bigint := app.now_ms(); result jsonb; wide boolean; region text; prefix text;
 begin
   if v is null then return '[]'::jsonb; end if;
   select area_id into a from app.profiles where id = v;
   if a is null then return '[]'::jsonb; end if;
+  -- "nb:US|CT|Storrs Mansfield|" → "nb:US|CT|", only when the phone gave a region
+  if a like 'nb:%' and split_part(a, '|', 2) <> '' then
+    region := split_part(substr(a, 4), '|', 1) || '|' || split_part(a, '|', 2);
+    prefix := replace(replace('nb:' || region || '|', '%', '\%'), '_', '\_') || '%';
+  end if;
 
+  foreach wide in array array[false, true] loop
+  if wide and (prefix is null or result <> '[]'::jsonb) then exit; end if;
   select coalesce(jsonb_agg(
       jsonb_build_object(
         'id', x.user_id, 'person', x.person, 'track', x.track, 'status', x.status,
         'minutesAgo', case when x.status = 'playing' then 0 else greatest(0, round((at - x.moment) / 60000.0))::integer end,
         'note', case when x.kind = 'share' then x.note end,
-        'saved', x.saved, 'link', app.link_json(v, x.user_id))
+        'saved', x.saved, 'link', app.link_json(v, x.user_id), 'around', case when wide then region end)
       order by (x.status = 'playing') desc, x.moment desc), '[]'::jsonb)
   into result
   from (
@@ -1024,9 +1033,12 @@ begin
     from app.plays pl
     join app.profiles u on u.id = pl.user_id
     join app.tracks t on t.id = pl.track_id
-    where pl.area_id = a and pl.user_id <> v and pl.started_at > at - 7200000 and u.sharing and not app.blocked(v, pl.user_id)
+    where (case when wide then pl.area_id like prefix else pl.area_id = a end)
+      and pl.user_id <> v and pl.started_at > at - 7200000 and u.sharing and not app.blocked(v, pl.user_id)
     order by pl.user_id, pl.started_at desc, pl.id desc
+    limit 40
   ) x;
+  end loop;
   return result;
 end $$;
 

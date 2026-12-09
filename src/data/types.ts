@@ -50,6 +50,11 @@ export type Sighting = {
   saved: boolean;
   /** Where things stand between you and this person. */
   link: Link;
+  /**
+   * Set when nobody in your own area is on air and this is someone elsewhere in your state or province instead:
+   * that region as the phone names it, "US|CT".
+   */
+  around?: string | null;
 };
 
 /**

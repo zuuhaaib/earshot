@@ -1,4 +1,4 @@
-import { albumToTrack, itunes } from '../itunes';
+import { albumToTrack, itunes, titleWords } from '../itunes';
 
 it('an album becomes a wall record: its own id, the album as the title, a big cover, no preview', () => {
   expect(
@@ -77,4 +77,34 @@ it('album search for just an artist’s name lists all their albums, singles and
   });
   expect((await itunes.searchAlbums('Death Grips')).map((t) => t.title)).toEqual(['The Money Store', 'No Love Deep Web', 'Guillotine - Single', 'Interview 2016 - EP']);
   fetchMock.mockRestore();
+});
+
+it('song search finds a song Apple’s search buries, through the artist named in the search, once and first', async () => {
+  const art = 'https://is1-ssl.mzstatic.com/image/thumb/Music/x/100x100bb.jpg';
+  const song = (trackId: number, trackName: string, artistName: string, collectionName: string) => ({ wrapperType: 'track', trackId, trackName, artistName, collectionName, artworkUrl100: art });
+  const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+    const u = String(url);
+    const results = u.includes('/lookup?id=560289')
+      ? [{ wrapperType: 'artist' }, song(1, 'Barely Legal', 'The Strokes', 'Is This It'), song(2, 'Barely Legal', 'The Strokes', 'Is This It'), song(3, 'Last Nite', 'The Strokes', 'Is This It')]
+      : u.includes('/lookup')
+        ? [song(9, 'Something Else', 'Barely Legal', 'EP')]
+        : u.includes('entity=musicArtist')
+          ? [{ artistId: 560289, artistName: 'The Strokes' }, { artistId: 7, artistName: 'Barely Legal' }]
+          : [song(8, 'Barely Legal (8-Bit Computer Game Version)', '8-Bit Arcade', 'The Ultimate the Strokes')];
+    return { ok: true, json: async () => ({ results }) } as Response;
+  });
+  const found = await itunes.search('barely legal strokes');
+  expect(found.map((t) => `${t.title} · ${t.artist}`)).toEqual(['Barely Legal · The Strokes', 'Barely Legal (8-Bit Computer Game Version) · 8-Bit Arcade']);
+  // one word, or only an artist's name: no extra lookups
+  fetchMock.mockClear();
+  await itunes.search('strokes');
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  fetchMock.mockRestore();
+});
+
+it('the title is what’s left once the artist’s whole name is taken out', () => {
+  expect(titleWords(['barely', 'legal', 'strokes'], 'The Strokes')).toEqual(['barely', 'legal']);
+  expect(titleWords(['barely', 'legal', 'strokes'], 'Barely Legal')).toEqual(['strokes']);
+  expect(titleWords(['last', 'nite'], 'The Strokes')).toBeNull();
+  expect(titleWords(['strokes'], 'The Strokes')).toBeNull();
 });

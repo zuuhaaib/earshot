@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApi, useLive, useSession, type Session, type Sighting } from '@/data';
 import { areaById, REGION } from '@/data/areas';
 import { relocateQuietly } from '@/data/locate';
-import { widerOf } from '@/data/places';
+import { findRegion, widerOf } from '@/data/places';
 import { colors, fonts, type } from '@/theme';
 import { Card, InkLink, Paper, PosterButton, Stamp, Txt } from '@/ui/print';
 import { BracketStrip } from '@/ui/BracketStrip';
@@ -299,6 +299,8 @@ export default function NearbyScreen() {
   const items = areaId ? (feed.data ?? []) : [];
   const waiting = !!areaId && pulsed !== areaId && items.length === 0;
   const listening = items.filter((i) => i.status === 'playing').length;
+  const aroundCode = items[0]?.around;
+  const around = aroundCode ? (findRegion(aroundCode.split('|')[1], aroundCode.split('|')[0])?.name ?? aroundCode.split('|')[1]) : null;
 
   return (
     <Paper>
@@ -326,7 +328,9 @@ export default function NearbyScreen() {
             {session.area ? (
               <View style={{ marginTop: 2, marginBottom: 16 }}>
                 <Txt variant="meta" tone="soft">
-                  {items.length === 1 ? '1 person' : `${items.length} people`} within earshot. {listening} mid-song.
+                  {around
+                    ? `Nobody in ${session.area.name} right now, so here’s the rest of ${around}. ${listening} mid-song.`
+                    : `${items.length === 1 ? '1 person' : `${items.length} people`} within earshot. ${listening} mid-song.`}
                 </Txt>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6 }}>
                   <Txt variant="meta" tone="soft" style={{ flexShrink: 1 }} numberOfLines={1}>
