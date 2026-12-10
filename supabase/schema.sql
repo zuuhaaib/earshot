@@ -714,21 +714,8 @@ language sql stable security definer set search_path = '' as $$
   select not exists (select 1 from app.profiles where lower(handle) = lower(trim(wanted)));
 $$;
 
--- Join the waitlist from earshot.lol, without an account. Joining twice is fine and changes nothing, and
--- it never says whether an email was already on the list.
-create or replace function public.join_waitlist(p_email text, p_phone text, p_area text default null) returns void
-language plpgsql volatile security definer set search_path = '' as $$
-declare e text := lower(trim(p_email)); n bigint := app.now_ms();
-begin
-  if e is null or length(e) > 254 or e !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' then raise exception 'bad-email'; end if;
-  if p_phone is null or p_phone not in ('iphone', 'android') then raise exception 'bad-phone'; end if;
-  if length(coalesce(p_area, '')) > 60 then raise exception 'bad-area'; end if;
-  -- a bot filling the list: cap the pace and the size, both far above what real people do
-  if (select count(*) from app.waitlist where joined_at > n - 60000) >= 120 then raise exception 'busy'; end if;
-  if (select count(*) from app.waitlist) >= 50000 then raise exception 'waitlist-full'; end if;
-  insert into app.waitlist (email, phone, area, joined_at) values (e, p_phone, nullif(trim(p_area), ''), n)
-    on conflict (email) do nothing;
-end $$;
+-- The waitlist closed when earshot opened to everyone. The emails already on it stay in app.waitlist.
+drop function if exists public.join_waitlist(text, text, text);
 
 create or replace function public.get_session() returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
@@ -2922,8 +2909,7 @@ $$;
 -- ---------------------------------------------------------------------------
 -- Only signed-in people may call the app's functions. The exceptions are
 -- handle_available, which the sign-up screen needs before anyone has logged in,
--- get_session, which simply answers "nobody" to someone who isn't, and
--- join_waitlist, which earshot.lol calls for people who don't have the app yet.
+-- and get_session, which simply answers "nobody" to someone who isn't.
 
 -- ---------------------------------------------------------------------------
 -- taking back what you said: only ever your own. A comment or a thread goes with the replies under it.
@@ -2972,7 +2958,6 @@ grant execute on all functions in schema public to authenticated;
 revoke execute on function public.handle_new_user() from authenticated;
 grant execute on function public.handle_available(text) to anon, authenticated;
 grant execute on function public.get_session() to anon, authenticated;
-grant execute on function public.join_waitlist(text, text, text) to anon, authenticated;
 revoke execute on function public.lastfm_due(integer) from authenticated;
 revoke execute on function public.lastfm_set(text, text, jsonb) from authenticated;
 grant execute on function public.lastfm_due(integer), public.lastfm_set(text, text, jsonb) to service_role;

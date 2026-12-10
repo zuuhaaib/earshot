@@ -77,8 +77,16 @@ export default function RoomScreen() {
   const { data: session } = useSession();
   const meId = session?.me?.id;
   const lookup = useMemo(
-    () => ({ tracks: view?.tracks ?? {}, people: view?.people ?? {}, mine: view?.mine ?? false, meId }),
-    [view, meId],
+    () => ({
+      tracks: view?.tracks ?? {},
+      people: view?.people ?? {},
+      mine: view?.mine ?? false,
+      meId,
+      openPerson: (who: string) => {
+        if (who !== id) router.push({ pathname: '/room/[id]', params: { id: who } });
+      },
+    }),
+    [view, meId, id],
   );
   const api = useApi();
   const slip = useSlip();

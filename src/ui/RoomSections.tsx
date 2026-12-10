@@ -4,7 +4,7 @@
  * completely different from one person to the next.
  */
 import React, { createContext, useContext } from 'react';
-import { ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import type { Person, Room, RoomSection, RoomTheme, SectionKind } from '@/data/types';
 import type { Track } from '@/music';
 import { fonts, tilt } from '@/theme';
@@ -15,7 +15,14 @@ import { ago } from './SongPicker';
 import { Sticker } from './Sticker';
 
 /** The tracks and people a room mentions, looked up once and shared by its sections. */
-export type RoomLookup = { tracks: Record<string, Track>; people: Record<string, Person>; mine: boolean; meId?: string };
+export type RoomLookup = {
+  tracks: Record<string, Track>;
+  people: Record<string, Person>;
+  mine: boolean;
+  meId?: string;
+  /** Open someone's room. Left out in the editor, so a tap there can't lose unsaved changes. */
+  openPerson?: (id: string) => void;
+};
 const LookupContext = createContext<RoomLookup>({ tracks: {}, people: {}, mine: false });
 export const RoomLookupProvider = LookupContext.Provider;
 const useLookup = () => useContext(LookupContext);
@@ -237,7 +244,7 @@ function Liner({ section }: SectionProps<'liner'>) {
 const ungodly = (at?: number) => at !== undefined && new Date(at).getHours() >= 2 && new Date(at).getHours() < 5;
 
 function Guestbook({ section, onSign, onUnsign }: SectionProps<'guestbook'>) {
-  const { tracks, people, mine, meId } = useLookup();
+  const { tracks, people, mine, meId, openPerson } = useLookup();
   const entries = section.entries.filter((e) => tracks[e.trackId] && people[e.fromId]);
   return (
     <View style={{ gap: 14 }}>
@@ -254,7 +261,13 @@ function Guestbook({ section, onSign, onUnsign }: SectionProps<'guestbook'>) {
         return (
           <View key={e.fromId + e.trackId} style={{ marginLeft: i % 2 ? 22 : 0, marginRight: i % 2 ? 0 : 22 }}>
             <Card rotate={tilt(e.fromId + 'gb', 2)} shadow={4} innerStyle={{ padding: 12 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+              <Pressable
+                onPress={openPerson ? () => openPerson(e.fromId) : undefined}
+                disabled={!openPerson}
+                accessibilityRole={openPerson ? 'button' : undefined}
+                accessibilityLabel={openPerson ? `Open ${from.name}'s room` : undefined}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 }}
+              >
                 <PinBadge label={from.badge} color={from.badgeColor} size={30} />
                 <Txt variant="meta" style={{ flex: 1 }} numberOfLines={1}>
                   <Txt variant="meta" style={{ fontFamily: fonts.typeBold }}>
@@ -262,7 +275,7 @@ function Guestbook({ section, onSign, onUnsign }: SectionProps<'guestbook'>) {
                   </Txt>{' '}
                   left a track{e.at ? ` · ${ago(e.at)}` : ''}
                 </Txt>
-              </View>
+              </Pressable>
               <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center', paddingLeft: 6 }}>
                 <Sleeve track={t} size={58} record={false} />
                 <View style={{ flex: 1 }}>

@@ -1,13 +1,13 @@
 /**
  * While earshot is invite-only, a new account lands here until an invite code works.
- * Without a code: join the waitlist, and we'll send one.
+ * Without a code: ask a friend, everyone gets three.
  */
 import React, { useState } from 'react';
-import { Platform, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { backendClient, callServer, logOut as logOutOfBackend } from '@/backend/accounts';
+import { logOut as logOutOfBackend } from '@/backend/accounts';
 import { useApi, useSession } from '@/data';
 import { colors } from '@/theme';
 import { Field } from '@/ui/Field';
@@ -34,7 +34,6 @@ export default function InviteScreen() {
   }
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [listed, setListed] = useState(false);
 
   const redeem = async () => {
     setBusy(true);
@@ -49,16 +48,6 @@ export default function InviteScreen() {
       setProblem('That didn’t go through. Try again.');
     } finally {
       setBusy(false);
-    }
-  };
-
-  const waitlist = async () => {
-    try {
-      const email = (await backendClient().auth.getSession()).data.session?.user.email ?? '';
-      await callServer('join_waitlist', { p_email: email, p_phone: Platform.OS === 'android' ? 'android' : 'iphone', p_area: session?.area?.name ?? null });
-      setListed(true);
-    } catch {
-      slip('Couldn’t add you just now. Try again.');
     }
   };
 
@@ -97,18 +86,9 @@ export default function InviteScreen() {
 
           <Card rotate={-0.6} style={{ marginTop: 28 }} innerStyle={{ padding: 16 }}>
             <Txt variant="title">No code?</Txt>
-            {listed ? (
-              <Txt variant="body" style={{ marginTop: 6 }}>
-                You’re on the list. We’ll send you a code when your neighbourhood opens.
-              </Txt>
-            ) : (
-              <>
-                <Txt variant="body" tone="soft" style={{ marginTop: 6 }}>
-                  Join the waitlist and we’ll send you one when your neighbourhood opens. Or ask a friend who’s on earshot: everyone gets three.
-                </Txt>
-                <PosterButton label="join the waitlist" kind="plain" small onPress={waitlist} style={{ marginTop: 12, alignSelf: 'flex-start' }} />
-              </>
-            )}
+            <Txt variant="body" tone="soft" style={{ marginTop: 6 }}>
+              Ask a friend who’s on earshot: everyone gets three.
+            </Txt>
           </Card>
 
           <View style={{ marginTop: 24 }}>

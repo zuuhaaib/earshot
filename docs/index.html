@@ -7,12 +7,11 @@
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<script type="application/ld+json">
-[{"@context":"https://schema.org","@type":"WebSite","name":"earshot","alternateName":["earshot app","earshot.lol"],"url":"https://earshot.lol/"},
- {"@context":"https://schema.org","@type":"MobileApplication","name":"earshot","operatingSystem":"iOS","applicationCategory":"MusicApplication","url":"https://earshot.lol/","downloadUrl":"https://apps.apple.com/app/id6838103408","description":"earshot is a social music app. Open it anywhere and see what the people nearby are playing, then say hello by sending them a song.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}]
-</script>
 <meta name="description" content="earshot is a social music app. Open it anywhere and see what the people nearby are playing, then say hello by sending them a song.">
 <link rel="canonical" href="https://earshot.lol/">
+<script type="application/ld+json">
+[{"@context":"https://schema.org","@type":"WebSite","name":"earshot","alternateName":["earshot app","earshot.lol"],"url":"https://earshot.lol/"},{"@context":"https://schema.org","@type":"MobileApplication","name":"earshot","operatingSystem":"iOS","applicationCategory":"MusicApplication","url":"https://earshot.lol/","downloadUrl":"https://apps.apple.com/app/id6838103408","description":"earshot is a social music app. Open it anywhere and see what the people nearby are playing, then say hello by sending them a song.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}]
+</script>
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://earshot.lol/">
 <meta property="og:title" content="earshot: Find out what everyone around you has on.">
@@ -38,74 +37,9 @@
 
 <p>earshot is a social music app. Open it anywhere and see what the people nearby are playing, then say hello by sending them a song. It shows that someone is nearby, never where they are.</p>
 <p><a href="https://apps.apple.com/app/id6838103408" style="display:inline-block;margin-top:14px;font:700 17px/1 'Courier New',monospace;letter-spacing:0.04em;color:#FFFDF7;background:#F0502F;border:2px solid #1F2A6B;box-shadow:4px 4px 0 #1F2A6B;padding:14px 20px;text-decoration:none">Get it on the App Store</a></p>
-<p class="meta">iPhone, in Canada for now. Invite-only while it starts in Toronto.</p><style>
-  .card { position: relative; background: #F9F3E5; border: 2px solid #1F2A6B; box-shadow: 6px 6px 0 #1F2A6B; padding: 26px 22px 20px; margin: 34px 4px 10px; transform: rotate(-0.6deg); }
-  .tape { position: absolute; top: -13px; left: 38px; width: 110px; height: 26px; background: rgba(255, 210, 63, 0.75); transform: rotate(-4deg); }
-  .card h2 { margin-top: 0; }
-  .card label, .card legend { display: block; font: 700 13px/1.3 'Courier New', monospace; letter-spacing: 0.06em; text-transform: uppercase; margin: 16px 0 6px; }
-  .card fieldset { border: 0; padding: 0; margin: 0; }
-  .card fieldset label { display: inline-flex; align-items: center; gap: 8px; margin: 4px 22px 0 0; font: 17px Georgia, serif; text-transform: none; letter-spacing: 0; }
-  .card input[type=email], .card input[type=text] { box-sizing: border-box; width: 100%; font: 17px Georgia, serif; color: #1F2A6B; background: #FFFDF7; border: 2px solid #1F2A6B; padding: 10px 12px; }
-  .card input[type=radio] { accent-color: #F0502F; width: 18px; height: 18px; margin: 0; }
-  .card button { margin-top: 20px; font: 700 17px/1 'Courier New', monospace; letter-spacing: 0.04em; color: #FFFDF7; background: #F0502F; border: 2px solid #1F2A6B; box-shadow: 4px 4px 0 #1F2A6B; padding: 14px 20px; cursor: pointer; }
-  .card button:disabled { opacity: 0.6; cursor: wait; }
-  .card :focus-visible { outline: 3px solid #FFD23F; outline-offset: 2px; }
-  .hp { position: absolute; left: -9999px; }
-</style>
-<section class="card" aria-labelledby="wl-title">
-<span class="tape" aria-hidden="true"></span>
-<h2 id="wl-title">No invite yet?</h2>
-<p>Ask a friend who’s on earshot for a code, or leave your email and we’ll send you one when there’s room.</p>
-<form id="wl" novalidate>
-<label for="wl-email">Email</label>
-<input id="wl-email" type="email" name="email" required maxlength="254" autocomplete="email" inputmode="email">
-<fieldset><legend>Your phone</legend>
-<label><input type="radio" name="phone" value="iphone" required> iPhone</label>
-<label><input type="radio" name="phone" value="android"> Android</label>
-</fieldset>
-<label for="wl-area">Your neighbourhood (optional)</label>
-<input id="wl-area" type="text" name="area" maxlength="60" placeholder="Little Portugal, say">
-<input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
-<button type="submit">Join the list</button>
-<p id="wl-msg" class="meta" role="status" aria-live="polite"></p>
-</form>
-</section>
-<script>
-(() => {
-  const URL = "https://acbiqcxtajhcigczhwri.supabase.co", KEY = "sb_publishable_CRAZXMiPqPDsY-Ewhoc9hw_vUiuwmmg";
-  const SAY = {
-    'bad-email': 'That email doesn’t look right. Check it and try again.',
-    'bad-phone': 'Pick iPhone or Android.',
-    'bad-area': 'Keep the neighbourhood short.',
-    'busy': 'Lots of people at once. Try again in a minute.',
-    'waitlist-full': 'The list is full for now. Check back soon.',
-  };
-  const form = document.getElementById('wl'), msg = document.getElementById('wl-msg'), button = form.querySelector('button');
-  const done = () => { form.innerHTML = '<p><strong>You’re on the list.</strong> We’ll email you when it’s your turn.</p>'; };
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const email = form.email.value.trim(), phone = form.phone.value;
-    if (form.website.value) return done(); // only a bot fills the hidden field
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { msg.textContent = SAY['bad-email']; form.email.focus(); return; }
-    if (!phone) { msg.textContent = SAY['bad-phone']; return; }
-    button.disabled = true; msg.textContent = 'Adding you…';
-    try {
-      const res = await fetch(URL + '/rest/v1/rpc/join_waitlist', {
-        method: 'POST',
-        headers: { apikey: KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ p_email: email, p_phone: phone, p_area: form.area.value.trim() || null }),
-      });
-      if (res.ok) return done();
-      const why = (await res.json().catch(() => ({}))).message;
-      msg.textContent = SAY[why] || 'Something went wrong. Try again in a minute.';
-    } catch {
-      msg.textContent = 'Couldn’t reach earshot. Check your connection and try again.';
-    }
-    button.disabled = false;
-  });
-})();
-</script><video src="demo.mp4" poster="demo.jpg" autoplay muted loop playsinline controls preload="metadata"
-  aria-label="A short video of someone using earshot" style="display:block;width:100%;max-width:300px;aspect-ratio:780/1688;margin:26px auto 6px;background:#F9F3E5;border:2px solid #1F2A6B;border-radius:22px;box-shadow:6px 6px 0 #1F2A6B"></video>
+<p class="meta">For iPhone, in 15 countries so far. Android is coming later.</p><video src="demo.mp4" poster="demo.jpg" autoplay muted loop playsinline controls preload="metadata"
+  aria-label="A short video of someone using earshot" style="display:block;width:100%;max-width:300px;aspect-ratio:780/1688;margin:26px auto 6px;background:#F9F3E5;border:2px solid #1F2A6B;border-radius:22px;box-shadow:6px 6px 0 #1F2A6B"></video><h2>Keep it running</h2>
+<p>Fund the financially questionable decision that is earshot, on <a href="https://ko-fi.com/zuuhaib">Ko-fi</a>. It doesn’t unlock anything in the app. It just makes the decision look slightly less questionable.</p>
 <h2>Questions?</h2>
 <p>Android is coming later. Anything else, write to <a href="mailto:earshot.support@gmail.com">earshot.support@gmail.com</a>.</p>
 <p class="meta" style="margin-top:40px"><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/support">Help and contact</a> · <a href="/delete-account">Delete your account</a></p>
