@@ -5,6 +5,8 @@
 // asks Last.fm what each of them has on, and puts the song on (or takes it off)
 // in the database, the same way the phone would.
 //
+// It also checks new songs' details against Apple (checkSongs, below).
+//
 // Setting it up (Supabase dashboard):
 //   1. Run supabase/schema.sql again (it adds what this needs).
 //   2. Edge Functions → Secrets: add CRON_SECRET, any long random string. LASTFM_API_KEY is already there.
@@ -167,6 +169,80 @@ async function checkOne(person: Due, apiKey: string): Promise<void> {
   await rpc('lastfm_set', { p_id: person.id, p_key: playing.key, p_track: track });
 }
 
+// ---------------------------------------------------------------------------
+// Checking songs against Apple. A song's title, artist and cover come from whichever phone saves it first, so a
+// tampered app could name a popular song anything for everyone. Each run looks the newest unchecked Apple ids up
+// and puts Apple's own details in their place (tracks_checked). Mirrors toTrack and albumToTrack in src/music/itunes.ts.
+// ---------------------------------------------------------------------------
+
+type LookupItem = {
+  wrapperType?: string;
+  trackId?: number;
+  collectionId?: number;
+  trackName?: string;
+  collectionName?: string;
+  artistName?: string;
+  releaseDate?: string;
+  primaryGenreName?: string;
+  artworkUrl100?: string;
+  previewUrl?: string;
+};
+
+/** Apple's details for one earshot song id, from an iTunes lookup answer, or null if it isn't there. */
+export function fromLookup(id: string, results: LookupItem[]): Track | null {
+  const [kind, num] = id.split(':');
+  const r =
+    kind === 'itunes'
+      ? results.find((x) => x.wrapperType === 'track' && String(x.trackId) === num)
+      : kind === 'itunes-album'
+        ? results.find((x) => x.wrapperType === 'collection' && String(x.collectionId) === num)
+        : undefined;
+  const title = kind === 'itunes' ? r?.trackName : r?.collectionName;
+  if (!r || !title || !r.artistName) return null;
+  return {
+    id,
+    sourceId: num,
+    title,
+    artist: r.artistName,
+    album: r.collectionName ?? '',
+    year: r.releaseDate ? Number(r.releaseDate.slice(0, 4)) : null,
+    genre: r.primaryGenreName ?? '',
+    artworkUrl: (r.artworkUrl100 ?? '').replace('100x100bb', '600x600bb'),
+    previewUrl: kind === 'itunes' ? (r.previewUrl ?? null) : null,
+  };
+}
+
+// shortcut: 150 songs and at most 2 Apple lookups a run (one per store being tried). Apple allows roughly
+// 20 calls a minute; raise these if new songs pile up faster than they're checked.
+const CHECK_PER_RUN = 150;
+const CHECK_CALLS = 2;
+
+/** Check the newest unchecked songs against Apple. Resolves to how many it checked. */
+async function checkSongs(): Promise<number> {
+  const due = (await rpc('tracks_to_check', { p_limit: CHECK_PER_RUN })) as { id: string; tries: number }[];
+  const byStore = new Map<number, string[]>();
+  for (const d of due) byStore.set(d.tries, [...(byStore.get(d.tries) ?? []), d.id]);
+  let checked = 0;
+  for (const [tries, ids] of [...byStore].slice(0, CHECK_CALLS)) {
+    const country = STORES[tries] ?? 'CA';
+    const nums = ids.map((id) => id.split(':')[1]).filter((n) => /^\d{1,15}$/.test(n));
+    const res = nums.length ? await fetch(`https://itunes.apple.com/lookup?country=${country}&id=${nums.join(',')}`).catch(() => null) : null;
+    const json = res?.ok ? ((await res.json().catch(() => null)) as { results?: LookupItem[] } | null) : null;
+    if (nums.length && !json) continue; // Apple's busy: try these again next run
+    const found: Track[] = [];
+    const missing: string[] = [];
+    for (const id of ids) {
+      const t = fromLookup(id, json?.results ?? []);
+      if (t) found.push(t);
+      else missing.push(id);
+    }
+    const gone = tries + 1 >= STORES.length ? missing : [];
+    await rpc('tracks_checked', { p_found: found, p_missing: missing, p_gone: gone });
+    checked += ids.length;
+  }
+  return checked;
+}
+
 async function handle(req: Request): Promise<Response> {
   const secret = Deno.env.get('CRON_SECRET');
   if (!secret || req.headers.get('x-earshot-cron') !== secret) return new Response('no', { status: 401 });
@@ -178,7 +254,11 @@ async function handle(req: Request): Promise<Response> {
   // shortcut: 20 taste refreshes a run (28,800 a day) on top of the checks; raise it if people wait over a day
   const tops = (await rpc('lastfm_top_due', { p_limit: 20 })) as { id: string; user: string }[];
   failed += await paced(tops, (p) => topOne(p, apiKey), AT_ONCE / 2); // two Last.fm calls each
-  return new Response(JSON.stringify({ checked: due.length, tastes: tops.length, failed }), { headers: { 'Content-Type': 'application/json' } });
+  const songs = await checkSongs().catch((e) => {
+    console.log(`checking songs: ${e}`);
+    return 0;
+  });
+  return new Response(JSON.stringify({ checked: due.length, tastes: tops.length, songs, failed }), { headers: { 'Content-Type': 'application/json' } });
 }
 
 // Guarded so the tests can import the matching under Node.

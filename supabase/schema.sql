@@ -103,6 +103,13 @@ create table if not exists app.tracks (
   preview_url text
 );
 create index if not exists tracks_by_artist on app.tracks (lower(artist));
+-- A song's details come from whichever phone saves it first, so they could say anything. For Apple's songs,
+-- lastfm-sync looks each id up and replaces them with Apple's own (checked_at), one store at a time (check_tries).
+alter table app.tracks add column if not exists added_at bigint;
+alter table app.tracks alter column added_at set default (extract(epoch from now()) * 1000)::bigint;
+alter table app.tracks add column if not exists check_tries integer not null default 0;
+alter table app.tracks add column if not exists checked_at bigint;
+create index if not exists tracks_to_check on app.tracks (added_at desc nulls last) where checked_at is null;
 
 -- Everything anyone has played or shared. area_id is null for private
 -- listening: only rows with an area can ever show up in Nearby.
@@ -492,6 +499,16 @@ language sql immutable set search_path = '' as $$
   select u is null or u ~ '^https://[a-z0-9.-]+\.itunes\.apple\.com/' or u ~ '^https://[a-z0-9.-]+\.mzstatic\.com/'
 $$;
 
+-- Whether a 'lastfm:artist|title' id is made from this artist and title, the way the app makes it (lowercase,
+-- anything but a-z, 0-9 and | squashed). Compared without those, so a letter one side lowercases differently can't
+-- turn away a real song. Ids over 120 characters were cut short, so only their start has to match.
+create or replace function app.lastfm_id_fits(tid text, artist text, title text) returns boolean
+language sql immutable set search_path = '' as $$
+  select case when length(tid) > 120 then starts_with(x.made, x.given) else x.made = x.given end
+  from (select regexp_replace(lower(coalesce(artist, '') || '|' || coalesce(title, '')), '[^a-z0-9|]+', '', 'g') as made,
+               regexp_replace(substr(left(tid, 120), 8), '[^a-z0-9|]+', '', 'g') as given) x
+$$;
+
 create or replace function app.put_track(j jsonb) returns text
 language plpgsql set search_path = '' as $$
 declare tid text := j ->> 'id';
@@ -500,6 +517,14 @@ begin
     raise exception 'bad-track';
   end if;
   if not app.trusted_artwork(j ->> 'artworkUrl') or not app.trusted_preview(nullif(j ->> 'previewUrl', '')) then
+    raise exception 'bad-track';
+  end if;
+  -- A Last.fm-only song's id is its artist and title, so a new one has to match them. (Apple's are checked
+  -- against Apple afterwards; see tracks_checked.)
+  -- shortcut: a 'spotify:' id isn't checked at all, which is fine while Spotify is switched off in the app; check it
+  -- against Spotify before switching it on.
+  if tid like 'lastfm:%' and not exists (select 1 from app.tracks where id = left(tid, 120))
+     and not app.lastfm_id_fits(tid, j ->> 'artist', j ->> 'title') then
     raise exception 'bad-track';
   end if;
   insert into app.tracks (id, source_id, title, artist, album, year, genre, artwork_url, preview_url)
@@ -2405,6 +2430,40 @@ end $$;
 
 -- Store someone's Last.fm top artists (at most 50, each trimmed).
 drop function if exists public.lastfm_set_top(text, text[]);
+-- For lastfm-sync: Apple songs whose details haven't been checked against Apple yet, newest first.
+create or replace function public.tracks_to_check(p_limit integer) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'tries', t.check_tries)), '[]'::jsonb)
+  from (select id, check_tries from app.tracks
+        where checked_at is null and (id like 'itunes:%' or id like 'itunes-album:%')
+        order by added_at desc nulls last, id
+        limit least(greatest(coalesce(p_limit, 0), 0), 200)) t
+$$;
+
+-- For lastfm-sync: what Apple says about them. p_found replaces each song's details with Apple's; p_missing weren't
+-- in the store it looked in (it tries the next store next time); p_gone weren't in any (a made-up id: stop looking).
+create or replace function public.tracks_checked(p_found jsonb, p_missing text[], p_gone text[]) returns void
+language plpgsql security definer set search_path = '' as $$
+declare j jsonb; at bigint := app.now_ms();
+begin
+  for j in select value from jsonb_array_elements(coalesce(p_found, '[]'::jsonb)) loop
+    if coalesce(j ->> 'title', '') = '' or coalesce(j ->> 'artist', '') = '' then continue; end if;
+    update app.tracks set
+      title = left(j ->> 'title', 300),
+      artist = left(j ->> 'artist', 300),
+      album = left(coalesce(j ->> 'album', ''), 300),
+      year = case when j ->> 'year' ~ '^[0-9]{4}$' then (j ->> 'year')::integer else null end,
+      genre = left(coalesce(j ->> 'genre', ''), 80),
+      artwork_url = case when app.trusted_artwork(j ->> 'artworkUrl') then left(j ->> 'artworkUrl', 600) else artwork_url end,
+      -- Apple's clip or none: a made-up one could be any other song's
+      preview_url = case when app.trusted_preview(nullif(j ->> 'previewUrl', '')) then left(nullif(j ->> 'previewUrl', ''), 600) else null end,
+      checked_at = at
+    where id = j ->> 'id' and (id like 'itunes:%' or id like 'itunes-album:%');
+  end loop;
+  update app.tracks set check_tries = check_tries + 1 where id = any(coalesce(p_missing, '{}'::text[])) and checked_at is null;
+  update app.tracks set checked_at = at where id = any(coalesce(p_gone, '{}'::text[])) and checked_at is null;
+end $$;
+
 create or replace function public.lastfm_set_top(p_id text, p_artists text[], p_all text[] default null) returns void
 language sql security definer set search_path = '' as $$
   update app.profiles set
@@ -2964,3 +3023,6 @@ grant execute on function public.lastfm_due(integer), public.lastfm_set(text, te
 revoke execute on function public.lastfm_top_due(integer) from authenticated;
 revoke execute on function public.lastfm_set_top(text, text[], text[]) from authenticated;
 grant execute on function public.lastfm_top_due(integer), public.lastfm_set_top(text, text[], text[]) to service_role;
+revoke execute on function public.tracks_to_check(integer) from authenticated;
+revoke execute on function public.tracks_checked(jsonb, text[], text[]) from authenticated;
+grant execute on function public.tracks_to_check(integer), public.tracks_checked(jsonb, text[], text[]) to service_role;
