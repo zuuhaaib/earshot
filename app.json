@@ -4,6 +4,12 @@
     "slug": "earshot",
     "scheme": "earshot",
     "version": "1.2.2",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/e6c5de57-9ff0-4e2e-b582-df205074e7c0"
+    },
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
