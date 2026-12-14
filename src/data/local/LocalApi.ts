@@ -977,7 +977,7 @@ export class LocalApi implements EarshotApi, SimHost {
     )[0];
     if (!opener) return null;
     if ((await this.blockedIds(me)).has(opener.from.id === me ? opener.to.id : opener.from.id)) return null;
-    const rows = await this.db.all<{ id: number; from_id: string; body: string | null; track_id: string | null; created_at: number; reply_to: number | null }>(
+    const rows = await this.db.all<{ id: number; from_id: string; body: string | null; track_id: string | null; created_at: number; reply_to: number | null; client_id: string | null }>(
       'SELECT * FROM messages WHERE request_id = ? AND created_at > ? ORDER BY created_at ASC, id ASC',
       [Number(chatId), await this.hiddenAt(Number(chatId), me)],
     );
@@ -994,13 +994,14 @@ export class LocalApi implements EarshotApi, SimHost {
         track: await this.trackById(m.track_id),
         sentAt: m.created_at,
         replyTo: m.reply_to ? String(m.reply_to) : null,
+        clientId: m.from_id === me ? m.client_id : null,
         reactions: reactions.filter((r) => r.message_id === m.id).map((r) => ({ fromId: r.user_id, emoji: r.emoji })),
       });
     }
     return { id: chatId, other: opener.from.id === me ? opener.to : opener.from, opener, messages };
   }
 
-  private async say(chatId: string, fromId: string, body: string, replyTo?: string) {
+  private async say(chatId: string, fromId: string, body: string, replyTo?: string, clientId?: string) {
     const at = this.now();
     await this.write(async () => {
       const ok = await this.db.all(
@@ -1008,11 +1009,12 @@ export class LocalApi implements EarshotApi, SimHost {
         [Number(chatId), fromId, fromId],
       );
       if (!ok.length) throw new Error('That chat is not open.');
-      await this.db.run('INSERT INTO messages (request_id, from_id, body, created_at, reply_to) VALUES (?, ?, ?, ?, (SELECT id FROM messages WHERE id = ? AND request_id = ?))', [
+      await this.db.run('INSERT OR IGNORE INTO messages (request_id, from_id, body, created_at, client_id, reply_to) VALUES (?, ?, ?, ?, ?, (SELECT id FROM messages WHERE id = ? AND request_id = ?))', [
         Number(chatId),
         fromId,
         body,
         at,
+        clientId ?? null,
         Number(replyTo ?? 0),
         Number(chatId),
       ]);
@@ -1042,10 +1044,10 @@ export class LocalApi implements EarshotApi, SimHost {
     this.emit('inbox');
   }
 
-  async sendMessage(chatId: string, body: string, replyTo?: string): Promise<void> {
+  async sendMessage(chatId: string, body: string, replyTo?: string, clientId?: string): Promise<void> {
     const text = body.trim();
     if (!text) return;
-    await this.say(chatId, await this.meId(), text, replyTo);
+    await this.say(chatId, await this.meId(), text, replyTo, clientId);
   }
 
   /** Phone-only earshot sends no notifications, so there's nothing to mute. */
@@ -1472,17 +1474,14 @@ export class LocalApi implements EarshotApi, SimHost {
 
   // ---- crate --------------------------------------------------------------
 
-  async toggleSave(track: Track): Promise<boolean> {
+  async setSaved(track: Track, saved: boolean): Promise<boolean> {
     const me = await this.meId();
-    let saved = false;
     await this.write(async () => {
-      const has = await this.db.all('SELECT 1 FROM saves WHERE user_id = ? AND track_id = ?', [me, track.id]);
-      if (has.length) {
+      if (!saved) {
         await this.db.run('DELETE FROM saves WHERE user_id = ? AND track_id = ?', [me, track.id]);
       } else {
         await this.putTrack(track);
-        await this.db.run('INSERT INTO saves (user_id, track_id, saved_at) VALUES (?, ?, ?)', [me, track.id, this.now()]);
-        saved = true;
+        await this.db.run('INSERT OR IGNORE INTO saves (user_id, track_id, saved_at) VALUES (?, ?, ?)', [me, track.id, this.now()]);
       }
     });
     this.emit('crate', 'nearby', 'city');

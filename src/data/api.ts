@@ -153,8 +153,8 @@ export interface EarshotApi {
   getInboxCount(): Promise<number>;
   getLink(personId: string): Promise<Link>;
   getChat(chatId: string): Promise<Chat | null>;
-  /** `replyTo` is the id of the message this one answers. */
-  sendMessage(chatId: string, body: string, replyTo?: string): Promise<void>;
+  /** `replyTo` is the id of the message this one answers. Sending the same `clientId` again never makes a second copy. */
+  sendMessage(chatId: string, body: string, replyTo?: string, clientId?: string): Promise<void>;
   /** Unsend one of your own messages: gone for both of you. */
   unsendMessage(messageId: string): Promise<void>;
   /** React to a message (yours or theirs) with any one emoji, replacing any you'd left; null takes it back. */
@@ -232,8 +232,8 @@ export interface EarshotApi {
   deleteReply(replyId: string): Promise<void>;
 
   // ---- your crate (saved tracks) ---------------------------------------
-  /** Save or unsave. Resolves to whether it's saved now. */
-  toggleSave(track: Track): Promise<boolean>;
+  /** Save it, or with false take it out. Doing it twice changes nothing. Resolves to whether it's saved now. */
+  setSaved(track: Track, saved: boolean): Promise<boolean>;
   getCrate(): Promise<Track[]>;
 
   // ---- people -----------------------------------------------------------

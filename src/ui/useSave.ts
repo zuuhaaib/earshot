@@ -17,12 +17,12 @@ export function useSave(track: Track, saved: boolean) {
   }
   const shown = tapped ?? saved;
   const toggle = () => {
-    if (busy) return; // the server flips whatever it has, so one at a time
+    if (busy) return; // one at a time, so quick changes of mind land in order
     setBusy(true);
     setTapped(!shown);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     api
-      .toggleSave(track)
+      .setSaved(track, !shown)
       .then(
         (now) => slip(now ? 'In your crate.' : 'Back on the shelf.'),
         () => {

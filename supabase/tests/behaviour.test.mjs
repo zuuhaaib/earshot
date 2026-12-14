@@ -277,6 +277,11 @@ describe('crate', () => {
     assert.deepEqual(await api.rpc('get_crate'), []);
     await api.as(me);
     assert.equal(await api.rpc('toggle_save', { p_track: first.track }), false);
+    // newer apps say which way they mean, so a phone that's behind can't undo what another just did
+    for (const p_saved of [true, true, false, false]) {
+      assert.equal(await api.rpc('toggle_save', { p_track: first.track, p_saved }), p_saved);
+      assert.equal((await api.rpc('get_crate')).some((t) => t.id === first.track.id), p_saved);
+    }
     assert.deepEqual(await api.rpc('get_crate'), []);
   });
 

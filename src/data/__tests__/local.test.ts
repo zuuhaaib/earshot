@@ -282,7 +282,8 @@ describe('crate', () => {
     const first = (await api.getNearby())[0];
     expect(first.saved).toBe(false);
 
-    expect(await api.toggleSave(first.track)).toBe(true);
+    expect(await api.setSaved(first.track, true)).toBe(true);
+    expect(await api.setSaved(first.track, true)).toBe(true); // again changes nothing
     expect((await api.getCrate()).map((t) => t.id)).toEqual([first.track.id]);
     expect((await api.getNearby()).find((s) => s.id === first.id)?.saved).toBe(true);
 
@@ -290,7 +291,7 @@ describe('crate', () => {
     expect(await api.getCrate()).toEqual([]);
 
     await api.logIn('test.person', PW);
-    expect(await api.toggleSave(first.track)).toBe(false);
+    expect(await api.setSaved(first.track, false)).toBe(false);
     expect(await api.getCrate()).toEqual([]);
   });
 });
@@ -317,7 +318,8 @@ describe('sending a song', () => {
     await api.answerSong(sent.id, true);
     expect((await api.getInbox()).waiting).toEqual([]);
     clock.now += 1000;
-    await api.sendMessage(sent.id, 'ok this is very good');
+    await api.sendMessage(sent.id, 'ok this is very good', undefined, 'k1');
+    await api.sendMessage(sent.id, 'ok this is very good', undefined, 'k1'); // tried again: still one
     const chat = await api.getChat(sent.id);
     expect(chat?.opener.track.id).toBe(song.id);
     expect(chat?.other.id).toBe(me.id);
@@ -872,7 +874,7 @@ describe('accounts from the backend', () => {
     await api.setArea('to-queen-west', 'gps');
     await api.setSharing(true);
     await api.setNowPlaying(tracks['sidhu-295']);
-    await api.toggleSave(tracks['alvvays-archie']);
+    await api.setSaved(tracks['alvvays-archie'], true);
     const sent = await api.sendSong('maren', tracks['big-thief-not'], 'hello');
     const postId = await api.postToCity(tracks['feist-mushaboom'], 'for toronto');
     const threadId = await api.startThread('Joni Mitchell', 'Best live recording?', '');

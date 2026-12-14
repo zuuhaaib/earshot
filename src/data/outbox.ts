@@ -8,23 +8,14 @@ import { useSyncExternalStore } from 'react';
 import type { EarshotApi } from './api';
 import type { ChatMessage } from './types';
 
-export type Outgoing = {
-  key: string;
-  body: string;
-  replyTo?: string;
-  sentAt: number;
-  /** The messages already in the chat when this was sent: none of those can be this one. */
-  known: ReadonlySet<string>;
-  failed: boolean;
-};
-/** `arrived`: the server's id for a message, and the key it had while it was on its way, so its bubble stays the same one. */
-export type Outbox = { waiting: Outgoing[]; arrived: Record<string, string> };
+/** `key` is the id the server keeps with it (`clientId`), so its own copy is the only one that can take its place. */
+export type Outgoing = { key: string; body: string; replyTo?: string; sentAt: number; failed: boolean };
 
-const EMPTY: Outbox = { waiting: [], arrived: {} };
-const boxes = new Map<string, Outbox>();
+const EMPTY: Outgoing[] = [];
+const boxes = new Map<string, Outgoing[]>();
 const queues = new Map<string, Promise<void>>();
 const listeners = new Set<() => void>();
-const change = (id: string, next: (box: Outbox) => Outbox) => {
+const change = (id: string, next: (box: Outgoing[]) => Outgoing[]) => {
   const before = boxes.get(id) ?? EMPTY;
   const after = next(before);
   if (after === before) return;
@@ -36,55 +27,46 @@ const subscribe = (l: () => void) => {
   return () => listeners.delete(l);
 };
 
-/** Pairs what's waiting with the server's copies. Two messages saying the same thing are paired one to one. */
-export function settle(box: Outbox, messages: ChatMessage[], meId: string): Outbox {
-  // ones that failed go last: of two the same, the copy that arrived is the one that didn't
-  for (const out of [...box.waiting].sort((a, b) => Number(a.failed) - Number(b.failed))) {
-    const copy = messages.find((m) => m.fromId === meId && m.body === out.body && !out.known.has(m.id) && !box.arrived[m.id]);
-    if (copy) box = { waiting: box.waiting.filter((o) => o !== out), arrived: { ...box.arrived, [copy.id]: out.key } };
-  }
-  return box;
+/** What's still waiting once the server's copies are in. */
+export function settle(box: Outgoing[], messages: ChatMessage[]): Outgoing[] {
+  if (!box.length) return box;
+  const there = new Set(messages.map((m) => m.clientId));
+  return box.some((o) => there.has(o.key)) ? box.filter((o) => !there.has(o.key)) : box;
 }
 
-let n = 0;
+/** Only has to differ from this person's other messages. */
+const newKey = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
 /** One person's outbox for one chat. */
 export function outboxFor(api: EarshotApi, meId: string, chatId: string) {
   const id = `${meId} ${chatId}`;
-  const mark = (key: string, failed: boolean) =>
-    change(id, (box) => ({ ...box, waiting: box.waiting.map((o) => (o.key === key ? { ...o, failed } : o)) }));
+  const mark = (key: string, failed: boolean) => change(id, (box) => box.map((o) => (o.key === key ? { ...o, failed } : o)));
   /** One at a time, so they arrive in the order they were written. Rejects if it didn't get through. */
-  const deliver = (out: Outgoing, again: boolean) => {
-    const sent = (queues.get(id) ?? Promise.resolve()).then(async () => {
-      if (again) {
-        // it may have got there and only the answer was lost: look before sending a second one
-        const chat = await api.getChat(chatId);
-        if (chat) change(id, (box) => settle(box, chat.messages, meId));
-        if (!boxes.get(id)?.waiting.some((o) => o.key === out.key)) return;
-      }
-      await api.sendMessage(chatId, out.body, out.replyTo);
-    });
-    const done = sent.catch((e) => {
-      mark(out.key, true);
-      throw e;
-    });
+  const deliver = (out: Outgoing) => {
+    const done = (queues.get(id) ?? Promise.resolve())
+      .then(() => api.sendMessage(chatId, out.body, out.replyTo, out.key))
+      .catch((e) => {
+        mark(out.key, true);
+        throw e;
+      });
     queues.set(id, done.catch(() => {}));
     return done;
   };
   return {
     get: () => boxes.get(id) ?? EMPTY,
-    settle: (messages: ChatMessage[]) => change(id, (box) => settle(box, messages, meId)),
-    send(body: string, replyTo: string | undefined, messages: ChatMessage[]) {
-      const out: Outgoing = { key: `out${++n}`, body, replyTo, sentAt: Date.now(), known: new Set(messages.map((m) => m.id)), failed: false };
-      change(id, (box) => ({ ...box, waiting: [...box.waiting, out] }));
-      return deliver(out, false);
+    settle: (messages: ChatMessage[]) => change(id, (box) => settle(box, messages)),
+    send(body: string, replyTo?: string) {
+      const out: Outgoing = { key: newKey(), body, replyTo, sentAt: Date.now(), failed: false };
+      change(id, (box) => [...box, out]);
+      return deliver(out);
     },
+    /** Safe even if it did get there and only the answer was lost: the server keeps one copy per key. */
     retry(out: Outgoing) {
       mark(out.key, false);
-      return deliver(out, true);
+      return deliver(out);
     },
-    discard: (key: string) => change(id, (box) => ({ ...box, waiting: box.waiting.filter((o) => o.key !== key) })),
+    discard: (key: string) => change(id, (box) => box.filter((o) => o.key !== key)),
   };
 }
 
-export const useOutbox = (outbox: { get: () => Outbox }) => useSyncExternalStore(subscribe, outbox.get, outbox.get);
+export const useOutbox = (outbox: { get: () => Outgoing[] }) => useSyncExternalStore(subscribe, outbox.get, outbox.get);

@@ -180,6 +180,9 @@ create index if not exists messages_by_sender on app.messages (from_id, created_
 -- the message this one answers; if that one is unsent, this becomes an ordinary message
 alter table app.messages add column if not exists reply_to bigint references app.messages (id) on delete set null;
 create index if not exists messages_by_reply on app.messages (reply_to) where reply_to is not null;
+-- the id the sender's phone gave it, so sending the same one again (the answer got lost) never makes a second copy
+alter table app.messages add column if not exists client_id text;
+create unique index if not exists messages_by_client_id on app.messages (from_id, client_id) where client_id is not null;
 
 -- One emoji per person per message. Taking it back keeps the row (emoji null), so reacting again can't buzz twice.
 create table if not exists app.message_reactions (
@@ -1365,7 +1368,7 @@ begin
     'muted', exists (select 1 from app.chat_mutes cm where cm.request_id = q.id and cm.user_id = v),
     'messages', (select coalesce(jsonb_agg(
         jsonb_build_object('id', m.id::text, 'fromId', m.from_id, 'body', m.body, 'track', app.track_by_id(m.track_id), 'sentAt', m.created_at,
-          'replyTo', m.reply_to::text,
+          'replyTo', m.reply_to::text, 'clientId', case when m.from_id = v then m.client_id end,
           'reactions', (select coalesce(jsonb_agg(jsonb_build_object('fromId', mr.user_id, 'emoji', mr.emoji) order by mr.created_at, mr.user_id), '[]'::jsonb)
                         from app.message_reactions mr where mr.message_id = m.id and mr.emoji is not null))
         order by m.created_at, m.id), '[]'::jsonb) from app.messages m where m.request_id = q.id
@@ -1373,12 +1376,15 @@ begin
 end $$;
 
 drop function if exists public.send_message(text, text);
-create or replace function public.send_message(p_chat text, p_body text, p_reply_to text default null) returns void
+drop function if exists public.send_message(text, text, text);
+create or replace function public.send_message(p_chat text, p_body text, p_reply_to text default null, p_id text default null) returns void
 language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); at bigint := app.now_ms(); body text := trim(coalesce(p_body, ''));
 begin
   perform app.need_member();
   if body = '' then return; end if;
+  if length(p_id) > 64 then raise exception 'bad-id'; end if;
+  if exists (select 1 from app.messages where from_id = v and client_id = p_id) then return; end if; -- it got here the first time
   -- no limit a person would notice: only a bot sends thirty a minute or three thousand a day
   if (select count(*) from app.messages where from_id = v and created_at > at - 60000) >= 30
      or (select count(*) from app.messages where from_id = v and created_at > at - 86400000) >= 3000 then
@@ -1393,9 +1399,10 @@ begin
              and app.i_blocked(v, case when q.from_id = v then q.to_id else q.from_id end)) then
     raise exception 'not-your-chat';
   end if;
-  insert into app.messages (request_id, from_id, body, created_at, reply_to) values (p_chat::bigint, v, left(body, 1000), at,
+  insert into app.messages (request_id, from_id, body, created_at, client_id, reply_to) values (p_chat::bigint, v, left(body, 1000), at, p_id,
     -- only a message from this same chat; one that's been unsent meanwhile just isn't pointed at
-    (select m.id from app.messages m where p_reply_to ~ '^\d{1,18}$' and m.id = case when p_reply_to ~ '^\d{1,18}$' then p_reply_to::bigint end and m.request_id = p_chat::bigint for share));
+    (select m.id from app.messages m where p_reply_to ~ '^\d{1,18}$' and m.id = case when p_reply_to ~ '^\d{1,18}$' then p_reply_to::bigint end and m.request_id = p_chat::bigint for share))
+    on conflict (from_id, client_id) where client_id is not null do nothing;
   insert into app.chat_reads (request_id, user_id, read_at) values (p_chat::bigint, v, at)
     on conflict (request_id, user_id) do update set read_at = excluded.read_at;
 end $$;
@@ -1502,14 +1509,18 @@ end $$;
 -- crate
 -- ---------------------------------------------------------------------------
 
-create or replace function public.toggle_save(p_track jsonb) returns boolean
+-- p_saved: whether it should end up saved. Without it (apps up to 1.2.2) this flips whatever is there.
+drop function if exists public.toggle_save(jsonb);
+create or replace function public.toggle_save(p_track jsonb, p_saved boolean default null) returns boolean
 language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); tid text := p_track ->> 'id';
 begin
-  delete from app.saves where user_id = v and track_id = tid;
-  if found then return false; end if;
+  if p_saved is distinct from true then
+    delete from app.saves where user_id = v and track_id = tid;
+    if found or p_saved is not null then return false; end if;
+  end if;
   tid := app.put_track(p_track);
-  insert into app.saves (user_id, track_id, saved_at) values (v, tid, app.now_ms());
+  insert into app.saves (user_id, track_id, saved_at) values (v, tid, app.now_ms()) on conflict do nothing;
   return true;
 end $$;
 
@@ -2120,6 +2131,8 @@ end $$;
 --
 -- With no domain of your own, Resend only delivers to the address the Resend
 -- account was made with, so report_alert_to must be that address.
+-- It carries only the report's number and reason. Who said what stays in the
+-- database, where deleting an account reaches it and a mailbox doesn't keep it.
 -- The email is queued and sent after the report is saved: a slow or failed
 -- email never stops a report. Failures show up in net._http_response.
 
@@ -2132,29 +2145,26 @@ end $$;
 
 create or replace function app.alert_report() returns trigger
 language plpgsql security definer set search_path = '' as $$
-declare key text; send_to text; reporter text;
+declare key text; send_to text;
 begin
   begin
     select decrypted_secret into key from vault.decrypted_secrets where name = 'resend_api_key';
     select decrypted_secret into send_to from vault.decrypted_secrets where name = 'report_alert_to';
     if coalesce(key, '') = '' or coalesce(send_to, '') = '' then return null; end if;
-    select handle into reporter from app.profiles where id = new.reporter_id;
     perform net.http_post(
       url := 'https://api.resend.com/emails',
       headers := jsonb_build_object('Authorization', 'Bearer ' || key, 'Content-Type', 'application/json'),
       body := jsonb_build_object(
         'from', 'earshot reports <onboarding@resend.dev>',
         'to', jsonb_build_array(send_to),
-        'subject', 'earshot report: @' || new.about_handle || ' (' || new.reason || ')',
+        'subject', 'earshot report ' || new.id || ' (' || new.reason || ')',
         'text',
-          'Someone reported @' || new.about_handle || '.' || chr(10) || chr(10)
-          || 'Reason: ' || new.reason || chr(10)
-          || 'Their note: ' || coalesce(nullif(new.note, ''), '(none)') || chr(10)
-          || 'Reported by: ' || coalesce('@' || reporter, '(unknown)') || chr(10)
-          || 'Report number: ' || new.id || chr(10) || chr(10)
-          || 'What was copied when they reported it:' || chr(10)
-          || coalesce(jsonb_pretty(new.context), '(nothing)') || chr(10) || chr(10)
-          || 'When it is dealt with, mark it in the Supabase SQL editor:' || chr(10)
+          'There is a new report on earshot.' || chr(10) || chr(10)
+          || 'Report number: ' || new.id || chr(10)
+          || 'Reason: ' || new.reason || chr(10) || chr(10)
+          || 'Read it in the Supabase SQL editor:' || chr(10)
+          || 'select * from app.reports where id = ' || new.id || ';' || chr(10) || chr(10)
+          || 'When it is dealt with, mark it there too:' || chr(10)
           || 'update app.reports set handled = true where id = ' || new.id || ';'));
   exception when others then
     raise warning 'report % was saved, but its email could not be queued: %', new.id, sqlerrm;
@@ -2620,12 +2630,14 @@ begin
   update app.tracks set checked_at = at where id = any(coalesce(p_gone, '{}'::text[])) and checked_at is null;
 end $$;
 
-create or replace function public.lastfm_set_top(p_id text, p_artists text[], p_all text[] default null) returns void
+-- p_user, here and in lastfm_set: whose Last.fm this came from. If they've unlinked or switched since it was asked, it's dropped.
+drop function if exists public.lastfm_set_top(text, text[], text[]);
+create or replace function public.lastfm_set_top(p_id text, p_artists text[], p_all text[] default null, p_user text default null) returns void
 language sql security definer set search_path = '' as $$
   update app.profiles set
     lastfm_top = (select array_agg(left(trim(a), 200) order by n) from unnest(p_artists[1:50]) with ordinality as x(a, n) where trim(a) <> ''),
     lastfm_top_all = (select array_agg(left(trim(a), 200) order by n) from unnest(p_all[1:50]) with ordinality as x(a, n) where trim(a) <> '')
-  where id = p_id and lastfm_user is not null
+  where id = p_id and lastfm_user = coalesce(p_user, lastfm_user)
 $$;
 
 -- The next people to check, longest-waiting first, marked as checked so overlapping runs split the work.
@@ -2652,12 +2664,13 @@ end $$;
 
 -- What Last.fm said for one person. p_key is the song Last.fm has on (null: nothing);
 -- p_track is earshot's copy of it, or null when there's no cover for it anywhere.
-create or replace function public.lastfm_set(p_id text, p_key text, p_track jsonb) returns void
+drop function if exists public.lastfm_set(text, text, jsonb);
+create or replace function public.lastfm_set(p_id text, p_key text, p_track jsonb, p_user text default null) returns void
 language plpgsql security definer set search_path = '' as $$
 declare p app.profiles;
 begin
-  select * into p from app.profiles where id = p_id;
-  if not found or p.lastfm_user is null then return; end if;
+  select * into p from app.profiles where id = p_id for update; -- so unlinking waits its turn
+  if not found or p.lastfm_user is null or p.lastfm_user <> coalesce(p_user, p.lastfm_user) then return; end if;
   if p_key is null then
     -- Last.fm went quiet: take the song off, but only if Last.fm put it on. A song picked by hand stays.
     update app.plays set ended_at = app.now_ms() where user_id = p_id and ended_at is null and track_id = p.lastfm_track;
@@ -3180,11 +3193,11 @@ revoke execute on function public.handle_new_user() from authenticated;
 grant execute on function public.handle_available(text) to anon, authenticated;
 grant execute on function public.get_session() to anon, authenticated;
 revoke execute on function public.lastfm_due(integer) from authenticated;
-revoke execute on function public.lastfm_set(text, text, jsonb) from authenticated;
-grant execute on function public.lastfm_due(integer), public.lastfm_set(text, text, jsonb) to service_role;
+revoke execute on function public.lastfm_set(text, text, jsonb, text) from authenticated;
+grant execute on function public.lastfm_due(integer), public.lastfm_set(text, text, jsonb, text) to service_role;
 revoke execute on function public.lastfm_top_due(integer) from authenticated;
-revoke execute on function public.lastfm_set_top(text, text[], text[]) from authenticated;
-grant execute on function public.lastfm_top_due(integer), public.lastfm_set_top(text, text[], text[]) to service_role;
+revoke execute on function public.lastfm_set_top(text, text[], text[], text) from authenticated;
+grant execute on function public.lastfm_top_due(integer), public.lastfm_set_top(text, text[], text[], text) to service_role;
 revoke execute on function public.tracks_to_check(integer) from authenticated;
 revoke execute on function public.tracks_checked(jsonb, text[], text[]) from authenticated;
 grant execute on function public.tracks_to_check(integer), public.tracks_checked(jsonb, text[], text[]) to service_role;

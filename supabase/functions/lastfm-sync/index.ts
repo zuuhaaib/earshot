@@ -140,7 +140,7 @@ async function topOne(person: { id: string; user: string }, apiKey: string): Pro
   const year = await topArtists(person.user, '12month', apiKey);
   if (!year) return; // try again tomorrow
   const all = await topArtists(person.user, 'overall', apiKey);
-  await rpc('lastfm_set_top', { p_id: person.id, p_artists: year, p_all: all });
+  await rpc('lastfm_set_top', { p_id: person.id, p_artists: year, p_all: all, p_user: person.user });
 }
 
 /** Run jobs `size` at a time, one batch a second (size × calls per job ≤ AT_ONCE keeps to Last.fm's limit). Resolves to how many failed. */
@@ -163,12 +163,12 @@ async function checkOne(person: Due, apiKey: string): Promise<void> {
   if (!json || (json as { error?: number }).error !== undefined) return; // private, renamed or Last.fm is busy: try next time
   const playing = readNowPlaying(json);
   if (!playing) {
-    if (person.key) await rpc('lastfm_set', { p_id: person.id, p_key: null, p_track: null });
+    if (person.key) await rpc('lastfm_set', { p_id: person.id, p_key: null, p_track: null, p_user: person.user });
     return;
   }
   if (playing.key === person.key) return; // same song as last time
   const track = pickTrack(playing, await itunes(`${playing.artist} ${playing.title}`, STORES.includes(person.country ?? '') ? person.country! : 'CA'));
-  await rpc('lastfm_set', { p_id: person.id, p_key: playing.key, p_track: track });
+  await rpc('lastfm_set', { p_id: person.id, p_key: playing.key, p_track: track, p_user: person.user });
 }
 
 // ---------------------------------------------------------------------------

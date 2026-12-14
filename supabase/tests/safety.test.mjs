@@ -271,7 +271,7 @@ describe('report alerts', () => {
   `;
   const secrets = "insert into vault.decrypted_secrets values ('resend_api_key', 're_test_key'), ('report_alert_to', 'reports@example.com')";
 
-  test('emails each new report, with what was reported and how to mark it handled', async () => {
+  test('emails each new report: its number and reason, and nothing anyone wrote or who they are', async () => {
     const { api, anna, ben, chat } = await talking();
     await api.db.exec(standIns + ';' + secrets);
     await api.as(anna);
@@ -283,8 +283,10 @@ describe('report alerts', () => {
     assert.equal(mail.url, 'https://api.resend.com/emails');
     assert.equal(mail.headers.Authorization, 'Bearer re_test_key');
     assert.deepEqual(mail.body.to, ['reports@example.com']);
-    assert.equal(mail.body.subject, 'earshot report: @ben (harassment)');
-    for (const part of ['kept going', 'Reported by: @anna', '"thanks"', 'update app.reports set handled = true']) assert.ok(mail.body.text.includes(part), part);
+    const { id } = (await api.db.query('select id from app.reports')).rows[0];
+    assert.equal(mail.body.subject, `earshot report ${id} (harassment)`);
+    for (const part of [`select * from app.reports where id = ${id};`, `update app.reports set handled = true where id = ${id};`]) assert.ok(mail.body.text.includes(part), part);
+    for (const part of ['kept going', 'anna', 'ben', 'thanks']) assert.ok(!JSON.stringify(mail.body).toLowerCase().includes(part), part);
   });
 
   test('sends nothing until both secrets are set, and the report is saved either way', async () => {

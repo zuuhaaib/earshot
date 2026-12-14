@@ -72,8 +72,17 @@ export async function checkLastfm(api: EarshotApi, userId: string): Promise<void
     return;
   }
   busy = true;
+  const { name } = state;
+  /** Whether this account still follows that name. Asked right before acting on it: it may have been unlinked meanwhile, here or on another phone. */
+  const stillLinked = async () => {
+    if (state.name !== name) return false;
+    const now = await connectedAs(userId);
+    if (state.name !== name) return false;
+    if (now !== name) set({ ...OFF, status: now ? 'on' : 'off', name: now });
+    return now === name;
+  };
   try {
-    const playing = await nowPlaying(state.name);
+    const playing = await nowPlaying(name);
     const session = await api.getSession();
     if (session.me?.id !== userId) return; // the account changed while we were asking
     const oursIsOn = !!ourTrackId && session.nowPlaying?.track.id === ourTrackId;
@@ -83,6 +92,7 @@ export async function checkLastfm(api: EarshotApi, userId: string): Promise<void
     if (action.do === 'set' && playing) {
       const found = await music.search(`${playing.artist} ${playing.title}`, { limit: 8 }).catch(() => []);
       const track = toLastfmTrack(playing, found);
+      if (!(await stillLinked())) return;
       if (track) {
         await api.setNowPlaying(track);
         ourTrackId = track.id;
@@ -91,13 +101,15 @@ export async function checkLastfm(api: EarshotApi, userId: string): Promise<void
       }
       lastActedOn = playing.key; // either way, don't ask the music source again until the song changes
     } else if (action.do === 'clear') {
+      if (!(await stillLinked())) return;
       await api.setNowPlaying(null);
       ourTrackId = null;
     }
+    if (state.name !== name) return; // unlinked or switched while we were asking
     if (!playing) lastActedOn = null;
     set({ problem: null, heard, checkedAt: Date.now(), standingBy: false });
   } catch (e) {
-    set({ problem: lastfmWords(e), checkedAt: Date.now(), standingBy: false });
+    if (state.name === name) set({ problem: lastfmWords(e), checkedAt: Date.now(), standingBy: false });
   } finally {
     busy = false;
   }

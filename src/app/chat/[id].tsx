@@ -358,7 +358,7 @@ export default function ChatScreen() {
     if (chat) outbox.settle(chat.messages);
   }, [outbox, chat]);
   // settled again here, so the two copies are never on screen together while the effect above catches up
-  const { waiting, arrived } = useMemo(() => (chat && meId ? settle(box, chat.messages, meId) : box), [box, chat, meId]);
+  const waiting = useMemo(() => settle(box, chat?.messages ?? []), [box, chat]);
   const outgoing = useMemo(() => new Map(waiting.map((o) => [o.key, o])), [waiting]);
   // The list is drawn bottom-up, so newest first.
   const newestFirst = useMemo(
@@ -441,7 +441,7 @@ export default function ChatScreen() {
     setDraft('');
     setReplyingTo(null);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    outbox.send(text, replyingTo?.id, chat.messages).catch(notSent);
+    outbox.send(text, replyingTo?.id).catch(notSent);
   };
 
   const remove = async () => {
@@ -592,7 +592,7 @@ export default function ChatScreen() {
             <FlatList
               data={newestFirst}
               inverted
-              keyExtractor={(m) => arrived[m.id] ?? m.id}
+              keyExtractor={(m) => m.clientId ?? m.id}
               renderItem={({ item, index }) => {
                 const newer = newestFirst[index - 1]; // drawn bottom-up, so the next message in time is the one before
                 const showTime = !newer || newer.fromId !== item.fromId || newer.sentAt - item.sentAt > GROUP_MS;
@@ -606,7 +606,7 @@ export default function ChatScreen() {
                     quotedName={quoted && (quoted.fromId === meId ? 'you' : first)}
                     meId={meId}
                     justReacted={justReacted[item.id]}
-                    seed={arrived[item.id]}
+                    seed={item.clientId ?? undefined}
                     out={outgoing.get(item.id)}
                     onRetry={retry}
                     onDiscard={discard}

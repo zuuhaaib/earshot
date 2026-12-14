@@ -54,7 +54,7 @@ describe('deleting your account (phone-only data)', () => {
   it('removes the account and what it made, signs out, and leaves the residents alone', async () => {
     const { api, me } = await onTheStreet();
     const them = (await api.getNearby())[0].person;
-    await api.toggleSave(tracks[1]);
+    await api.setSaved(tracks[1], true);
     await api.postToCity(tracks[2], 'listen to this');
     await api.signGuestbook(them.id, tracks[3], 'hello from a ghost');
     await api.sendSong(them.id, tracks[4], 'hi');

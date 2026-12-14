@@ -359,9 +359,9 @@ export class CloudApi implements EarshotApi {
   getChat(chatId: string) {
     return this.read<Chat | null>('get_chat', { p_chat: chatId });
   }
-  async sendMessage(chatId: string, body: string, replyTo?: string) {
+  async sendMessage(chatId: string, body: string, replyTo?: string, clientId?: string) {
     if (!body.trim()) return;
-    await this.write<void>('send_message', { p_chat: chatId, p_body: body, ...(replyTo ? { p_reply_to: replyTo } : {}) }, 'inbox');
+    await this.write<void>('send_message', { p_chat: chatId, p_body: body, p_reply_to: replyTo ?? null, p_id: clientId ?? null }, 'inbox');
   }
   unsendMessage(messageId: string) {
     return this.write<void>('unsend_message', { p_message: messageId }, 'inbox');
@@ -479,8 +479,8 @@ export class CloudApi implements EarshotApi {
 
   // ---- crate, people, rooms -----------------------------------------------
 
-  toggleSave(track: Track) {
-    return this.write<boolean>('toggle_save', { p_track: track }, 'crate', 'nearby', 'city');
+  setSaved(track: Track, saved: boolean) {
+    return this.write<boolean>('toggle_save', { p_track: track, p_saved: saved }, 'crate', 'nearby', 'city');
   }
   getCrate() {
     return this.read<Track[]>('get_crate');

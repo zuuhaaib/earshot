@@ -27,7 +27,7 @@ describe('Last.fm, checked by the server', () => {
     assert.ok(quiet);
 
     const may = async (role, fn) => (await api.db.query(`select has_function_privilege('${role}', '${fn}', 'execute') as ok`)).rows[0].ok;
-    for (const fn of ['public.lastfm_due(integer)', 'public.lastfm_set(text, text, jsonb)']) {
+    for (const fn of ['public.lastfm_due(integer)', 'public.lastfm_set(text, text, jsonb, text)', 'public.lastfm_set_top(text, text[], text[], text)']) {
       assert.equal(await may('authenticated', fn), false, `${fn} is not for phones`);
       assert.equal(await may('service_role', fn), true);
     }
@@ -60,6 +60,20 @@ describe('Last.fm, checked by the server', () => {
     await api.rpc('lastfm_set', { p_id: ana, p_key: 'x|y', p_track: { ...track('lastfm:x'), artworkUrl: 'https://evil.example/a.jpg' } });
     assert.deepEqual(await open(api, ana), ['itunes:2']);
     assert.equal((await api.rpc('lastfm_due', { p_limit: 10 }))[0].key, 'x|y');
+
+    // an answer about a name they've since switched from is dropped: song, silence and top artists alike
+    await api.rpc('set_lastfm', { p_user: 'ana_new' });
+    await api.rpc('lastfm_set', { p_id: ana, p_key: 'old|song', p_track: track('itunes:3'), p_user: 'ana_listens' });
+    await api.rpc('lastfm_set_top', { p_id: ana, p_artists: ['Old Taste'], p_user: 'ana_listens' });
+    assert.deepEqual(await open(api, ana), ['itunes:2']);
+    assert.equal((await api.db.query('select lastfm_top from app.profiles where id = $1', [ana])).rows[0].lastfm_top, null);
+    await api.rpc('lastfm_set', { p_id: ana, p_key: 'new|song', p_track: track('itunes:4'), p_user: 'ana_new' });
+    await api.rpc('lastfm_set_top', { p_id: ana, p_artists: ['New Taste'], p_user: 'ana_new' });
+    assert.deepEqual(await open(api, ana), ['itunes:4']);
+    await api.rpc('lastfm_set', { p_id: ana, p_key: null, p_track: null, p_user: 'ana_listens' });
+    assert.deepEqual(await open(api, ana), ['itunes:4']);
+    assert.deepEqual((await api.db.query('select lastfm_top from app.profiles where id = $1', [ana])).rows[0].lastfm_top, ['New Taste']);
+    await api.rpc('set_lastfm', { p_user: 'ana_listens' });
 
     // unlinking stops it, and the person's other phones can see that
     assert.equal(await api.rpc('get_lastfm'), 'ana_listens');

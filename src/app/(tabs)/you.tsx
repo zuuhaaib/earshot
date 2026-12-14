@@ -40,7 +40,7 @@ export default function YouScreen() {
   const drop = (track: Track) => {
     const { id } = track;
     setDropped((d) => [...d, id]);
-    api.toggleSave(track).catch(() => {
+    api.setSaved(track, false).catch(() => {
       setDropped((d) => d.filter((x) => x !== id));
       slip('Couldn’t drop that. Try again.');
     });

@@ -212,6 +212,12 @@ export const migrations: string[] = [
   `
   ALTER TABLE messages ADD COLUMN reply_to INTEGER;
   `,
+
+  // 13: the id a message was given as it was sent, so sending it again doesn't make two.
+  `
+  ALTER TABLE messages ADD COLUMN client_id TEXT;
+  CREATE UNIQUE INDEX messages_by_client_id ON messages (from_id, client_id);
+  `,
 ];
 
 export const ALL_TABLES = ['message_reactions', 'post_likes', 'chat_hides', 'reports', 'blocks', 'replies', 'threads', 'posts', 'rooms', 'chat_reads', 'messages', 'requests', 'presence', 'saves', 'plays', 'tracks', 'users', 'meta'];

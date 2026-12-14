@@ -406,6 +406,33 @@ describe('replying to a message', () => {
   });
 });
 
+describe('sending the same message again', () => {
+  test('keeps one copy and buzzes once, while the same words sent as another message are kept', async () => {
+    const { api, anna, ben } = await twoPhones();
+    await api.as(anna);
+    const { id: chat } = await api.rpc('send_song', { p_to: ben, p_track: track('t1'), p_note: null });
+    await api.as(ben);
+    await api.rpc('answer_song', { p_request: chat, p_accept: true });
+    const sent = async () => (await api.db.query('select count(*)::int as n from net.sent')).rows[0].n;
+    const messages = async () => (await api.rpc('get_chat', { p_chat: chat })).messages.map((m) => [m.body, m.clientId]);
+    const before = await sent();
+    await api.rpc('send_message', { p_chat: chat, p_body: 'yeah', p_id: 'k1' });
+    const buzzed = await sent();
+    assert.ok(buzzed > before);
+    await api.rpc('send_message', { p_chat: chat, p_body: 'yeah', p_id: 'k1' });
+    assert.equal(await sent(), buzzed);
+    await api.rpc('send_message', { p_chat: chat, p_body: 'yeah', p_id: 'k2' });
+    await api.rpc('send_message', { p_chat: chat, p_body: 'from an older app' });
+    await api.rpc('send_message', { p_chat: chat, p_body: 'from an older app' });
+    assert.equal(await api.fails('send_message', { p_chat: chat, p_body: 'x', p_id: 'k'.repeat(65) }), 'bad-id');
+    const old = ['from an older app', null];
+    assert.deepEqual(await messages(), [['yeah', 'k1'], ['yeah', 'k2'], old, old]);
+    await api.as(anna); // ids are per person, and only yours are shown to you
+    await api.rpc('send_message', { p_chat: chat, p_body: 'me too', p_id: 'k1' });
+    assert.deepEqual(await messages(), [['yeah', null], ['yeah', null], old, old, ['me too', 'k1']]);
+  });
+});
+
 describe('muting a chat', () => {
   test('a muted chat stops buzzing for you only, nobody is told, and only your own chats can be muted', async () => {
     const { api, anna, ben } = await twoPhones();
