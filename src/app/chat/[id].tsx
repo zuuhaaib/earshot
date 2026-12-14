@@ -4,14 +4,17 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Pressable, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
 import { clearNotificationsFor } from '@/backend/push';
 import { useApi, useLive, usePulse, useSession, type Chat, type ChatMessage } from '@/data';
 import { hitLimit } from '@/data/api';
+import { outboxFor, settle, useOutbox, type Outgoing } from '@/data/outbox';
 import { stopPreview } from '@/music';
 import { colors, fonts, tilt } from '@/theme';
 import { myReactions } from '@/ui/myEmojis';
@@ -101,6 +104,63 @@ function Unfold({ open, height, children }: { open: boolean; height: number; chi
   );
 }
 
+/** How far a finger moves before it's a swipe and not a tap, then how far the bubble follows before letting go replies. */
+const SWIPE_FROM = 14;
+const SWIPE_REPLIES = 48;
+
+/** Swipe a message toward the middle (theirs right, yours left) to reply to it. Drag it back before letting go to change your mind. */
+function Swipeable({ mine, enabled, onReply, children }: { mine: boolean; enabled: boolean; onReply: () => void; children: React.ReactNode }) {
+  const way = mine ? -1 : 1;
+  const pulled = useSharedValue(0);
+  const armed = useRef(false);
+  const pan = usePanGesture({
+    runOnJS: true,
+    enabled,
+    // the other way, or up and down, isn't ours: that's the list scrolling
+    activeOffsetX: way * SWIPE_FROM,
+    failOffsetX: way * -10,
+    failOffsetY: [-10, 10],
+    hitSlop: { left: -12 }, // leaves the screen's edge to swiping back
+    onActivate: () => {
+      armed.current = false;
+    },
+    onUpdate: (e) => {
+      // counted from where it became a swipe, so the bubble doesn't jump
+      const far = Math.min(Math.max(0, e.translationX * way), SWIPE_REPLIES + 16);
+      pulled.set(far);
+      const ready = far >= SWIPE_REPLIES;
+      if (ready && !armed.current) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      armed.current = ready;
+    },
+    onFinalize: () => {
+      pulled.set(withTiming(0, { duration: 180, easing: Easing.out(Easing.cubic) }));
+      if (armed.current) onReply();
+      armed.current = false;
+    },
+  });
+  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: pulled.get() * way }] }));
+  const arrow = useAnimatedStyle(() => {
+    const near = Math.min(1, pulled.get() / SWIPE_REPLIES);
+    return { opacity: near, transform: [{ scale: 0.6 + near * 0.4 }] };
+  });
+  return (
+    <GestureDetector gesture={pan}>
+      <View style={{ marginBottom: 4 }}>
+        <Animated.View
+          aria-hidden
+          pointerEvents="none"
+          style={[{ position: 'absolute', top: 0, bottom: 0, justifyContent: 'center' }, mine ? { right: 8 } : { left: 8 }, arrow]}
+        >
+          <Svg width={24} height={20} viewBox="0 0 24 20">
+            <Path d="M9 2 L2 8.5 L9 15 M2.5 8.5 H14 C19 8.5 22 12 22 18" stroke={colors.tomato} strokeWidth={2.6} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+          </Svg>
+        </Animated.View>
+        <Animated.View style={[{ alignItems: mine ? 'flex-end' : 'flex-start' }, slide]}>{children}</Animated.View>
+      </View>
+    </GestureDetector>
+  );
+}
+
 const Bubble = React.memo(function Bubble({
   message,
   mine,
@@ -109,8 +169,13 @@ const Bubble = React.memo(function Bubble({
   quotedName,
   meId,
   justReacted,
+  seed = message.id,
   onHold,
   onDoubleTap,
+  onReply,
+  out,
+  onRetry,
+  onDiscard,
 }: {
   message: ChatMessage;
   mine: boolean;
@@ -122,8 +187,15 @@ const Bubble = React.memo(function Bubble({
   justReacted?: string | null;
   /** The last of a run: the next message is someone else's, or a while later. */
   showTime: boolean;
+  /** What its tilt is worked out from: the same before and after the server has it, so it doesn't twitch. */
+  seed?: string;
   onHold: (message: ChatMessage) => void;
   onDoubleTap: (message: ChatMessage) => void;
+  onReply: (message: ChatMessage) => void;
+  /** Set while it's on its way, or didn't get through. There's nothing to hold or react to yet. */
+  out?: Outgoing;
+  onRetry: (out: Outgoing) => void;
+  onDiscard: (out: Outgoing) => void;
 }) {
   const reactions = withMine(message, meId, justReacted);
   const [open, setOpen] = useState(false); // tapped: the exact day and time
@@ -143,14 +215,11 @@ const Bubble = React.memo(function Bubble({
     }, DOUBLE_MS);
   };
   return (
-    <View
-      style={{
-        alignItems: mine ? 'flex-end' : 'flex-start',
-        marginBottom: 4,
-      }}
-    >
+    <Swipeable mine={mine} enabled={!out} onReply={() => onReply(message)}>
       <Holdable
-        rotate={tilt(message.id + 'm', 0.9)}
+        rotate={tilt(seed + 'm', 0.9)}
+        disabled={!!out}
+        accessibilityState={{ busy: !!out && !out.failed }}
         onPress={tap}
         onLongPress={() => onHold(message)}
         // screen readers can't hold, so the same options are offered as actions
@@ -168,6 +237,7 @@ const Bubble = React.memo(function Bubble({
           borderRadius: 3,
           paddingHorizontal: 12,
           paddingVertical: 9,
+          opacity: out ? 0.6 : 1,
         }}
       >
         {quoted ? (
@@ -218,13 +288,30 @@ const Bubble = React.memo(function Bubble({
           ))}
         </View> : null}
       </Unfold>
-      <Unfold open={open || showTime} height={11 + 13 * fontScale}>
+      {out?.failed ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 6, marginBottom: 4 }}>
+          <Txt variant="meta" tone="accent" accessibilityLiveRegion="polite">
+            didn’t send
+          </Txt>
+          {[
+            { label: 'try again', onPress: () => onRetry(out) },
+            { label: 'delete', onPress: () => onDiscard(out) },
+          ].map((a) => (
+            <Pressable key={a.label} onPress={a.onPress} accessibilityRole="button" accessibilityLabel={`${a.label}: ${out.body}`} hitSlop={12}>
+              <Txt variant="small" tone="soft" style={{ textDecorationLine: 'underline' }}>
+                {a.label}
+              </Txt>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+      <Unfold open={(open || showTime) && !out?.failed} height={11 + 13 * fontScale}>
         {/* when it's folding away it keeps what it said */}
         <Txt variant="meta" tone="faint" numberOfLines={1} style={{ marginTop: 3, fontSize: 10, lineHeight: 13 }}>
           {open || !showTime ? exactly(message.sentAt) : clock(message.sentAt)}
         </Txt>
       </Unfold>
-    </View>
+    </Swipeable>
   );
 });
 
@@ -238,7 +325,6 @@ export default function ChatScreen() {
   usePulse(5_000);
 
   const [draft, setDraft] = useState('');
-  const [sending, setSending] = useState(false);
   const [menu, setMenu] = useState(false);
   const [sure, setSure] = useState(false);
   const [held, setHeld] = useState<ChatMessage | null>(null);
@@ -248,6 +334,10 @@ export default function ChatScreen() {
   }, []);
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
   const input = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const replyTo = useCallback((m: ChatMessage) => {
+    setReplyingTo(m);
+    input.current?.focus();
+  }, []);
 
   // Seeing it counts as reading it, and clears this chat's notifications (only this chat's) from the tray.
   const count = chat?.messages.length ?? -1;
@@ -258,10 +348,42 @@ export default function ChatScreen() {
   }, [api, id, count]);
   useEffect(() => () => stopPreview(), []);
 
-  // The list is drawn bottom-up, so newest first.
-  const newestFirst = useMemo(() => (chat ? [...chat.messages].reverse() : []), [chat]);
   const byId = useMemo(() => new Map(chat?.messages.map((m) => [m.id, m])), [chat]);
   const meId = session?.me?.id;
+
+  // What you've just sent shows at once, until the server's copy takes its place.
+  const outbox = useMemo(() => outboxFor(api, meId ?? '', id), [api, meId, id]);
+  const box = useOutbox(outbox);
+  useEffect(() => {
+    if (chat) outbox.settle(chat.messages);
+  }, [outbox, chat]);
+  // settled again here, so the two copies are never on screen together while the effect above catches up
+  const { waiting, arrived } = useMemo(() => (chat && meId ? settle(box, chat.messages, meId) : box), [box, chat, meId]);
+  const outgoing = useMemo(() => new Map(waiting.map((o) => [o.key, o])), [waiting]);
+  // The list is drawn bottom-up, so newest first.
+  const newestFirst = useMemo(
+    () =>
+      [
+        ...(chat?.messages ?? []),
+        ...waiting.map((o): ChatMessage => ({ id: o.key, fromId: meId ?? '', body: o.body, track: null, sentAt: o.sentAt, replyTo: o.replyTo })),
+      ].reverse(),
+    [chat, waiting, meId],
+  );
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => void (here.current = false);
+  }, []);
+  const notSent = useCallback(
+    (e: unknown) => {
+      if (hitLimit(e)) slip('That’s a lot of messages very fast. Give it a minute, then try again.');
+      // in the chat, the bubble itself says so
+      else if (!here.current) slip('A message didn’t send. It’s waiting in the chat.');
+    },
+    [slip],
+  );
+  const retry = useCallback((o: Outgoing) => void outbox.retry(o).catch(notSent), [outbox, notSent]);
+  const discard = useCallback((o: Outgoing) => outbox.discard(o.key), [outbox]);
 
   const [justReacted, setJustReacted] = useState<Record<string, string | null>>({});
   const saving = useRef(Promise.resolve()); // one at a time, so quick changes of mind land in order
@@ -313,26 +435,13 @@ export default function ChatScreen() {
     },
   };
 
-  const send = async () => {
+  const send = () => {
     const text = draft.trim();
-    if (!text || sending) return;
-    setSending(true);
+    if (!text) return;
     setDraft('');
     setReplyingTo(null);
-    try {
-      await api.sendMessage(chat.id, text, replyingTo?.id);
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    } catch (e) {
-      setDraft(text); // give it back so nothing typed is lost
-      setReplyingTo(replyingTo);
-      slip(
-        hitLimit(e)
-          ? 'That’s a lot of messages very fast. Give it a minute; your message is still in the box.'
-          : 'That didn’t send. Your message is still in the box.',
-      );
-    } finally {
-      setSending(false);
-    }
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    outbox.send(text, replyingTo?.id, chat.messages).catch(notSent);
   };
 
   const remove = async () => {
@@ -458,7 +567,7 @@ export default function ChatScreen() {
                 />
               </View>
               <Txt variant="small" tone="soft" style={{ marginTop: 10 }}>
-                Deleting clears it on your side only; {first} isn’t told. Double tap a message to react. Hold one to pick an emoji, reply or report it, or to unsend one of yours.
+                Deleting clears it on your side only; {first} isn’t told. Double tap a message to react, or swipe it to reply. Hold one to pick an emoji or report it, or to unsend one of yours.
               </Txt>
             </View>
           ) : null}
@@ -483,7 +592,7 @@ export default function ChatScreen() {
             <FlatList
               data={newestFirst}
               inverted
-              keyExtractor={(m) => m.id}
+              keyExtractor={(m) => arrived[m.id] ?? m.id}
               renderItem={({ item, index }) => {
                 const newer = newestFirst[index - 1]; // drawn bottom-up, so the next message in time is the one before
                 const showTime = !newer || newer.fromId !== item.fromId || newer.sentAt - item.sentAt > GROUP_MS;
@@ -497,8 +606,13 @@ export default function ChatScreen() {
                     quotedName={quoted && (quoted.fromId === meId ? 'you' : first)}
                     meId={meId}
                     justReacted={justReacted[item.id]}
+                    seed={arrived[item.id]}
+                    out={outgoing.get(item.id)}
+                    onRetry={retry}
+                    onDiscard={discard}
                     onHold={hold}
                     onDoubleTap={doubleTap}
+                    onReply={replyTo}
                   />
                 );
               }}
@@ -591,7 +705,7 @@ export default function ChatScreen() {
                 color: colors.ink,
               }}
             />
-            <PosterButton label="send" small disabled={!draft.trim() || sending} onPress={send} />
+            <PosterButton label="send" small disabled={!draft.trim()} onPress={send} />
           </View>
         </View>
       </KeyboardAvoidingView>

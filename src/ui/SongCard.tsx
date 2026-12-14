@@ -4,7 +4,6 @@
  */
 import React, { useEffect } from 'react';
 import { Pressable, View } from 'react-native';
-import * as Haptics from 'expo-haptics';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -20,6 +19,7 @@ import type { Sighting } from '@/data/types';
 import { colors, tilt } from '@/theme';
 import { Card, InkLink, PinBadge, PosterButton, Stamp, Tape, Txt, useInks, wash } from './print';
 import { Sleeve } from './Sleeve';
+import { useSave } from './useSave';
 
 /** What the main button says, depending on where things stand with this person. */
 export const SEND_LABEL = {
@@ -71,7 +71,6 @@ type Props = {
   index: number;
   onOpenPerson: () => void;
   onSend: () => void;
-  onToggleSave: () => void;
   onOpenArtist: () => void;
   /** Where the artist link points, e.g. "Toronto". */
   cityLabel: string;
@@ -82,11 +81,11 @@ export const SongCard = React.memo(function SongCard({
   index,
   onOpenPerson,
   onSend,
-  onToggleSave,
   onOpenArtist,
   cityLabel,
 }: Props) {
-  const { person, track, saved } = item;
+  const { person, track } = item;
+  const [saved, toggleSave] = useSave(track, item.saved);
   const rest = tilt(item.id, 1.3);
 
   // The card drops onto the pile like a sleeve flicked onto a counter.
@@ -197,10 +196,7 @@ export const SongCard = React.memo(function SongCard({
             kind="plain"
             small
             accessibilityState={{ selected: saved }}
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-              onToggleSave();
-            }}
+            onPress={toggleSave}
             style={{ minWidth: 84 }}
           />
         </View>

@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { currentAccount, logOut as logOutOfBackend, type CloudProfile } from '@/backend/accounts';
 import { cloudConfigured, isCloudId } from '@/backend/config';
 import { useApi, useLive, useSession } from '@/data';
+import type { Track } from '@/music';
 import { colors, tilt } from '@/theme';
 import { TrackRow } from '@/ui/Field';
 import { Card, Heading, InkLink, Paper, PinBadge, PosterButton, Stamp, Txt } from '@/ui/print';
@@ -27,7 +28,23 @@ export default function YouScreen() {
   const api = useApi();
   const slip = useSlip();
   const { data: session } = useSession();
-  const { data: crate } = useLive((a) => a.getCrate(), ['crate', 'session']);
+  const { data: stored } = useLive((a) => a.getCrate(), ['crate', 'session']);
+  // dropped ones go at once; they're forgotten here when the server's list comes back without them
+  const [dropped, setDropped] = useState<string[]>([]);
+  const [was, setWas] = useState(stored);
+  if (was !== stored) {
+    setWas(stored);
+    setDropped((d) => d.filter((id) => stored?.some((t) => t.id === id)));
+  }
+  const crate = stored?.filter((t) => !dropped.includes(t.id));
+  const drop = (track: Track) => {
+    const { id } = track;
+    setDropped((d) => [...d, id]);
+    api.toggleSave(track).catch(() => {
+      setDropped((d) => d.filter((x) => x !== id));
+      slip('Couldn’t drop that. Try again.');
+    });
+  };
   const { data: accounts } = useLive((a) => a.listAccounts(), ['session']);
   // Whoever is logged in to the backend on this phone (which can differ from `me` while you've borrowed a resident).
   const { data: cloudAccount } = useLive<CloudProfile | null>(() => currentAccount().catch(() => null), ['session']);
@@ -143,7 +160,7 @@ export default function YouScreen() {
                 <TrackRow
                   track={t}
                   size={46}
-                  right={<InkLink label="drop" onPress={() => api.toggleSave(t).catch(() => slip('Couldn’t drop that. Try again.'))} />}
+                  right={<InkLink label="drop" onPress={() => drop(t)} />}
                 />
               </View>
             ))}

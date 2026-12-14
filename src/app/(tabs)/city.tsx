@@ -25,6 +25,7 @@ import { Sleeve } from '@/ui/Sleeve';
 import { useSlip } from '@/ui/Slip';
 import { DashedRule, SEND_LABEL } from '@/ui/SongCard';
 import { ago } from '@/ui/SongPicker';
+import { useSave } from '@/ui/useSave';
 
 /** The chart: who this place can't stop posting and playing. */
 function Chart({ scope, trending, onOpen }: { scope: string; trending: ArtistHeat[]; onOpen: (artist: string) => void }) {
@@ -141,6 +142,7 @@ const PostCard = React.memo(function PostCard({
 }) {
   const api = useApi();
   const slip = useSlip();
+  const [saved, toggleSave] = useSave(post.track, post.saved);
   const [sure, setSure] = useState(false);
   const first = post.person.name.split(' ')[0];
   const { link } = post;
@@ -225,18 +227,12 @@ const PostCard = React.memo(function PostCard({
             />
           )}
           <PosterButton
-            label={post.saved ? 'saved' : 'save'}
+            label={saved ? 'saved' : 'save'}
             kind="plain"
             small
-            accessibilityState={{ selected: post.saved }}
+            accessibilityState={{ selected: saved }}
             style={{ minWidth: 84 }}
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-              api.toggleSave(post.track).then(
-                (saved) => slip(saved ? 'In your crate.' : 'Back on the shelf.'),
-                () => slip('Couldn’t save that. Try again.'),
-              );
-            }}
+            onPress={toggleSave}
           />
         </View>
 

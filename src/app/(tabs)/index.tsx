@@ -302,16 +302,10 @@ export default function NearbyScreen() {
           else if (link.kind === 'none') router.push({ pathname: '/send/[id]', params: { id: item.person.id, artist: item.track.artist } });
           else router.navigate('/inbox');
         }}
-        onToggleSave={() =>
-          api.toggleSave(item.track).then(
-            (saved) => slip(saved ? 'In your crate.' : 'Back on the shelf.'),
-            () => slip('Couldn’t save that. Try again.'),
-          )
-        }
         onOpenArtist={() => router.push({ pathname: '/artist/[name]', params: { name: item.track.artist, scope: homeCity } })}
       />
     ),
-    [api, homeCity, slip],
+    [homeCity],
   );
 
   if (!session?.me) return <Paper />;
