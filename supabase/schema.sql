@@ -643,10 +643,11 @@ language sql immutable as $$
 $$;
 
 -- Whether a city's posts and threads belong on a board: the GTA's, a whole state or province's, a whole country's,
--- or one city's.
+-- one city's, or everywhere.
 create or replace function app.in_scope(city text, scope text) returns boolean
 language sql immutable as $$
-  select case when scope = 'GTA' then city = any(app.scope_cities('GTA'))
+  select case when scope = 'World' then true
+              when scope = 'GTA' then city = any(app.scope_cities('GTA'))
               when scope = any(app.regions()) then app.city_region(city) = scope
               when app.country_code(scope) is not null
                 then (app.region_countries())[array_position(app.regions(), app.city_region(city))] = app.country_code(scope)
@@ -1655,7 +1656,7 @@ begin
   ) u;
 
   -- one city's room: how many threads the wider board around it has that this one doesn't
-  if not (p_scope = 'GTA' or p_scope = any(app.regions()) or app.country_code(p_scope) is not null) then
+  if not (p_scope in ('GTA', 'World') or p_scope = any(app.regions()) or app.country_code(p_scope) is not null) then
     select count(*)::integer into elsewhere from app.threads t
       where t.artist_key = k and t.city <> p_scope and app.in_scope(t.city, app.wider(p_scope)) and t.created_at <= at;
   end if;

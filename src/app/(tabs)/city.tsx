@@ -11,7 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { pushProfile } from '@/backend/sync';
 import { useApi, useLive, usePulse, useSession, type ArtistHeat, type CityPost } from '@/data';
 import { areaById, cities, REGION } from '@/data/areas';
-import { cityOf, countryOf, isWide, scopeName, scopesFor, widerOf } from '@/data/places';
+import { cityOf, countryOf, EVERYWHERE, isWide, scopeName, scopesFor, widerOf } from '@/data/places';
 import { ArtistSearch } from '@/ui/ArtistSearch';
 import { BracketStrip } from '@/ui/BracketStrip';
 import { HomePicker } from '@/ui/HomePicker';
@@ -346,7 +346,7 @@ export default function CityScreen() {
             </ScrollView>
 
             <Txt variant="small" tone="soft" style={{ marginTop: 12 }}>
-              {scope === countryOf(home)
+              {scope === EVERYWHERE || scope === countryOf(home)
                 ? `Every city in ${scopeName(scope)} on one board, so the smaller ones are never talking to themselves.`
                 : isWide(scope)
                   ? 'Every city around here on one board, so the smaller ones are never talking to themselves.'

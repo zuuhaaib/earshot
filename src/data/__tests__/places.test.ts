@@ -13,12 +13,13 @@ describe('home cities', () => {
   });
 
   test('boards: your city, the wider one, the whole country, and the GTA’s other cities in the GTA', () => {
-    expect(scopesFor('Austin, Texas')).toEqual(['Austin, Texas', 'Texas', 'United States']);
-    expect(scopesFor('Toronto').slice(0, 4)).toEqual(['Toronto', 'GTA', 'Canada', 'Vaughan']);
-    expect(scopesFor('Singapore, Singapore')).toEqual(['Singapore, Singapore', 'Singapore']); // one region is already all of it
+    expect(scopesFor('Austin, Texas')).toEqual(['Austin, Texas', 'Texas', 'United States', 'World']);
+    expect(scopesFor('Toronto').slice(0, 5)).toEqual(['Toronto', 'GTA', 'Canada', 'World', 'Vaughan']);
+    expect(scopesFor('Singapore, Singapore')).toEqual(['Singapore, Singapore', 'Singapore', 'World']); // one region is already all of it
     expect([scopeName('Canada'), scopeName('United States'), scopeName('United Kingdom')]).toEqual(['Canada', 'the United States', 'the United Kingdom']);
     expect([inScope('Vaughan', 'Canada'), inScope('Ottawa, Ontario', 'Canada'), inScope('Austin, Texas', 'Canada'), inScope('Leeds, England', 'United Kingdom')]).toEqual([true, true, false, true]);
     expect([isWide('Canada'), isWide('Norway'), isWide('Oslo, Oslo')]).toEqual([true, true, false]);
+    expect([inScope('Toronto', 'World'), inScope('Oslo, Oslo', 'World'), isWide('World'), scopeName('World')]).toEqual([true, true, true, 'the world']);
     expect(widerOf('Ottawa, Ontario')).toBe('Ontario');
     expect([scopeName('GTA'), scopeName('Texas'), scopeName('Austin, Texas')]).toEqual(['the GTA', 'Texas', 'Austin']);
     expect([inScope('Dallas, Texas', 'Texas'), inScope('Portland, Maine', 'Portland, Oregon'), inScope('Toronto', 'Ontario')]).toEqual([true, false, true]);
