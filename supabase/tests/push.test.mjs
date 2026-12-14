@@ -200,9 +200,18 @@ describe('likes on city posts', () => {
     await like(true);
     await like(true);
     assert.deepEqual(await seen(), [[1, true]]);
-    assert.deepEqual(await pushes(api), [[TOKEN_A, 'Ben Ito liked your post', 'Not by Big Thief', '/city']]);
+    assert.deepEqual(await pushes(api), [[TOKEN_A, 'Ben Ito liked your post', 'Not by Big Thief', `/city?post=${id}`]]);
+    const who = async () => (await api.rpc('get_post_likes', { p_post: id }))?.people.map((p) => p.id);
+    assert.equal(await who(), undefined, 'only the author gets to see who');
+    await api.as(anna);
+    assert.deepEqual(await who(), [ben]);
+    assert.equal(await api.rpc('get_post_likes', { p_post: 'x' }), null);
+    await api.as(ben);
     await like(false);
     assert.deepEqual(await seen(), [[0, false]]);
+    await api.as(anna);
+    assert.deepEqual(await who(), [], 'a like taken back is gone');
+    await api.as(ben);
     await like(true);
     assert.deepEqual(await pushes(api), [], 'taking it back and liking again is not news');
 
@@ -227,6 +236,8 @@ describe('likes on city posts', () => {
     await api.as(anna);
     await api.rpc('block_person', { p_person: ben });
     assert.deepEqual(await seen(), [[8, false]]);
+    assert.equal((await who()).length, 8);
+    assert.ok(!(await who()).includes(ben));
     await api.as(ben);
     assert.equal(await api.fails('like_post', { p_post: id, p_on: true }), 'no-such-post');
 

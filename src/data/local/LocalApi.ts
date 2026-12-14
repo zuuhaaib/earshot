@@ -32,6 +32,7 @@ import type {
   ChatMessage,
   ChatSummary,
   CityFeed,
+  PostLikes,
   CityPost,
   Inbox,
   Link,
@@ -1274,6 +1275,18 @@ export class LocalApi implements EarshotApi, SimHost {
       this.db.run(on ? 'INSERT OR IGNORE INTO post_likes (post_id, user_id) VALUES (?, ?)' : 'DELETE FROM post_likes WHERE post_id = ? AND user_id = ?', [Number(postId), me]),
     );
     this.emit('city');
+  }
+
+  async getPostLikes(postId: string): Promise<PostLikes | null> {
+    const me = await this.meId();
+    const [post] = await this.db.all<TrackRow & { note: string; city: string; posted_at: number }>(
+      `SELECT ${TRACK_COLS}, p.note, p.city, p.created_at AS posted_at FROM posts p JOIN tracks t ON t.id = p.track_id WHERE p.id = ? AND p.user_id = ?`,
+      [Number(postId), me],
+    );
+    if (!post) return null;
+    const people = await this.db.all<UserRow>('SELECT u.* FROM post_likes l JOIN users u ON u.id = l.user_id WHERE l.post_id = ? ORDER BY l.rowid DESC', [Number(postId)]);
+    const hidden = await this.blockedIds(me);
+    return { note: post.note, city: post.city, postedAt: post.posted_at, track: toTrack(post), people: people.filter((p) => !hidden.has(p.id)).map(toPerson) };
   }
 
   async setHomeCity(city: string): Promise<void> {

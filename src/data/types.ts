@@ -286,6 +286,9 @@ export type CityPost = {
   liked: boolean;
 };
 
+/** One of your own posts, with everyone who likes it, latest first. */
+export type PostLikes = Pick<CityPost, 'note' | 'city' | 'postedAt' | 'track'> & { people: Person[] };
+
 /** An artist a city has been posting and playing lately. */
 export type ArtistHeat = { artist: string; posts: number; plays: number; artworkUrl: string };
 

@@ -103,7 +103,10 @@ export function usePush(userId: string | null) {
     if (!userId || Platform.OS === 'web') return;
     const open = (response: Notifications.NotificationResponse) => {
       const url = response.notification.request.content.data?.url;
-      if (typeof url === 'string' && url.startsWith('/')) router.push(url as Href);
+      if (typeof url !== 'string' || !url.startsWith('/')) return;
+      // likes are sent as a city link so versions without the likes screen still open somewhere
+      const post = /^\/city\?post=(\d+)$/.exec(url)?.[1];
+      router.push((post ? `/likes/${post}` : url) as Href);
     };
     // the app was opened by tapping one
     Notifications.getLastNotificationResponseAsync()

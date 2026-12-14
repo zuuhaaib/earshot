@@ -83,6 +83,7 @@ export default function RootLayout() {
                 <Stack.Screen name="bracket" options={{ animation: 'slide_from_right' }} />
                 <Stack.Screen name="invite" options={{ animation: 'fade', gestureEnabled: false }} />
                 <Stack.Screen name="thread/[id]" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="likes/[id]" options={{ animation: 'slide_from_right' }} />
                 <Stack.Screen name="new-thread" options={{ presentation: 'modal' }} />
                 <Stack.Screen name="login" options={{ presentation: 'modal' }} />
                 <Stack.Screen name="password" options={{ presentation: 'modal' }} />

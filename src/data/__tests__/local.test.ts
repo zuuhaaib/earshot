@@ -707,6 +707,10 @@ describe('city', () => {
     await api.likePost(id, true);
     await api.likePost(id, true);
     expect((await api.getCityFeed('Vaughan')).posts[0]).toMatchObject({ likes: 1, liked: true });
+    expect(await api.getPostLikes(id)).toBeNull(); // only the author sees who
+    await api.logIn('test.person', PW);
+    expect(await api.getPostLikes(id)).toMatchObject({ note: 'for the 400 northbound', people: [{ id: 'maren' }] });
+    await api.signIn('maren');
     await api.likePost(id, false);
     expect((await api.getCityFeed('Vaughan')).posts[0]).toMatchObject({ likes: 0, liked: false });
 

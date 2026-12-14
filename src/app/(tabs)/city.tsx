@@ -76,7 +76,7 @@ function Chart({ scope, trending, onOpen }: { scope: string; trending: ArtistHea
   );
 }
 
-/** The heart on a post: tap to like. On your own it only counts, and stays away until there's something to count. */
+/** The heart on a post: tap to like. On your own it opens who liked it, and stays away until somebody has. */
 function LikeHeart({ post }: { post: CityPost }) {
   const api = useApi();
   const slip = useSlip();
@@ -108,10 +108,9 @@ function LikeHeart({ post }: { post: CityPost }) {
 
   return (
     <Pressable
-      onPress={tap}
-      disabled={post.mine}
-      accessibilityRole={post.mine ? 'text' : 'button'}
-      accessibilityLabel={post.mine ? likes : `Like ${post.person.name}’s post. ${likes}`}
+      onPress={post.mine ? () => router.push({ pathname: '/likes/[id]', params: { id: post.id } }) : tap}
+      accessibilityRole="button"
+      accessibilityLabel={post.mine ? `${likes}. See who` : `Like ${post.person.name}’s post. ${likes}`}
       accessibilityState={post.mine ? undefined : { selected: liked }}
       hitSlop={10}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 38, paddingLeft: 6 }}
@@ -127,7 +126,11 @@ function LikeHeart({ post }: { post: CityPost }) {
           />
         </Svg>
       </Animated.View>
-      {count ? <Txt variant="titleSm">{String(count)}</Txt> : null}
+      {count ? (
+        <Txt variant="titleSm" style={post.mine && { textDecorationLine: 'underline' }}>
+          {String(count)}
+        </Txt>
+      ) : null}
     </Pressable>
   );
 }

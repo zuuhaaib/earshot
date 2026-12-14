@@ -18,6 +18,7 @@ import type {
   Chat,
   ChartEntry,
   CityFeed,
+  PostLikes,
   Inbox,
   Link,
   Invite,
@@ -183,6 +184,8 @@ export interface EarshotApi {
   removePost(postId: string): Promise<void>;
   /** Like someone else's post, or take it back. The author is told who liked it. */
   likePost(postId: string, on: boolean): Promise<void>;
+  /** One of your own posts and who likes it. Null if it's gone, or isn't yours. */
+  getPostLikes(postId: string): Promise<PostLikes | null>;
   /** Move home. Your city feed changes; where your phone is does not come into it. */
   setHomeCity(city: string): Promise<void>;
 

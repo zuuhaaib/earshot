@@ -23,6 +23,7 @@ import type {
   Chat,
   ChartEntry,
   CityFeed,
+  PostLikes,
   Inbox,
   Link,
   Invite,
@@ -430,6 +431,9 @@ export class CloudApi implements EarshotApi {
   }
   likePost(postId: string, on: boolean) {
     return this.write<void>('like_post', { p_post: postId, p_on: on }, 'city');
+  }
+  getPostLikes(postId: string) {
+    return this.read<PostLikes | null>('get_post_likes', { p_post: postId });
   }
   setHomeCity(city: string) {
     return this.write<void>('set_home_city', { p_city: city }, 'session', 'room', 'city');

@@ -1745,10 +1745,26 @@ begin
     if first_time and (select notify_likes from app.profiles where id = po.user_id)
        and (select count(*) from app.post_likes l where l.post_id = po.id and l.created_at > at - 3600000) <= 5 then
       perform app.push(po.user_id, (select name from app.profiles where id = v) || ' liked your post',
-        (select t.title || ' by ' || t.artist from app.tracks t where t.id = po.track_id), '/city');
+        (select t.title || ' by ' || t.artist from app.tracks t where t.id = po.track_id), '/city?post=' || po.id);
     end if;
   end if;
   perform app.tell('person:' || po.user_id, 'city'); -- only the author's screen updates at once
+end $$;
+
+-- One of your own posts and who likes it, latest first. Null for anyone else's: only the author gets to know who.
+create or replace function public.get_post_likes(p_post text) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare v text := app.need_me(); po app.posts;
+begin
+  if p_post ~ '^\d{1,18}$' then select * into po from app.posts where id = p_post::bigint and user_id = v; end if;
+  if po.id is null then return null; end if;
+  return jsonb_build_object('note', po.note, 'city', po.city, 'postedAt', po.created_at,
+    'track', (select app.track_json(t) from app.tracks t where t.id = po.track_id),
+    -- shortcut: the latest 200, page it when a post gets more
+    'people', (select coalesce(jsonb_agg(app.person_json(u) order by x.created_at desc, u.id), '[]'::jsonb)
+               from (select * from app.post_likes l where l.post_id = po.id and l.liked and not app.blocked(v, l.user_id)
+                     order by l.created_at desc, l.user_id limit 200) x
+               join app.profiles u on u.id = x.user_id));
 end $$;
 
 -- ---------------------------------------------------------------------------
