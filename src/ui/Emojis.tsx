@@ -2,7 +2,7 @@
  * Emoji reactions: the row that floats above a held message, and the full picker behind its +, where the six in the row
  * can be swapped for ones you prefer. The first of the six is also what a double tap sends.
  */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { FlatList, Pressable, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { colors } from '@/theme';
@@ -58,6 +58,8 @@ export function EmojiBar({ picked, onPick, onMore }: { picked?: string; onPick: 
 }
 
 const COLUMNS = 7;
+/** About how long the card takes to slide up (slideIn in Sheet.tsx). Drawing the list during it makes it stutter. */
+const SLIDE_MS = 320;
 
 export function EmojiPicker({ onPick, onClose }: { onPick: (emoji: string) => void; onClose: () => void }) {
   const [row, setRow] = useState(myReactions);
@@ -65,6 +67,11 @@ export function EmojiPicker({ onPick, onClose }: { onPick: (emoji: string) => vo
   const [search, setSearch] = useState('');
   const found = findEmojis(search);
   const editing = place !== null;
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(true), SLIDE_MS);
+    return () => clearTimeout(t);
+  }, []);
 
   const choose = (emoji: string) => {
     if (place === null) return onPick(emoji);
@@ -108,19 +115,22 @@ export function EmojiPicker({ onPick, onClose }: { onPick: (emoji: string) => vo
       />
       <FlatList
         style={{ flex: 1 }}
-        data={found}
+        data={settled ? found : []}
         numColumns={COLUMNS}
         keyExtractor={(e) => e}
         renderItem={({ item }) => <Key emoji={item} label={item} onPress={() => choose(item)} style={{ width: `${100 / COLUMNS}%` }} />}
         getItemLayout={(_, i) => ({ length: 46, offset: 46 * i, index: i })}
-        initialNumToRender={12}
+        initialNumToRender={7}
+        maxToRenderPerBatch={4}
+        windowSize={7}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        automaticallyAdjustKeyboardInsets
         ListEmptyComponent={
-          <Txt variant="small" tone="soft" center style={{ marginTop: 20 }}>
-            Nothing by that name. You can type the emoji itself.
-          </Txt>
+          settled ? (
+            <Txt variant="small" tone="soft" center style={{ marginTop: 20 }}>
+              Nothing by that name. You can type the emoji itself.
+            </Txt>
+          ) : undefined
         }
       />
       <InkLink label="never mind" onPress={onClose} style={{ alignSelf: 'center', marginTop: 8 }} />
