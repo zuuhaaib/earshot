@@ -123,6 +123,21 @@ describe('deleting a chat (phone-only data)', () => {
     await api.signOut();
     await api.signIn(me.id);
     expect((await api.getInbox()).chats.map((c) => [c.id, c.unread])).toEqual([[sent.id, 1]]);
+
+    // reactions: one each, changed or taken back, and gone with the message
+    await api.sendMessage(sent.id, 'finally');
+    const last = async () => (await api.getChat(sent.id))!.messages.at(-1)!;
+    const { id } = await last();
+    await api.reactToMessage(id, '🔥');
+    await api.reactToMessage(id, '😂');
+    expect((await last()).reactions).toEqual([{ fromId: me.id, emoji: '😂' }]);
+    await api.reactToMessage(id, null);
+    expect((await last()).reactions).toEqual([]);
+    await api.reactToMessage(id, '🔥');
+    await api.sendMessage(sent.id, 'replying', id);
+    expect((await last()).replyTo).toBe(id);
+    await api.unsendMessage(id);
+    await expect(api.reactToMessage(id, '🔥')).rejects.toThrow('no-such-message');
   });
 
   it('refuses a chat that is not yours', async () => {

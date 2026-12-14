@@ -151,7 +151,7 @@ export default function EditRoom() {
         await api.updateProfile(profile);
         pushProfile(api); // and to the backend, if this account lives there
       }
-      await api.saveRoom(room, draft.added);
+      await api.saveRoom(room, draft.added, draft.signedUpTo);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       slip('Saved. It looks like you live here now.');
       roomDraft.clear();

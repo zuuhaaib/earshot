@@ -395,6 +395,30 @@ describe('rooms', () => {
     assert.equal(entries[0].fromId, v1);
     assert.equal(entries[0].why, 'no, this one');
   });
+
+  test('saving a room keeps notes signed while it was being edited, and still lets one be torn out', async () => {
+    const api = await freshDb({ seed: false });
+    const me = await api.signUp();
+    const sign = async (who, why) => {
+      await api.clock.advance(MIN);
+      await api.as(who);
+      await api.rpc('sign_guestbook', { p_person: me, p_track: track('t1'), p_why: why });
+      await api.as(me);
+    };
+    const [a, b, c] = [await api.signUp({ handle: 'aa' }), await api.signUp({ handle: 'bb' }), await api.signUp({ handle: 'cc' })];
+    const read = async () => (await api.rpc('get_room', { p_person: me })).room;
+    const notes = async () => (await read()).sections.find((s) => s.kind === 'guestbook').entries.map((e) => e.why);
+    await sign(a, 'stays');
+    await sign(b, 'torn out');
+
+    const room = await read();
+    const signedUpTo = Math.max(...room.sections.find((s) => s.kind === 'guestbook').entries.map((e) => e.at));
+    const sections = room.sections.map((s) => (s.kind === 'guestbook' ? { ...s, entries: s.entries.filter((e) => e.fromId !== b) } : s));
+    await sign(c, 'signed while editing');
+    await api.rpc('save_room', { p_room: { ...room, sections, signedUpTo }, p_tracks: [] });
+    assert.deepEqual(await notes(), ['signed while editing', 'stays']);
+    assert.equal((await read()).signedUpTo, undefined, 'not stored');
+  });
 });
 
 describe('city', () => {

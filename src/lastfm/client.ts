@@ -6,7 +6,7 @@
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { FunctionsHttpError } from '@supabase/supabase-js';
-import { backendClient, callServer } from '@/backend/accounts';
+import { backendClient, callServer, serverIsSetUp } from '@/backend/accounts';
 import { cloudConfigured } from '@/backend/config';
 import { LASTFM_API, LASTFM_API_KEY, LASTFM_FUNCTION } from './config';
 import { cleanUsername, looksLikeUsername, readProblem, readRecent, readUser, type LastfmPlaying, type LastfmProblem } from './match';
@@ -33,19 +33,22 @@ async function save(userId: string, username: string | null) {
   if (Platform.OS === 'web') {
     if (username) globalThis.localStorage?.setItem(key, username);
     else globalThis.localStorage?.removeItem(key);
-    return;
-  }
-  if (username) await SecureStore.setItemAsync(key, username);
+  } else if (username) await SecureStore.setItemAsync(key, username);
   else await SecureStore.deleteItemAsync(key);
-  await tellServer(username);
 }
 
+const onServer = async () => cloudConfigured() && (await serverIsSetUp());
+let changes = 0;
+
 /**
- * Tell earshot's server which Last.fm username to follow while the app is closed (null: stop).
- * Quietly does nothing without a backend or a server login (a phone-only account).
+ * Change the link (null: unlink). earshot's server follows it while the app is closed, so it has to agree first:
+ * if it can't be reached this throws and nothing changes, rather than saying "unlinked" while it carries on.
  */
-export async function tellServer(username: string | null): Promise<void> {
-  if (cloudConfigured()) await callServer('set_lastfm', { p_user: username }).catch(() => {});
+async function change(userId: string, username: string | null) {
+  changes++;
+  if (await onServer()) await callServer('set_lastfm', { p_user: username });
+  changes++;
+  await save(userId, username);
 }
 
 /** Ask through earshot's server, which holds the key. Throws 'not-deployed' if the function isn't there yet. */
@@ -91,8 +94,23 @@ async function ask(method: string, username: string, extra: Record<string, strin
   return json;
 }
 
-/** The Last.fm username this account is linked to, or null. */
-export const connectedAs = (userId: string) => load(userId);
+/**
+ * The Last.fm username this account is linked to, or null. The server's answer wins, so unlinking on one phone
+ * unlinks the others; this phone's own copy is for when the server can't say.
+ */
+export async function connectedAs(userId: string): Promise<string | null> {
+  const here = await load(userId);
+  if (!(await onServer())) return here;
+  const before = changes;
+  try {
+    const there = (await callServer('get_lastfm')) as string | null;
+    if (changes !== before) return load(userId); // linked or unlinked while we were asking
+    if (there !== here) await save(userId, there);
+    return there;
+  } catch {
+    return here; // offline, or a server that can't say yet
+  }
+}
 
 /** Link a Last.fm username, after checking it exists and its listening can be read. Resolves to the name as Last.fm spells it. */
 export async function connect(userId: string, raw: string): Promise<string> {
@@ -100,13 +118,13 @@ export async function connect(userId: string, raw: string): Promise<string> {
   if (!looksLikeUsername(wanted)) throw new LastfmError('bad-username');
   const name = readUser(await ask('user.getinfo', wanted)) ?? wanted;
   await ask('user.getrecenttracks', name, { limit: '1' }); // fails here if they keep their listening private
-  await save(userId, name);
+  await change(userId, name);
   return name;
 }
 
-/** Forget this account's Last.fm username. Nothing else was ever kept. */
+/** Forget this account's Last.fm username. Nothing else was ever kept. Throws if the server couldn't be told. */
 export async function disconnect(userId: string): Promise<void> {
-  await save(userId, null);
+  await change(userId, null);
 }
 
 /** What that Last.fm user has on right now, or null. Throws `LastfmError` if it can't be read. */

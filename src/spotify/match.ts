@@ -44,15 +44,17 @@ export function readPlaying(json: unknown): SpotifyPlaying | null {
   };
 }
 
-const norm = (s: string) =>
-  s
+const norm = (s: string) => {
+  const bare = s
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '') // accents
     .toLowerCase()
     .replace(/\(.*?\)|\[.*?\]/g, ' ') // "(Remastered 2011)", "[Live]"
     .replace(/\s-\s.*$/, ' ') // " - 2011 Remaster"
-    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ') // letters of any alphabet stay
     .trim();
+  return bare || s.trim().toLowerCase(); // an artist called "!!!" is still somebody
+};
 
 /**
  * Find the same song among results from earshot's own music source, so it has

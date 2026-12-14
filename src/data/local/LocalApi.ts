@@ -33,7 +33,6 @@ import type {
   ChatSummary,
   CityFeed,
   CityPost,
-  GuestbookEntry,
   Inbox,
   Link,
   Invite,
@@ -978,18 +977,30 @@ export class LocalApi implements EarshotApi, SimHost {
     )[0];
     if (!opener) return null;
     if ((await this.blockedIds(me)).has(opener.from.id === me ? opener.to.id : opener.from.id)) return null;
-    const rows = await this.db.all<{ id: number; from_id: string; body: string | null; track_id: string | null; created_at: number }>(
+    const rows = await this.db.all<{ id: number; from_id: string; body: string | null; track_id: string | null; created_at: number; reply_to: number | null }>(
       'SELECT * FROM messages WHERE request_id = ? AND created_at > ? ORDER BY created_at ASC, id ASC',
       [Number(chatId), await this.hiddenAt(Number(chatId), me)],
     );
+    const reactions = await this.db.all<{ message_id: number; user_id: string; emoji: string }>(
+      'SELECT r.* FROM message_reactions r JOIN messages m ON m.id = r.message_id WHERE m.request_id = ? ORDER BY r.rowid',
+      [Number(chatId)],
+    );
     const messages: ChatMessage[] = [];
     for (const m of rows) {
-      messages.push({ id: String(m.id), fromId: m.from_id, body: m.body, track: await this.trackById(m.track_id), sentAt: m.created_at });
+      messages.push({
+        id: String(m.id),
+        fromId: m.from_id,
+        body: m.body,
+        track: await this.trackById(m.track_id),
+        sentAt: m.created_at,
+        replyTo: m.reply_to ? String(m.reply_to) : null,
+        reactions: reactions.filter((r) => r.message_id === m.id).map((r) => ({ fromId: r.user_id, emoji: r.emoji })),
+      });
     }
     return { id: chatId, other: opener.from.id === me ? opener.to : opener.from, opener, messages };
   }
 
-  private async say(chatId: string, fromId: string, body: string) {
+  private async say(chatId: string, fromId: string, body: string, replyTo?: string) {
     const at = this.now();
     await this.write(async () => {
       const ok = await this.db.all(
@@ -997,11 +1008,13 @@ export class LocalApi implements EarshotApi, SimHost {
         [Number(chatId), fromId, fromId],
       );
       if (!ok.length) throw new Error('That chat is not open.');
-      await this.db.run('INSERT INTO messages (request_id, from_id, body, created_at) VALUES (?, ?, ?, ?)', [
+      await this.db.run('INSERT INTO messages (request_id, from_id, body, created_at, reply_to) VALUES (?, ?, ?, ?, (SELECT id FROM messages WHERE id = ? AND request_id = ?))', [
         Number(chatId),
         fromId,
         body,
         at,
+        Number(replyTo ?? 0),
+        Number(chatId),
       ]);
       await this.markRead(chatId, fromId, at);
     });
@@ -1014,10 +1027,25 @@ export class LocalApi implements EarshotApi, SimHost {
     this.emit('inbox');
   }
 
-  async sendMessage(chatId: string, body: string): Promise<void> {
+  async reactToMessage(messageId: string, emoji: string | null): Promise<void> {
+    const me = await this.meId();
+    const inMyChat = await this.db.all(
+      "SELECT 1 FROM messages m JOIN requests q ON q.id = m.request_id WHERE m.id = ? AND q.status = 'accepted' AND (q.from_id = ? OR q.to_id = ?)",
+      [Number(messageId), me, me],
+    );
+    if (!inMyChat.length) throw new Error('no-such-message');
+    await this.write(() =>
+      emoji
+        ? this.db.run('INSERT OR REPLACE INTO message_reactions (message_id, user_id, emoji) VALUES (?, ?, ?)', [Number(messageId), me, emoji])
+        : this.db.run('DELETE FROM message_reactions WHERE message_id = ? AND user_id = ?', [Number(messageId), me]),
+    );
+    this.emit('inbox');
+  }
+
+  async sendMessage(chatId: string, body: string, replyTo?: string): Promise<void> {
     const text = body.trim();
     if (!text) return;
-    await this.say(chatId, await this.meId(), text);
+    await this.say(chatId, await this.meId(), text, replyTo);
   }
 
   /** Phone-only earshot sends no notifications, so there's nothing to mute. */
@@ -1571,19 +1599,18 @@ export class LocalApi implements EarshotApi, SimHost {
     return { person, room, tracks, people, mine: me === personId };
   }
 
-  async saveRoom(room: Room, tracks: Track[] = []): Promise<void> {
+  async saveRoom(room: Room, tracks: Track[] = [], signedUpTo = Infinity): Promise<void> {
     const me = await this.meId();
     if (room.personId !== me) throw new Error('You can only decorate your own room.');
-    // The guestbook belongs to its signers: keep what's stored unless the owner removed an entry.
+    // The guestbook belongs to its signers: keep what's stored unless the owner removed an entry they'd seen.
     const stored = await this.loadRoom(me);
-    const signed = new Map<string, GuestbookEntry>();
-    stored?.sections.forEach((s) => s.kind === 'guestbook' && s.entries.forEach((e) => signed.set(e.fromId, e)));
+    const signed = stored?.sections.flatMap((s) => (s.kind === 'guestbook' ? s.entries : [])) ?? [];
     const clean: Room = {
       personId: me,
       theme: room.theme,
       sections: room.sections.map((s) => {
         if (s.kind === 'recent') return { ...s, trackIds: [] }; // derived from listening, never stored
-        if (s.kind === 'guestbook') return { ...s, entries: s.entries.filter((e) => signed.has(e.fromId)).map((e) => signed.get(e.fromId)!) };
+        if (s.kind === 'guestbook') return { ...s, entries: signed.filter((e) => (e.at ?? 0) > signedUpTo || s.entries.some((x) => x.fromId === e.fromId)) };
         return s;
       }),
     };

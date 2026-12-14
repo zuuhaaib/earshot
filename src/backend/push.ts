@@ -9,7 +9,7 @@ import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
 import { router, type Href } from 'expo-router';
-import { callServer, setPushToken } from './accounts';
+import { callServer, onLogOut } from './accounts';
 import { cloudConfigured } from './config';
 
 if (Platform.OS !== 'web') {
@@ -37,14 +37,41 @@ const channel = () =>
     ? Notifications.setNotificationChannelAsync('default', { name: 'Songs and messages', importance: AndroidImportance.HIGH })
     : Promise.resolve(null);
 
+// The address this phone gave the server. Kept between launches, so logging out can always take it back.
+const KEY = 'earshot.push';
+const reachMe = (token: string) => callServer('register_push_token', { p_token: token });
+
 /** Tell the server how to reach this phone, for whoever is logged in. */
 async function register() {
   await channel();
+  // Claim the known address before switching this phone's notifications back on: if the last account logged out
+  // offline, the server still thinks it's theirs, and their messages would land here.
+  const known = localStorage.getItem(KEY);
+  if (known) await reachMe(known);
   const projectId = Constants.expoConfig?.extra?.eas?.projectId as string | undefined;
   const { data } = await Notifications.getExpoPushTokenAsync({ projectId });
-  await callServer('register_push_token', { p_token: data });
-  setPushToken(data);
+  if (data === known) return;
+  localStorage.setItem(KEY, data);
+  await reachMe(data);
 }
+
+/**
+ * Logging out: the server stops sending here. If it can't be told (offline), the phone itself stops listening until
+ * someone logs in again.
+ */
+async function stopPush() {
+  if (!pushSupported()) return;
+  const known = localStorage.getItem(KEY);
+  try {
+    if (!known) throw new Error('no address on record');
+    await callServer('forget_push_token', { p_token: known });
+    localStorage.removeItem(KEY);
+  } catch {
+    await Notifications.setAutoServerRegistrationEnabledAsync(false); // or it switches itself back on next launch
+    await Notifications.unregisterForNotificationsAsync();
+  }
+}
+onLogOut(stopPush);
 
 /** Show the system prompt, and register if the answer is yes. Resolves to whether notifications are now on. */
 export async function turnOnPush(): Promise<boolean> {

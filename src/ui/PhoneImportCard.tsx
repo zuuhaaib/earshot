@@ -56,7 +56,7 @@ export function PhoneImportCard() {
       if (!me) return;
       // The room, minus the guestbook (those entries were signed by this phone's test residents) and with your id on it.
       const sections = found.room.sections.map((s) => (s.kind === 'guestbook' ? { ...s, entries: [] } : s));
-      await api.saveRoom({ personId: me.id, theme: found.room.theme, sections }, found.tracks);
+      await api.saveRoom({ personId: me.id, theme: found.room.theme, sections }, found.tracks, 0); // 0: keep every note already in your new room
       const have = new Set((await api.getCrate()).map((t) => t.id));
       for (const t of found.crate) if (!have.has(t.id)) await api.toggleSave(t);
       if ((found.tagline || found.bio) && !me.tagline && !me.bio) {

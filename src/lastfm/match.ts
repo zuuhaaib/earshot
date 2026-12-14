@@ -71,7 +71,7 @@ export function readUser(json: unknown): string | null {
  * card with no sleeve isn't worth putting up.
  */
 export function toLastfmTrack(playing: LastfmPlaying, candidates: Track[]): Track | null {
-  const id = `lastfm:${playing.key.replace(/[^a-z0-9|]+/g, '-')}`;
+  const id = `lastfm:${playing.key.replace(/[^\p{L}\p{M}\p{N}|]+/gu, '-')}`;
   const track = toTrack({ spotifyId: id, title: playing.title, artist: playing.artist, album: playing.album, year: null, artworkUrl: playing.artworkUrl }, candidates);
   if (!track.id.startsWith('spotify:')) return track; // found in the music source
   if (!playing.artworkUrl) return null;

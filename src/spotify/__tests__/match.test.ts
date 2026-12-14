@@ -58,6 +58,13 @@ describe('finding the same song in earshot’s own catalogue', () => {
     expect(toTrack({ ...playing, title: 'Sinnerman', artist: 'Nina Simone' }, [itunes('9', 'Nina Simone', 'Sinnerman (Live In New York/1965)')]).id).toBe('itunes:9');
   });
 
+  it('keeps songs in other alphabets apart', () => {
+    const on = (artist: string, title: string) => ({ ...playing, artist, title });
+    expect(toTrack(on('فيروز', 'نسم علينا الهوا'), [itunes('1', 'Adele', 'Hello')]).id).toBe('spotify:sp1');
+    expect(toTrack(on('宇多田ヒカル', '光'), [itunes('1', '宇多田ヒカル', '初恋'), itunes('2', '宇多田ヒカル', '光')]).id).toBe('itunes:2');
+    expect(toTrack(on('!!!', 'Must Be the Moon'), [itunes('1', 'Adele', 'Must Be the Moon')]).id).toBe('spotify:sp1');
+  });
+
   it('falls back to Spotify’s own details, without a preview, when nothing matches', () => {
     const lone = toTrack(playing, [itunes('1', 'Some Covers Band', 'Not')]);
     expect(lone).toMatchObject({ id: 'spotify:sp1', title: 'Not - 2019 Remaster', artist: 'Big Thief', previewUrl: null, artworkUrl: 'https://img/large' });

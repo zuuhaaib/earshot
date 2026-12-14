@@ -17,6 +17,8 @@ export type Draft = {
   people: Record<string, Person>;
   /** Tracks picked in this session, which need saving alongside the room. */
   added: Track[];
+  /** When the newest guestbook note in it was signed: anything later arrived while you were editing. */
+  signedUpTo: number;
   dirty: boolean;
 };
 
@@ -27,7 +29,8 @@ const tell = () => listeners.forEach((l) => l());
 export const roomDraft = {
   get: () => draft,
   begin(view: RoomView) {
-    draft = { room: view.room, tracks: { ...view.tracks }, people: view.people, added: [], dirty: false };
+    const signed = view.room.sections.flatMap((s) => (s.kind === 'guestbook' ? s.entries.map((e) => e.at ?? 0) : []));
+    draft = { signedUpTo: Math.max(0, ...signed), room: view.room, tracks: { ...view.tracks }, people: view.people, added: [], dirty: false };
     tell();
   },
   /** Change the room. `change` gets the current room and returns the next one. */

@@ -50,8 +50,12 @@ export function LastfmCard({ userId }: { userId: string }) {
       return;
     }
     setSure(false);
-    await disconnectLastfm(userId);
-    slip('Last.fm unlinked.');
+    try {
+      await disconnectLastfm(userId);
+      slip('Last.fm unlinked.');
+    } catch {
+      slip('That didn’t unlink, so Last.fm is still on. Try again when you’re online.');
+    }
   };
 
   const on = lastfm.status === 'on';

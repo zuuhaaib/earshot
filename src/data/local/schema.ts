@@ -194,6 +194,24 @@ export const migrations: string[] = [
     PRIMARY KEY (post_id, user_id)
   );
   `,
+
+  // 11: emoji reactions to messages. They go when the message does.
+  `
+  CREATE TABLE message_reactions (
+    message_id INTEGER NOT NULL,
+    user_id TEXT NOT NULL,
+    emoji TEXT NOT NULL,
+    PRIMARY KEY (message_id, user_id)
+  );
+  CREATE TRIGGER message_reactions_go AFTER DELETE ON messages BEGIN
+    DELETE FROM message_reactions WHERE message_id = OLD.id;
+  END;
+  `,
+
+  // 12: replying to one message in a chat.
+  `
+  ALTER TABLE messages ADD COLUMN reply_to INTEGER;
+  `,
 ];
 
-export const ALL_TABLES = ['post_likes', 'chat_hides', 'reports', 'blocks', 'replies', 'threads', 'posts', 'rooms', 'chat_reads', 'messages', 'requests', 'presence', 'saves', 'plays', 'tracks', 'users', 'meta'];
+export const ALL_TABLES = ['message_reactions', 'post_likes', 'chat_hides', 'reports', 'blocks', 'replies', 'threads', 'posts', 'rooms', 'chat_reads', 'messages', 'requests', 'presence', 'saves', 'plays', 'tracks', 'users', 'meta'];

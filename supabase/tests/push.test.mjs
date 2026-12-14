@@ -296,6 +296,116 @@ describe('bracket notifications', () => {
   });
 });
 
+describe('reactions to messages', () => {
+  test('one each, seen by both, told once, quiet when muted or blocked, and only in your own chats', async () => {
+    const { api, anna, ben } = await twoPhones();
+    await api.as(anna);
+    const chat = (await api.rpc('send_song', { p_to: ben, p_track: track('t1'), p_note: null })).id;
+    await api.as(ben);
+    await api.rpc('answer_song', { p_request: chat, p_accept: true });
+    await api.rpc('send_message', { p_chat: chat, p_body: 'this one rules' });
+    await api.clock.advance(MIN);
+    await api.rpc('send_message', { p_chat: chat, p_body: 'so does this' });
+    const messages = async () => (await api.rpc('get_chat', { p_chat: chat })).messages;
+    const on = async () => (await messages()).map((m) => m.reactions.map((r) => [r.fromId, r.emoji]));
+    const [one, two] = (await messages()).map((m) => m.id);
+    const react = (id, e) => api.rpc('react_to_message', { p_message: id, p_emoji: e });
+    await api.as(anna);
+    await api.rpc('mark_chat_read', { p_chat: chat });
+    await api.as(ben);
+    await api.rpc('mark_chat_read', { p_chat: chat });
+    await pushes(api);
+
+    await api.as(anna);
+    await react(one, '🔥');
+    assert.deepEqual(await pushes(api), [[TOKEN_B, 'Anna Lee', 'Reacted 🔥 to “this one rules”', `/chat/${chat}`]]);
+    await react(one, '❤️');
+    await react(one, null);
+    assert.deepEqual(await on(), [[], []]);
+    await react(one, '😂');
+    await react(two, '👍');
+    assert.deepEqual(await pushes(api), [], 'changing your mind is not news, and a burst buzzes once');
+    await api.as(ben);
+    await react(one, '👍');
+    assert.deepEqual(await pushes(api), [], 'reacting to your own message tells nobody');
+    assert.deepEqual(await on(), [[[anna, '😂'], [ben, '👍']], [[anna, '👍']]]);
+    assert.equal((await api.rpc('get_inbox')).chats[0].unread, 0, 'a reaction is not an unread message');
+
+    await api.as(anna);
+    for (const e of ['🥹', '🇨🇦', '❤️‍🔥', '👍🏽', '🤷🏾‍♀️', '1️⃣', '☀️', '🏴󠁧󠁢󠁳󠁣󠁴󠁿', '❤️']) assert.equal(await api.fails('react_to_message', { p_message: one, p_emoji: e }), null, e);
+    for (const e of ['a word', '', 'a', '1', '🔥🔥', '🔥 ', '👍!', 'ok🔥', '🇨', '日', '\u200d']) assert.equal(await api.fails('react_to_message', { p_message: one, p_emoji: e }), 'bad-emoji', e);
+    await api.signUp({ handle: 'nosy' });
+    assert.equal(await api.fails('react_to_message', { p_message: one, p_emoji: '👍' }), 'no-such-message');
+    assert.equal(await api.fails('react_to_message', { p_message: '999', p_emoji: '👍' }), 'no-such-message');
+
+    // muted, then blocked: nothing buzzes
+    const more = async (body) => {
+      await api.as(ben);
+      await api.clock.advance(2 * MIN);
+      await api.rpc('send_message', { p_chat: chat, p_body: body });
+      const id = (await messages()).at(-1).id;
+      await api.as(anna);
+      await pushes(api);
+      return id;
+    };
+    await api.as(ben);
+    await api.rpc('set_chat_muted', { p_chat: chat, p_on: true });
+    await react(await more('three'), '🔥');
+    assert.deepEqual(await pushes(api), []);
+    await api.as(ben);
+    await api.rpc('set_chat_muted', { p_chat: chat, p_on: false });
+    const four = await more('four');
+    await api.as(ben);
+    await api.rpc('block_person', { p_person: anna });
+    assert.equal(await api.fails('react_to_message', { p_message: four, p_emoji: '👍' }), 'no-such-message');
+    await api.as(anna);
+    await react(four, '🔥');
+    assert.deepEqual(await pushes(api), []);
+
+    // unsending and deleting a chat still work with reactions on them
+    await api.as(ben);
+    await api.rpc('unblock_person', { p_person: anna });
+    await api.rpc('unsend_message', { p_message: one });
+    assert.equal((await messages()).length, 3);
+    await api.rpc('delete_chat', { p_chat: chat });
+    assert.equal(await api.fails('react_to_message', { p_message: two, p_emoji: '👍' }), 'no-such-message');
+    await api.as(anna);
+    await api.rpc('delete_chat', { p_chat: chat });
+    assert.equal((await api.db.query('select count(*)::int as n from app.message_reactions')).rows[0].n, 0);
+  });
+});
+
+describe('replying to a message', () => {
+  test('points at a message in the same chat, and outlives it', async () => {
+    const { api, anna, ben } = await twoPhones();
+    const carl = await api.signUp({ handle: 'carl' });
+    const open = async (to) => {
+      await api.as(anna);
+      const { id } = await api.rpc('send_song', { p_to: to, p_track: track('t1'), p_note: null });
+      await api.as(to);
+      await api.rpc('answer_song', { p_request: id, p_accept: true });
+      await api.as(anna);
+      return id;
+    };
+    const chat = await open(ben);
+    const other = await open(carl);
+    const say = (c, body, to) => api.rpc('send_message', { p_chat: c, p_body: body, ...(to ? { p_reply_to: to } : {}) });
+    const messages = async (c) => (await api.rpc('get_chat', { p_chat: c })).messages;
+    await say(chat, 'first');
+    const [{ id }] = await messages(chat);
+    await api.clock.advance(MIN);
+    await api.as(ben);
+    await say(chat, 'answering that', id);
+    await say(chat, 'nonsense', 'x');
+    assert.deepEqual((await messages(chat)).map((m) => [m.body, m.replyTo]), [['first', null], ['answering that', id], ['nonsense', null]]);
+    await api.as(anna);
+    await say(other, 'from another chat', id);
+    assert.equal((await messages(other))[0].replyTo, null);
+    await api.rpc('unsend_message', { p_message: id });
+    assert.deepEqual((await messages(chat)).map((m) => [m.body, m.replyTo]), [['answering that', null], ['nonsense', null]]);
+  });
+});
+
 describe('muting a chat', () => {
   test('a muted chat stops buzzing for you only, nobody is told, and only your own chats can be muted', async () => {
     const { api, anna, ben } = await twoPhones();

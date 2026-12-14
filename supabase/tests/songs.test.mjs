@@ -20,7 +20,9 @@ describe('song details', () => {
     await api.rpc('toggle_save', { p_track: lastfm('lastfm:the-strokes|barely-legal', 'The Strokes', 'Barely Legal') });
     assert.equal((await row(api, 'lastfm:the-strokes|barely-legal')).title, 'Barely Legal');
     // accents and punctuation squash the same way the app does
-    await api.rpc('toggle_save', { p_track: lastfm('lastfm:beyonc-|halo', 'Beyoncé', 'Halo') });
+    await api.rpc('toggle_save', { p_track: lastfm('lastfm:beyonc-|halo', 'Beyoncé', 'Halo') }); // how older apps wrote it
+    await api.rpc('toggle_save', { p_track: lastfm('lastfm:sigur-rós|sæglópur', 'Sigur Rós', 'Sæglópur') });
+    await api.rpc('toggle_save', { p_track: lastfm('lastfm:فيروز|نسم-علينا', 'فيروز', 'نسم علينا') });
 
     assert.equal(await api.fails('toggle_save', { p_track: lastfm('lastfm:radiohead|creep', 'Radiohead', 'something rude') }), 'bad-track');
     assert.equal(await api.fails('toggle_save', { p_track: lastfm('lastfm:radiohead|creep', 'Radiohead', 'Creep but longer') }), 'bad-track', 'not just the start');

@@ -90,7 +90,15 @@ export type ChatMessage = {
   /** A song dropped into the conversation. */
   track: Track | null;
   sentAt: number;
+  /** The message this one answers. It may not be in the chat any more (unsent, or from before you deleted the chat). */
+  replyTo?: string | null;
+  /** At most one each. Missing from a server that predates them. */
+  reactions?: { fromId: string; emoji: string }[];
 };
+
+/** Exactly one emoji and nothing else. The same rule as app.one_emoji in supabase/schema.sql. */
+export const ONE_EMOJI =
+  /^(?:[\u{1F1E6}-\u{1F1FF}]{2}|[0-9#*]\uFE0F?\u20E3|[©®‼⁉™ℹ↔-↪⌚-⏿Ⓜ▪-◾☀-➿⤴⤵⬅-⭕〰〽㊗㊙\u{1F000}-\u{1F1E5}\u{1F200}-\u{1FAFF}]\uFE0F?[\u{1F3FB}-\u{1F3FF}]?[\u{E0020}-\u{E007F}]*(?:\u200D[©®‼⁉™ℹ↔-↪⌚-⏿Ⓜ▪-◾☀-➿⤴⤵⬅-⭕〰〽㊗㊙\u{1F000}-\u{1F1E5}\u{1F200}-\u{1FAFF}]\uFE0F?[\u{1F3FB}-\u{1F3FF}]?)*)$/u;
 
 /** A conversation. It only exists because someone accepted a song, and that song stays on top. */
 export type Chat = {

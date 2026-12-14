@@ -192,3 +192,21 @@ describe('home cities anywhere in Canada and the US', () => {
   });
 });
 
+test('a busy neighbourhood shows its 40 most active people, whoever is playing first', async () => {
+  const api = await freshDb({ seed: false });
+  const ids = [];
+  for (let i = 0; i < 45; i++) {
+    await api.clock.advance(60_000);
+    ids.push(await api.signUp({ handle: `busy${i}` }));
+    await api.rpc('set_area', { p_area: 'to-queen-west', p_source: 'gps' });
+    await api.rpc('set_sharing', { p_on: true });
+    await api.rpc('set_now_playing', { p_track: track(`b${i}`), p_note: null });
+  }
+  // the newest listener stops, so they come after everyone still playing
+  await api.clock.advance(60_000);
+  await api.rpc('set_now_playing', { p_track: null, p_note: null });
+  await api.signUp({ handle: 'looking' });
+  await api.rpc('set_area', { p_area: 'to-queen-west', p_source: 'gps' });
+  const seen = (await api.rpc('get_nearby')).map((x) => x.id);
+  assert.deepEqual(seen, ids.slice(4, 44).reverse());
+});

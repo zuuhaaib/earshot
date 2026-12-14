@@ -26,6 +26,15 @@ test('an iTunes copy wins; otherwise Last.fm’s cover; with no cover, nothing',
   assert.equal(pickTrack(star, []), null);
 });
 
+test('songs in any alphabet match themselves and nothing else', () => {
+  const on = (artist, title) => ({ key: `${artist}|${title}`.toLowerCase(), artist, title, album: '', artworkUrl: 'https://lastfm-img.freetls.fastly.net/i/u/300x300/abc.jpg' });
+  const copy = (id, artist, title) => ({ ...itunesCopy, id, artist, title });
+  assert.equal(pickTrack(on('فيروز', 'نسم علينا الهوا'), [copy('itunes:1', 'Adele', 'Hello')]).id, 'lastfm:فيروز|نسم-علينا-الهوا', 'not Adele, and an id of its own');
+  assert.equal(pickTrack(on('宇多田ヒカル', '光'), [copy('itunes:1', '宇多田ヒカル', '初恋'), copy('itunes:2', '宇多田ヒカル', '光')]).id, 'itunes:2');
+  assert.equal(pickTrack(on('!!!', 'Must Be the Moon'), [copy('itunes:1', 'Adele', 'Must Be the Moon'), copy('itunes:2', '!!!', 'Must Be the Moon')]).id, 'itunes:2');
+  assert.equal(pickTrack(on('Beyonce', 'Halo'), [copy('itunes:2', 'Beyoncé', 'Halo')]).id, 'itunes:2');
+});
+
 test('top artists come back in order, trimmed, at most fifty, whatever shape Last.fm sends', async () => {
   const { readTopArtists } = await import('../functions/lastfm-sync/index.ts');
   const many = Array.from({ length: 60 }, (_, i) => ({ name: ` Artist ${i} ` }));

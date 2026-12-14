@@ -12,7 +12,7 @@ import type { EarshotApi } from '@/data';
 import { music } from '@/music';
 import { decide } from '@/spotify/match';
 import { spotifyNow } from '@/spotify/sync';
-import { connect, connectedAs, disconnect, LastfmError, nowPlaying, tellServer } from './client';
+import { connect, connectedAs, disconnect, LastfmError, nowPlaying } from './client';
 import { toLastfmTrack } from './match';
 
 /** Last.fm asks apps to be gentle, and its "now playing" only moves about this often anyway. */
@@ -130,10 +130,12 @@ export function useLastfmSync(api: EarshotApi, userId: string | null) {
     lastActedOn = null;
     ourTrackId = null;
     set({ ...OFF, status: 'unknown' });
-    connectedAs(userId).then((name) => {
-      if (!alive) return;
-      set({ status: name ? 'on' : 'off', name });
-      if (name) tellServer(name); // links made before the server followed Last.fm reach it too
+    const follow = () =>
+      connectedAs(userId).then((name) => {
+        if (alive && (state.status === 'unknown' || name !== state.name)) set({ ...OFF, status: name ? 'on' : 'off', name });
+        return name;
+      });
+    follow().then((name) => {
       // give the Spotify link a moment to say whether it's working before stepping in
       if (name) setTimeout(() => alive && checkLastfm(api, userId), 4000);
     });
@@ -141,7 +143,10 @@ export function useLastfmSync(api: EarshotApi, userId: string | null) {
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') checkLastfm(api, userId);
     }, EVERY_MS);
-    const sub = AppState.addEventListener('change', (s) => s === 'active' && checkLastfm(api, userId));
+    const sub = AppState.addEventListener('change', (s) => {
+      // it may have been unlinked, or changed, on another phone
+      if (s === 'active') follow().then(() => (alive ? checkLastfm(api, userId) : undefined));
+    });
     return () => {
       alive = false;
       clearInterval(timer);

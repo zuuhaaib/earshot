@@ -54,15 +54,17 @@ export function readNowPlaying(json: unknown): Playing | null {
   return { key: `${artist.toLowerCase()}|${title.toLowerCase()}`, title, artist, album: text(first.album), artworkUrl: covers[covers.length - 1] ?? '' };
 }
 
-const norm = (s: string) =>
-  s
+const norm = (s: string) => {
+  const bare = s
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '') // accents
     .toLowerCase()
-    .replace(/\(.*?\)|\[.*?\]/g, ' ')
-    .replace(/\s-\s.*$/, ' ')
-    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\(.*?\)|\[.*?\]/g, ' ') // "(Remastered 2011)", "[Live]"
+    .replace(/\s-\s.*$/, ' ') // " - 2011 Remaster"
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ') // letters of any alphabet stay
     .trim();
+  return bare || s.trim().toLowerCase(); // an artist called "!!!" is still somebody
+};
 
 /** The same song from iTunes if it's a confident match, else Last.fm's own details, else null (no cover anywhere). */
 export function pickTrack(playing: Playing, candidates: Track[]): Track | null {
@@ -74,7 +76,7 @@ export function pickTrack(playing: Playing, candidates: Track[]): Track | null {
     candidates.find((t) => sameArtist(t) && (norm(t.title).startsWith(title) || title.startsWith(norm(t.title))));
   if (match) return match;
   if (!playing.artworkUrl) return null;
-  const id = `lastfm:${playing.key.replace(/[^a-z0-9|]+/g, '-')}`;
+  const id = `lastfm:${playing.key.replace(/[^\p{L}\p{M}\p{N}|]+/gu, '-')}`;
   return { id, sourceId: id, title: playing.title, artist: playing.artist, album: playing.album, year: null, genre: '', artworkUrl: playing.artworkUrl, previewUrl: null };
 }
 

@@ -61,8 +61,13 @@ describe('Last.fm, checked by the server', () => {
     assert.deepEqual(await open(api, ana), ['itunes:2']);
     assert.equal((await api.rpc('lastfm_due', { p_limit: 10 }))[0].key, 'x|y');
 
-    // unlinking stops it
+    // unlinking stops it, and the person's other phones can see that
+    assert.equal(await api.rpc('get_lastfm'), 'ana_listens');
     await api.rpc('set_lastfm', { p_user: null });
+    assert.equal(await api.rpc('get_lastfm'), null);
+    await api.as(null);
+    assert.ok(await api.fails('get_lastfm'), 'logged out is an error, not "unlinked"');
+    await api.as(ana);
     assert.deepEqual(await api.rpc('lastfm_due', { p_limit: 10 }), []);
   });
 });

@@ -177,6 +177,19 @@ create table if not exists app.messages (
 );
 create index if not exists messages_by_chat on app.messages (request_id, created_at);
 create index if not exists messages_by_sender on app.messages (from_id, created_at);
+-- the message this one answers; if that one is unsent, this becomes an ordinary message
+alter table app.messages add column if not exists reply_to bigint references app.messages (id) on delete set null;
+create index if not exists messages_by_reply on app.messages (reply_to) where reply_to is not null;
+
+-- One emoji per person per message. Taking it back keeps the row (emoji null), so reacting again can't buzz twice.
+create table if not exists app.message_reactions (
+  message_id bigint not null references app.messages (id) on delete cascade,
+  user_id text not null references app.profiles (id) on delete cascade,
+  emoji text,
+  created_at bigint not null,
+  primary key (message_id, user_id)
+);
+create index if not exists message_reactions_by_user on app.message_reactions (user_id, created_at);
 
 create table if not exists app.chat_reads (
   request_id bigint not null references app.requests (id) on delete cascade,
@@ -422,7 +435,7 @@ create index if not exists bracket_talk_by_bracket on app.bracket_talk (bracket_
 do $$
 declare t text;
 begin
-  foreach t in array array['profiles','tracks','plays','saves','requests','messages','chat_reads','rooms','posts','threads','replies','presence','tastes','openers','sim_state','blocks','reports','chat_hides','push_tokens','song_matches','area_moves','waitlist','chat_mutes','config','invites','invite_tries','brackets','bracket_noms','bracket_backers','bracket_entries','bracket_matchups','bracket_votes','bracket_talk','post_likes']
+  foreach t in array array['profiles','tracks','plays','saves','requests','messages','chat_reads','rooms','posts','threads','replies','presence','tastes','openers','sim_state','blocks','reports','chat_hides','push_tokens','song_matches','area_moves','waitlist','chat_mutes','config','invites','invite_tries','brackets','bracket_noms','bracket_backers','bracket_entries','bracket_matchups','bracket_votes','bracket_talk','post_likes','message_reactions']
   loop
     execute format('alter table app.%I enable row level security', t);
   end loop;
@@ -516,8 +529,10 @@ language sql immutable set search_path = '' as $$
 $$;
 
 -- Whether a 'lastfm:artist|title' id is made from this artist and title, the way the app makes it (lowercase,
--- anything but a-z, 0-9 and | squashed). Compared without those, so a letter one side lowercases differently can't
+-- punctuation and spaces squashed). Compared on a-z, 0-9 and | alone, so a letter one side lowercases differently can't
 -- turn away a real song. Ids over 120 characters were cut short, so only their start has to match.
+-- shortcut: letters outside a-z aren't compared, so a tampered app could misname a song in another alphabet that Apple
+-- doesn't have; compare those too if it's abused.
 create or replace function app.lastfm_id_fits(tid text, artist text, title text) returns boolean
 language sql immutable set search_path = '' as $$
   select case when length(tid) > 120 then starts_with(x.made, x.given) else x.made = x.given end
@@ -1071,6 +1086,8 @@ begin
       order by (x.status = 'playing') desc, x.moment desc), '[]'::jsonb)
   into result
   from (
+    -- each person's latest song first, then the 40 most active of them
+    select latest.* from (
     select distinct on (pl.user_id)
       pl.user_id, pl.kind, pl.note,
       app.person_json(u) as person, app.track_json(t) as track,
@@ -1083,6 +1100,8 @@ begin
     where (case when wide then pl.area_id like prefix else pl.area_id = a end)
       and pl.user_id <> v and pl.started_at > at - 7200000 and u.sharing and not app.blocked(v, pl.user_id)
     order by pl.user_id, pl.started_at desc, pl.id desc
+    ) latest
+    order by (latest.status = 'playing') desc, latest.moment desc
     limit 40
   ) x;
   end loop;
@@ -1345,12 +1364,16 @@ begin
     'opener', app.request_json(q),
     'muted', exists (select 1 from app.chat_mutes cm where cm.request_id = q.id and cm.user_id = v),
     'messages', (select coalesce(jsonb_agg(
-        jsonb_build_object('id', m.id::text, 'fromId', m.from_id, 'body', m.body, 'track', app.track_by_id(m.track_id), 'sentAt', m.created_at)
+        jsonb_build_object('id', m.id::text, 'fromId', m.from_id, 'body', m.body, 'track', app.track_by_id(m.track_id), 'sentAt', m.created_at,
+          'replyTo', m.reply_to::text,
+          'reactions', (select coalesce(jsonb_agg(jsonb_build_object('fromId', mr.user_id, 'emoji', mr.emoji) order by mr.created_at, mr.user_id), '[]'::jsonb)
+                        from app.message_reactions mr where mr.message_id = m.id and mr.emoji is not null))
         order by m.created_at, m.id), '[]'::jsonb) from app.messages m where m.request_id = q.id
           and m.created_at > coalesce((select ch.hidden_at from app.chat_hides ch where ch.request_id = q.id and ch.user_id = v), 0)));
 end $$;
 
-create or replace function public.send_message(p_chat text, p_body text) returns void
+drop function if exists public.send_message(text, text);
+create or replace function public.send_message(p_chat text, p_body text, p_reply_to text default null) returns void
 language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); at bigint := app.now_ms(); body text := trim(coalesce(p_body, ''));
 begin
@@ -1370,9 +1393,54 @@ begin
              and app.i_blocked(v, case when q.from_id = v then q.to_id else q.from_id end)) then
     raise exception 'not-your-chat';
   end if;
-  insert into app.messages (request_id, from_id, body, created_at) values (p_chat::bigint, v, left(body, 1000), at);
+  insert into app.messages (request_id, from_id, body, created_at, reply_to) values (p_chat::bigint, v, left(body, 1000), at,
+    -- only a message from this same chat; one that's been unsent meanwhile just isn't pointed at
+    (select m.id from app.messages m where p_reply_to ~ '^\d{1,18}$' and m.id = case when p_reply_to ~ '^\d{1,18}$' then p_reply_to::bigint end and m.request_id = p_chat::bigint for share));
   insert into app.chat_reads (request_id, user_id, read_at) values (p_chat::bigint, v, at)
     on conflict (request_id, user_id) do update set read_at = excluded.read_at;
+end $$;
+
+-- Whether this is exactly one emoji and nothing else, so a reaction can't carry words. The same rule as ONE_EMOJI in src/data/types.ts.
+create or replace function app.one_emoji(e text) returns boolean
+language sql immutable set search_path = '' as $$
+  select length(e) <= 16 and e ~ ('^([\U0001F1E6-\U0001F1FF]{2}|[0-9#*]\uFE0F?\u20E3|[©®‼⁉™ℹ↔-↪⌚-⏿Ⓜ▪-◾☀-➿⤴⤵⬅-⭕〰〽㊗㊙\U0001F000-\U0001F1E5\U0001F200-\U0001FAFF]\uFE0F?[\U0001F3FB-\U0001F3FF]?[\U000E0020-\U000E007F]*'
+    || '(\u200D[©®‼⁉™ℹ↔-↪⌚-⏿Ⓜ▪-◾☀-➿⤴⤵⬅-⭕〰〽㊗㊙\U0001F000-\U0001F1E5\U0001F200-\U0001FAFF]\uFE0F?[\U0001F3FB-\U0001F3FF]?)*)$')
+$$;
+
+-- React to a message in one of your chats, yours or theirs; null takes it back. It never counts as unread or moves the chat.
+-- Whoever wrote the message hears once per message, and at most once a minute per chat, under the same rules as a message.
+create or replace function public.react_to_message(p_message text, p_emoji text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); at bigint := app.now_ms(); m app.messages; q app.requests; other text; first_time boolean;
+begin
+  perform app.need_member();
+  if p_emoji is not null and not app.one_emoji(p_emoji) then raise exception 'bad-emoji'; end if;
+  if p_message ~ '^\d{1,18}$' then select * into m from app.messages where id = p_message::bigint; end if;
+  select * into q from app.requests where id = m.request_id and status = 'accepted' and (from_id = v or to_id = v);
+  if q.id is null then raise exception 'no-such-message'; end if;
+  other := case when q.from_id = v then q.to_id else q.from_id end;
+  if app.i_blocked(v, other) or m.created_at <= coalesce((select hidden_at from app.chat_hides where request_id = q.id and user_id = v), 0) then
+    raise exception 'no-such-message'; -- you can't see it any more
+  end if;
+  if p_emoji is null then
+    update app.message_reactions set emoji = null where message_id = m.id and user_id = v;
+  else
+    insert into app.message_reactions (message_id, user_id, emoji, created_at) values (m.id, v, p_emoji, at) on conflict do nothing;
+    first_time := found;
+    if not first_time then update app.message_reactions set emoji = p_emoji where message_id = m.id and user_id = v; end if;
+    if first_time and m.from_id = other and not app.i_blocked(other, v)
+       and m.created_at > coalesce((select hidden_at from app.chat_hides where request_id = q.id and user_id = other), 0)
+       and (select notify_messages from app.profiles where id = other)
+       and not exists (select 1 from app.chat_mutes where request_id = q.id and user_id = other)
+       and not exists (select 1 from app.message_reactions mr join app.messages x on x.id = mr.message_id
+                       where mr.user_id = v and mr.created_at > at - 60000 and mr.message_id <> m.id and x.request_id = q.id) then
+      perform app.push(other, (select name from app.profiles where id = v),
+        'Reacted ' || p_emoji || ' to ' || case when m.track_id is not null then 'your song' when length(m.body) > 80 then '“' || left(m.body, 79) || '…”' else '“' || m.body || '”' end,
+        '/chat/' || q.id);
+    end if;
+  end if;
+  perform app.tell('person:' || v, 'inbox');
+  perform app.tell('person:' || other, 'inbox');
 end $$;
 
 create or replace function public.mark_chat_read(p_chat text) returns void
@@ -1513,6 +1581,7 @@ end $$;
 create or replace function public.save_room(p_room jsonb, p_tracks jsonb) returns void
 language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); stored jsonb; signed jsonb; s jsonb; t jsonb; sections jsonb := '[]'::jsonb;
+  seen bigint := (p_room ->> 'signedUpTo')::bigint; -- the newest note the owner had seen when they started editing (older apps don't say)
 begin
   if p_room ->> 'personId' is distinct from v then raise exception 'not-your-room'; end if;
   if jsonb_typeof(p_room -> 'sections') is distinct from 'array' or jsonb_typeof(p_room -> 'theme') is distinct from 'object' then raise exception 'bad-room'; end if;
@@ -1523,7 +1592,8 @@ begin
   end if;
 
   -- The guestbook belongs to its signers: keep what's stored, unless the owner tore an entry out.
-  select r.doc into stored from app.rooms r where r.user_id = v;
+  -- A note signed while they were editing wasn't torn out, just never seen, so it stays too.
+  select r.doc into stored from app.rooms r where r.user_id = v for update;
   select coalesce(jsonb_agg(e.value), '[]'::jsonb) into signed
     from jsonb_array_elements(coalesce(stored -> 'sections', '[]'::jsonb)) sec, jsonb_array_elements(coalesce(sec.value -> 'entries', '[]'::jsonb)) e
     where sec.value ->> 'kind' = 'guestbook';
@@ -1533,9 +1603,10 @@ begin
       s := jsonb_set(s, '{trackIds}', '[]'::jsonb); -- derived from listening, never stored
     elsif s ->> 'kind' = 'guestbook' then
       s := jsonb_set(s, '{entries}', (
-        select coalesce(jsonb_agg(kept.value order by sub.ord), '[]'::jsonb)
-        from jsonb_array_elements(coalesce(s -> 'entries', '[]'::jsonb)) with ordinality sub(value, ord)
-        join lateral (select k.value from jsonb_array_elements(signed) k where k.value ->> 'fromId' = sub.value ->> 'fromId' limit 1) kept on true));
+        select coalesce(jsonb_agg(k.value order by k.ord), '[]'::jsonb)
+        from jsonb_array_elements(signed) with ordinality k(value, ord)
+        where (k.value ->> 'at')::bigint > seen
+           or exists (select 1 from jsonb_array_elements(coalesce(s -> 'entries', '[]'::jsonb)) sub where sub.value ->> 'fromId' = k.value ->> 'fromId')));
     end if;
     sections := sections || jsonb_build_array(s);
   end loop;
@@ -2416,6 +2487,12 @@ begin
   update app.profiles set lastfm_user = u, lastfm_key = null, lastfm_track = null, lastfm_top = null, lastfm_top_all = null, lastfm_top_at = 0
     where id = v and lastfm_user is distinct from u;
 end $$;
+
+-- The username being followed, so every phone on the account agrees and unlinking on one unlinks them all.
+create or replace function public.get_lastfm() returns text
+language sql security definer set search_path = '' as $$
+  select lastfm_user from app.profiles where id = app.need_me()
+$$;
 
 -- The songs someone shows in earshot: their room (not the guestbook: those are visitors' picks) and, while
 -- their room's "recently played" is showing, what they played on air in the last 90 days. Never off-air listening.

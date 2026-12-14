@@ -359,12 +359,15 @@ export class CloudApi implements EarshotApi {
   getChat(chatId: string) {
     return this.read<Chat | null>('get_chat', { p_chat: chatId });
   }
-  async sendMessage(chatId: string, body: string) {
+  async sendMessage(chatId: string, body: string, replyTo?: string) {
     if (!body.trim()) return;
-    await this.write<void>('send_message', { p_chat: chatId, p_body: body }, 'inbox');
+    await this.write<void>('send_message', { p_chat: chatId, p_body: body, ...(replyTo ? { p_reply_to: replyTo } : {}) }, 'inbox');
   }
   unsendMessage(messageId: string) {
     return this.write<void>('unsend_message', { p_message: messageId }, 'inbox');
+  }
+  reactToMessage(messageId: string, emoji: string | null) {
+    return this.write<void>('react_to_message', { p_message: messageId, p_emoji: emoji }, 'inbox');
   }
   markChatRead(chatId: string) {
     return this.write<void>('mark_chat_read', { p_chat: chatId }, 'inbox');
@@ -498,8 +501,8 @@ export class CloudApi implements EarshotApi {
   getRoom(personId: string) {
     return this.read<RoomView | null>('get_room', { p_person: personId });
   }
-  saveRoom(room: Room, tracks: Track[] = []) {
-    return this.write<void>('save_room', { p_room: room, p_tracks: tracks }, 'room');
+  saveRoom(room: Room, tracks: Track[] = [], signedUpTo?: number) {
+    return this.write<void>('save_room', { p_room: { ...room, signedUpTo }, p_tracks: tracks }, 'room');
   }
   unsignGuestbook(personId: string) {
     return this.write<void>('unsign_guestbook', { p_person: personId }, 'room');

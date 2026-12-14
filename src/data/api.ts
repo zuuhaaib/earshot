@@ -153,9 +153,12 @@ export interface EarshotApi {
   getInboxCount(): Promise<number>;
   getLink(personId: string): Promise<Link>;
   getChat(chatId: string): Promise<Chat | null>;
-  sendMessage(chatId: string, body: string): Promise<void>;
+  /** `replyTo` is the id of the message this one answers. */
+  sendMessage(chatId: string, body: string, replyTo?: string): Promise<void>;
   /** Unsend one of your own messages: gone for both of you. */
   unsendMessage(messageId: string): Promise<void>;
+  /** React to a message (yours or theirs) with any one emoji, replacing any you'd left; null takes it back. */
+  reactToMessage(messageId: string, emoji: string | null): Promise<void>;
   markChatRead(chatId: string): Promise<void>;
   /**
    * Delete a chat for you only. It empties and leaves your inbox; the other
@@ -241,8 +244,11 @@ export interface EarshotApi {
   // ---- rooms (profiles) -------------------------------------------------
   /** Someone's room and everything needed to draw it. New accounts get a starter room. */
   getRoom(personId: string): Promise<RoomView | null>;
-  /** Save your own room. `tracks` are any newly chosen songs it refers to. */
-  saveRoom(room: Room, tracks?: Track[]): Promise<void>;
+  /**
+   * Save your own room. `tracks` are any newly chosen songs it refers to. `signedUpTo` is when the newest guestbook
+   * note you'd seen was signed: notes missing from `room` are torn out, but anything signed since is kept.
+   */
+  saveRoom(room: Room, tracks?: Track[], signedUpTo?: number): Promise<void>;
   /** Leave a track in someone's guestbook, with why. Signing again replaces your entry. */
   signGuestbook(personId: string, track: Track, why: string): Promise<void>;
   /** Take your entry out of someone's guestbook. */

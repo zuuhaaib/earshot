@@ -2,8 +2,9 @@
  * A chat. It exists because someone accepted a song, and that song is taped to
  * the top of the conversation for as long as the conversation exists.
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { FlatList, LayoutAnimation, Pressable, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FlatList, Pressable, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
@@ -13,6 +14,7 @@ import { useApi, useLive, usePulse, useSession, type Chat, type ChatMessage } fr
 import { hitLimit } from '@/data/api';
 import { stopPreview } from '@/music';
 import { colors, fonts, tilt } from '@/theme';
+import { myReactions } from '@/ui/myEmojis';
 import { BackLink } from '@/ui/Field';
 import { Card, Holdable, Paper, PinBadge, PosterButton, Tape, Txt } from '@/ui/print';
 import { Sleeve } from '@/ui/Sleeve';
@@ -70,39 +72,93 @@ const exactly = (at: number) =>
     })
     .toLowerCase();
 
+/** A second tap within this long is a double tap; the first one waits it out before it counts. */
+const DOUBLE_MS = 230;
+/** A message's reactions with yours as you last left it (null: taken back), whether or not the server has caught up. */
+const withMine = (m: ChatMessage, meId: string | undefined, mine: string | null | undefined) => {
+  const there = m.reactions ?? [];
+  if (mine === undefined || !meId) return there;
+  if (!mine) return there.filter((r) => r.fromId !== meId);
+  if (there.some((r) => r.fromId === meId)) return there.map((r) => (r.fromId === meId ? { ...r, emoji: mine } : r));
+  return [...there, { fromId: meId, emoji: mine }];
+};
+const saying = (m: ChatMessage) => m.body ?? m.track?.title ?? '';
+
+/**
+ * Makes room under a bubble and takes it back, easing the bubbles below along with it. Not LayoutAnimation: the bubble's
+ * own spring (Holdable) runs at the same moment and cuts that short, which made the bubbles jump.
+ */
+function Unfold({ open, height, children }: { open: boolean; height: number; children?: React.ReactNode }) {
+  const at = useSharedValue(open ? 1 : 0);
+  useEffect(() => {
+    at.set(withTiming(open ? 1 : 0, { duration: 200, easing: Easing.inOut(Easing.ease) }));
+  }, [at, open]);
+  const room = useAnimatedStyle(() => ({ height: at.get() * height, opacity: at.get() }));
+  return (
+    <Animated.View aria-hidden={!open} pointerEvents="none" style={room}>
+      {children}
+    </Animated.View>
+  );
+}
+
 const Bubble = React.memo(function Bubble({
   message,
   mine,
   showTime,
+  quoted,
+  quotedName,
+  meId,
+  justReacted,
   onHold,
+  onDoubleTap,
 }: {
   message: ChatMessage;
   mine: boolean;
+  /** The message this one answers, if it's still in the chat, and whose it was. */
+  quoted?: ChatMessage;
+  quotedName?: string;
+  meId: string;
+  /** What you just reacted with, shown before the server answers. */
+  justReacted?: string | null;
   /** The last of a run: the next message is someone else's, or a while later. */
   showTime: boolean;
   onHold: (message: ChatMessage) => void;
+  onDoubleTap: (message: ChatMessage) => void;
 }) {
+  const reactions = withMine(message, meId, justReacted);
   const [open, setOpen] = useState(false); // tapped: the exact day and time
+  const { fontScale } = useWindowDimensions();
+  const firstTap = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (firstTap.current && clearTimeout(firstTap.current)), []);
+  const tap = () => {
+    if (firstTap.current) {
+      clearTimeout(firstTap.current);
+      firstTap.current = null;
+      onDoubleTap(message);
+      return;
+    }
+    firstTap.current = setTimeout(() => {
+      firstTap.current = null;
+      setOpen((o) => !o);
+    }, DOUBLE_MS);
+  };
   return (
     <View
       style={{
         alignItems: mine ? 'flex-end' : 'flex-start',
-        marginBottom: showTime || open ? 12 : 4,
+        marginBottom: 4,
       }}
     >
       <Holdable
         rotate={tilt(message.id + 'm', 0.9)}
-        onPress={() => {
-          // ease the time in and the bubbles below apart, instead of a jump
-          LayoutAnimation.configureNext(
-            LayoutAnimation.create(200, LayoutAnimation.Types.easeInEaseOut, LayoutAnimation.Properties.opacity),
-          );
-          setOpen((o) => !o);
-        }}
+        onPress={tap}
         onLongPress={() => onHold(message)}
         // screen readers can't hold, so the same options are offered as actions
-        accessibilityHint="Tap for the time it was sent. Hold for more."
-        accessibilityActions={[mine ? { name: 'unsend', label: 'Unsend this message' } : { name: 'report', label: 'Report this message' }]}
+        accessibilityHint="Tap for the time it was sent. Hold to react, reply and more."
+        accessibilityActions={[
+          { name: 'react', label: 'React or reply to this message' },
+          mine ? { name: 'unsend', label: 'Unsend this message' } : { name: 'report', label: 'Report this message' },
+        ]}
         onAccessibilityAction={() => onHold(message)}
         style={{
           maxWidth: '84%',
@@ -114,6 +170,16 @@ const Bubble = React.memo(function Bubble({
           paddingVertical: 9,
         }}
       >
+        {quoted ? (
+          <View style={{ borderLeftWidth: 3, borderLeftColor: colors.tomato, paddingLeft: 8, marginBottom: 6 }}>
+            <Txt variant="meta" tone="soft" numberOfLines={1}>
+              {quotedName}
+            </Txt>
+            <Txt variant="small" tone="soft" numberOfLines={2}>
+              {saying(quoted)}
+            </Txt>
+          </View>
+        ) : null}
         {message.track ? (
           <View
             style={{
@@ -138,11 +204,26 @@ const Bubble = React.memo(function Bubble({
         ) : null}
         {message.body ? <Txt variant="body">{message.body}</Txt> : null}
       </Holdable>
-      {open || showTime ? (
-        <Txt variant="meta" tone="faint" style={{ marginTop: 3, fontSize: 10, lineHeight: 13 }}>
-          {open ? exactly(message.sentAt) : clock(message.sentAt)}
+      <Unfold open={reactions.length > 0} height={16}>
+        {/* stuck over the bubble's bottom edge */}
+        {reactions.length ? <View
+          accessible
+          accessibilityLabel={`Reactions: ${reactions.map((r) => r.emoji).join(' ')}`}
+          style={{ flexDirection: 'row', gap: 3, marginTop: -8, marginHorizontal: 8, backgroundColor: colors.paper, borderWidth: 1.5, borderColor: colors.ink, borderRadius: 13, paddingHorizontal: 6 }}
+        >
+          {reactions.map((r) => (
+            <Text key={r.fromId} allowFontScaling={false} style={{ fontSize: 14, lineHeight: 21 }}>
+              {r.emoji}
+            </Text>
+          ))}
+        </View> : null}
+      </Unfold>
+      <Unfold open={open || showTime} height={11 + 13 * fontScale}>
+        {/* when it's folding away it keeps what it said */}
+        <Txt variant="meta" tone="faint" numberOfLines={1} style={{ marginTop: 3, fontSize: 10, lineHeight: 13 }}>
+          {open || !showTime ? exactly(message.sentAt) : clock(message.sentAt)}
         </Txt>
-      ) : null}
+      </Unfold>
     </View>
   );
 });
@@ -165,6 +246,8 @@ export default function ChatScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     setHeld(m);
   }, []);
+  const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
+  const input = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   // Seeing it counts as reading it, and clears this chat's notifications (only this chat's) from the tray.
   const count = chat?.messages.length ?? -1;
@@ -177,7 +260,28 @@ export default function ChatScreen() {
 
   // The list is drawn bottom-up, so newest first.
   const newestFirst = useMemo(() => (chat ? [...chat.messages].reverse() : []), [chat]);
+  const byId = useMemo(() => new Map(chat?.messages.map((m) => [m.id, m])), [chat]);
   const meId = session?.me?.id;
+
+  const [justReacted, setJustReacted] = useState<Record<string, string | null>>({});
+  const saving = useRef(Promise.resolve()); // one at a time, so quick changes of mind land in order
+  const myEmoji = useCallback((m: ChatMessage) => withMine(m, meId, justReacted[m.id]).find((r) => r.fromId === meId)?.emoji, [justReacted, meId]);
+  /** Leaves your reaction, or takes it back if it's the one already there. Shows at once and saves behind it. */
+  const react = useCallback(
+    (m: ChatMessage, emoji: string) => {
+      const now = emoji === myEmoji(m) ? null : emoji;
+      setJustReacted((j) => ({ ...j, [m.id]: now }));
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      saving.current = saving.current
+        .then(() => api.reactToMessage(m.id, now))
+        .catch(() => {
+          setJustReacted(({ [m.id]: _, ...rest }) => rest); // back to what the server has
+          slip('That reaction didn’t go through. Try again.');
+        });
+    },
+    [api, myEmoji, slip],
+  );
+  const doubleTap = useCallback((m: ChatMessage) => react(m, myReactions()[0]), [react]);
 
   if (loading || !meId) return <Paper><SkeletonScreen kind="chat" /></Paper>;
 
@@ -198,17 +302,29 @@ export default function ChatScreen() {
   }
 
   const first = chat.other.name.split(' ')[0];
+  const emojis = held
+    ? { picked: myEmoji(held), onPick: (e: string) => react(held, e) }
+    : undefined;
+  const reply = {
+    label: 'reply',
+    onPress: () => {
+      setReplyingTo(held);
+      setTimeout(() => input.current?.focus(), 350); // once the sheet has gone: the keyboard won't open under it
+    },
+  };
 
   const send = async () => {
     const text = draft.trim();
     if (!text || sending) return;
     setSending(true);
     setDraft('');
+    setReplyingTo(null);
     try {
-      await api.sendMessage(chat.id, text);
+      await api.sendMessage(chat.id, text, replyingTo?.id);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     } catch (e) {
       setDraft(text); // give it back so nothing typed is lost
+      setReplyingTo(replyingTo);
       slip(
         hitLimit(e)
           ? 'That’s a lot of messages very fast. Give it a minute; your message is still in the box.'
@@ -342,7 +458,7 @@ export default function ChatScreen() {
                 />
               </View>
               <Txt variant="small" tone="soft" style={{ marginTop: 10 }}>
-                Deleting clears it on your side only; {first} isn’t told. Hold a message to report it, or to unsend one of yours.
+                Deleting clears it on your side only; {first} isn’t told. Double tap a message to react. Hold one to pick an emoji, reply or report it, or to unsend one of yours.
               </Txt>
             </View>
           ) : null}
@@ -371,7 +487,20 @@ export default function ChatScreen() {
               renderItem={({ item, index }) => {
                 const newer = newestFirst[index - 1]; // drawn bottom-up, so the next message in time is the one before
                 const showTime = !newer || newer.fromId !== item.fromId || newer.sentAt - item.sentAt > GROUP_MS;
-                return <Bubble message={item} mine={item.fromId === meId} showTime={showTime} onHold={hold} />;
+                const quoted = item.replyTo ? byId.get(item.replyTo) : undefined;
+                return (
+                  <Bubble
+                    message={item}
+                    mine={item.fromId === meId}
+                    showTime={showTime}
+                    quoted={quoted}
+                    quotedName={quoted && (quoted.fromId === meId ? 'you' : first)}
+                    meId={meId}
+                    justReacted={justReacted[item.id]}
+                    onHold={hold}
+                    onDoubleTap={doubleTap}
+                  />
+                );
               }}
               // the song that started it is the first thing in the conversation, and scrolls away like the rest (inverted: the footer is the top)
               ListFooterComponent={
@@ -389,6 +518,26 @@ export default function ChatScreen() {
               }}
             />
           )}
+
+          {replyingTo ? (
+            <View
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 8, borderTopWidth: 2, borderTopColor: colors.ink, backgroundColor: colors.paper }}
+            >
+              <View style={{ flex: 1, borderLeftWidth: 3, borderLeftColor: colors.tomato, paddingLeft: 8 }}>
+                <Txt variant="meta" tone="soft" numberOfLines={1}>
+                  {replyingTo.fromId === meId ? 'replying to yourself' : `replying to ${first}`}
+                </Txt>
+                <Txt variant="small" numberOfLines={1}>
+                  {saying(replyingTo)}
+                </Txt>
+              </View>
+              <Pressable onPress={() => setReplyingTo(null)} accessibilityRole="button" accessibilityLabel="Stop replying" hitSlop={12}>
+                <Txt variant="small" tone="soft" style={{ textDecorationLine: 'underline' }}>
+                  cancel
+                </Txt>
+              </Pressable>
+            </View>
+          ) : null}
 
           {/* composer */}
           <View
@@ -417,6 +566,7 @@ export default function ChatScreen() {
               }
             />
             <TextInput
+              ref={input}
               value={draft}
               onChangeText={setDraft}
               placeholder={`Say something to ${first}`}
@@ -451,9 +601,11 @@ export default function ChatScreen() {
             ? null
             : held.fromId === meId
               ? {
-                  title: 'Take it back?',
+                  emojis,
+                  title: 'Your message',
                   note: `Unsending removes it for you and for ${first}. If they’ve already read it, well, they’ve read it.`,
                   actions: [
+                    reply,
                     {
                       label: 'unsend',
                       loud: true,
@@ -462,9 +614,11 @@ export default function ChatScreen() {
                   ],
                 }
               : {
+                  emojis,
                   title: `${first} said…`,
                   note: `If this one crossed a line, report it. ${first} isn’t told who reported it, or that anyone did.`,
                   actions: [
+                    reply,
                     {
                       label: 'report this message',
                       loud: true,

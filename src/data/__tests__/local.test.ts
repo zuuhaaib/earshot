@@ -513,6 +513,21 @@ describe('rooms', () => {
     expect(after?.tracks['itunes:999'].title).toBe('A Song From Search');
   });
 
+  it('keeps a guestbook note the owner hadn’t seen, and drops one they tore out', async () => {
+    const { api } = await fresh();
+    const me = await api.createAccount(newbie);
+    await api.signIn('maren');
+    await api.signGuestbook(me.id, tracks['alvvays-archie'], 'hello');
+    await api.logIn(newbie.handle, newbie.password);
+    const room = (await api.getRoom(me.id))!.room;
+    const bare = { ...room, sections: room.sections.map((s) => (s.kind === 'guestbook' ? { ...s, entries: [] } : s)) };
+    const notes = async () => (await api.getRoom(me.id))!.room.sections.flatMap((s) => (s.kind === 'guestbook' ? s.entries.map((e) => e.why) : []));
+    await api.saveRoom(bare, [], 0);
+    expect(await notes()).toEqual(['hello']);
+    await api.saveRoom(bare);
+    expect(await notes()).toEqual([]);
+  });
+
   it('only lets you decorate your own', async () => {
     const { api } = await fresh();
     await api.createAccount(newbie);
