@@ -56,7 +56,7 @@ function Waiting({ request }: { request: SongRequest }) {
             {request.from.name}
           </Txt>
           <Txt variant="meta" tone="soft">
-            sent you a song · {ago(request.sentAt)}
+            {request.reply === 'post' ? 'messaged you about your post' : request.reply ? 'messaged you about your guestbook note' : 'sent you a song'} · {ago(request.sentAt)}
           </Txt>
         </View>
       </Pressable>
@@ -82,7 +82,7 @@ function Waiting({ request }: { request: SongRequest }) {
         </View>
       ) : null}
 
-      {request.about ? (
+      {request.about && !request.reply ? (
         <Txt variant="meta" tone="soft" style={{ marginTop: 12 }} numberOfLines={2}>
           You had on: {request.about.title} · {request.about.artist}
         </Txt>
@@ -241,7 +241,7 @@ export default function InboxScreen() {
 
         {inbox.waiting.length ? (
           <View style={{ marginTop: 24 }}>
-            <Heading>{inbox.waiting.length === 1 ? 'a song for you' : 'songs for you'}</Heading>
+            <Heading>{inbox.waiting.some((r) => r.reply) ? 'for you' : inbox.waiting.length === 1 ? 'a song for you' : 'songs for you'}</Heading>
             <View style={{ gap: 20 }}>
               {inbox.waiting.map((r) => (
                 <Waiting key={r.id} request={r} />

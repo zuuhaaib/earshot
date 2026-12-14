@@ -51,6 +51,7 @@ import type {
   Session,
   Sighting,
   SongRequest,
+  ReplyTo,
   Thread,
   ThreadReply,
   ThreadSummary,
@@ -104,6 +105,7 @@ type RequestRow = {
   track_id: string;
   note: string | null;
   about_track_id: string | null;
+  reply: ReplyTo | null;
   status: 'pending' | 'accepted' | 'declined';
   created_at: number;
   answered_at: number | null;
@@ -812,21 +814,21 @@ export class LocalApi implements EarshotApi, SimHost {
       const to = await this.getPerson(r.to_id);
       const track = await this.trackById(r.track_id);
       const about = await this.trackById(r.about_track_id);
-      if (from && to && track) out.push({ id: String(r.id), from, to, track, note: r.note, about, sentAt: r.created_at });
+      if (from && to && track) out.push({ id: String(r.id), from, to, track, note: r.note, about, reply: r.reply, sentAt: r.created_at });
     }
     return out;
   }
 
   /** Inside a write: add a request, noting what the recipient had on at the time. */
-  private async insertRequest(fromId: string, toId: string, trackId: string, note: string | null, at: number) {
+  private async insertRequest(fromId: string, toId: string, trackId: string, note: string | null, at: number, reply: ReplyTo | null = null) {
     const on = await this.db.all<{ track_id: string }>(
       `SELECT track_id FROM plays WHERE user_id = ? AND area_id IS NOT NULL AND started_at > ?
        ORDER BY started_at DESC, id DESC LIMIT 1`,
       [toId, at - NEARBY_WINDOW],
     );
     await this.db.run(
-      'INSERT INTO requests (from_id, to_id, track_id, note, about_track_id, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      [fromId, toId, trackId, note, on[0]?.track_id ?? null, at],
+      'INSERT INTO requests (from_id, to_id, track_id, note, about_track_id, created_at, reply) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [fromId, toId, trackId, note, on[0]?.track_id ?? null, at, reply],
     );
     const row = await this.db.all<{ id: number }>('SELECT last_insert_rowid() AS id');
     return String(row[0].id);
@@ -840,7 +842,7 @@ export class LocalApi implements EarshotApi, SimHost {
     ]);
   }
 
-  async sendSong(toId: string, track: Track, note?: string | null): Promise<SendOutcome> {
+  async sendSong(toId: string, track: Track, note?: string | null, reply?: ReplyTo): Promise<SendOutcome> {
     const me = await this.meId();
     if (toId === me) throw new SendError('self');
     if (!(await this.getPerson(toId))) throw new SendError('unknown-person');
@@ -871,7 +873,7 @@ export class LocalApi implements EarshotApi, SimHost {
     let id = '';
     await this.write(async () => {
       await this.putTrack(track);
-      id = await this.insertRequest(me, toId, track.id, text, at);
+      id = await this.insertRequest(me, toId, track.id, text, at, text && reply ? reply : null);
     });
     this.emit('inbox', 'nearby');
     return { kind: 'request', id };

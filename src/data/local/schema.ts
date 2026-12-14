@@ -180,6 +180,11 @@ export const migrations: string[] = [
     PRIMARY KEY (request_id, user_id)
   );
   `,
+
+  // 9: replies to a post or a guestbook note travel as requests; this says which it was.
+  `
+  ALTER TABLE requests ADD COLUMN reply TEXT;
+  `,
 ];
 
 export const ALL_TABLES = ['chat_hides', 'reports', 'blocks', 'replies', 'threads', 'posts', 'rooms', 'chat_reads', 'messages', 'requests', 'presence', 'saves', 'plays', 'tracks', 'users', 'meta'];

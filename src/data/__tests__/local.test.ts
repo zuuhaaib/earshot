@@ -341,6 +341,14 @@ describe('sending a song', () => {
     expect(after?.opener.track.id).toBe(song.id); // the first song stays pinned
   });
 
+  it('remembers that a song answers a post or a guestbook note', async () => {
+    const { api } = await fresh();
+    await api.createAccount(newbie);
+    await api.sendSong('dev', song, 'same here', 'post');
+    await api.sendSong('maren', song, ' ', 'post');
+    expect((await api.getInbox()).sent.map((r) => [r.to.id, r.reply]).sort()).toEqual([['dev', 'post'], ['maren', null]]); // no words: just a song
+  });
+
   it('tells nobody about a decline', async () => {
     const { api } = await fresh();
     const me = await api.createAccount(newbie);

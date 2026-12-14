@@ -1,6 +1,7 @@
 /**
  * Send someone a song. This is the only way to start a conversation: there is
- * no message box until they've accepted one.
+ * no message box until they've accepted one. A reply to their post or guestbook note
+ * (`reply`, with the song they had there as `track`) comes in at step two and waits for the same yes.
  */
 import React, { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
@@ -10,6 +11,7 @@ import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApi, useLive, useSession } from '@/data';
 import { SendError, hitLimit } from '@/data/api';
+import type { ReplyTo } from '@/data/types';
 import { seedTrack, stopPreview, type Track } from '@/music';
 import { BackLink, Field, goBack } from '@/ui/Field';
 import { Card, Heading, Paper, PinBadge, PosterButton, Stamp, Txt } from '@/ui/print';
@@ -29,6 +31,15 @@ const DIVISIVE = [
   'death-grips-get-got',
 ];
 
+/** The song a reply is about, out of the link. */
+const readTrack = (s?: string): Track | null => {
+  try {
+    return s ? (JSON.parse(s) as Track) : null;
+  } catch {
+    return null;
+  }
+};
+
 const WHY_NOT: Record<SendError['code'], string> = {
   self: 'You can’t send yourself a song. Well, you can. It’s called a playlist.',
   'already-sent': 'You’ve already sent them one. Let it breathe.',
@@ -40,13 +51,13 @@ export default function SendSong() {
   const insets = useSafeAreaInsets();
   const api = useApi();
   const slip = useSlip();
-  const { id, artist } = useLocalSearchParams<{ id: string; artist?: string }>();
+  const { id, artist, reply, track } = useLocalSearchParams<{ id: string; artist?: string; reply?: ReplyTo; track?: string }>();
   const { data: session } = useSession();
   const { data } = useLive(async (a) => ({ who: await a.getPerson(id), link: await a.getLink(id) }), ['inbox'], [id]);
   const { data: crate } = useLive((a) => a.getCrate(), ['crate']);
   const picker = useSongSearch();
 
-  const [chosen, setChosen] = useState<Track | null>(null);
+  const [chosen, setChosen] = useState<Track | null>(() => readTrack(track));
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [divisive, setDivisive] = useState(false);
@@ -103,7 +114,7 @@ export default function SendSong() {
     if (!chosen) return;
     setBusy(true);
     try {
-      const outcome = await api.sendSong(who.id, chosen, note);
+      const outcome = await api.sendSong(who.id, chosen, note, reply);
       // the small tap you feel when a song leaves your hands
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       if (outcome.kind === 'chat') {
@@ -131,8 +142,8 @@ export default function SendSong() {
       <Paper>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={pad} keyboardDismissMode="interactive">
-            <BackLink label="pick something else" onPress={() => setChosen(null)} />
-            <Heading style={{ marginTop: 18 }}>{`for ${first.toLowerCase()}`}</Heading>
+            {reply ? <BackLink label="close" /> : <BackLink label="pick something else" onPress={() => setChosen(null)} />}
+            <Heading style={{ marginTop: 18 }}>{`${reply ? 'message' : 'for'} ${first.toLowerCase()}`}</Heading>
 
             <Card rotate={1} innerStyle={{ padding: 14, flexDirection: 'row', gap: 6 }}>
               <Sleeve track={chosen} size={96} />
@@ -150,10 +161,11 @@ export default function SendSong() {
             </Card>
 
             <Field
-              label={`Say why (optional, ${NOTE_MAX - note.length} left)`}
+              label={reply ? `Your message (${NOTE_MAX - note.length} left)` : `Say why (optional, ${NOTE_MAX - note.length} left)`}
               value={note}
               onChangeText={setNote}
-              placeholder={`What should ${first} know before pressing play?`}
+              placeholder={reply ? `Say something to ${first}` : `What should ${first} know before pressing play?`}
+              autoFocus={!!reply}
               multiline
               maxLength={NOTE_MAX}
               containerStyle={{ marginTop: 22 }}
@@ -162,10 +174,12 @@ export default function SendSong() {
             <Txt variant="small" tone="soft" style={{ marginTop: 14 }}>
               {talking
                 ? `You and ${first} are already talking, so this goes straight into your chat.`
-                : `${first} gets the song and your note. If they accept, a chat opens with this song pinned to the top for good. If they don’t, nothing happens and nobody is told.`}
+                : reply
+                  ? `If ${first} accepts, a chat opens. If they don’t, nothing happens and nobody is told.`
+                  : `${first} gets the song and your note. If they accept, a chat opens with this song pinned to the top for good. If they don’t, nothing happens and nobody is told.`}
             </Txt>
 
-            <PosterButton label={busy ? 'sliding it under the door…' : /never gonna give you up/i.test(chosen.title) ? 'send it anyway (you monster)' : 'send it'} disabled={busy} onPress={send} style={{ marginTop: 18 }} />
+            <PosterButton label={busy ? 'sliding it under the door…' : /never gonna give you up/i.test(chosen.title) ? 'send it anyway (you monster)' : 'send it'} disabled={busy || (!!reply && !note.trim())} onPress={send} style={{ marginTop: 18 }} />
           </ScrollView>
         </KeyboardAvoidingView>
       </Paper>

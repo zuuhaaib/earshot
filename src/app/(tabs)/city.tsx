@@ -181,16 +181,30 @@ const PostCard = React.memo(function PostCard({
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 14 }}>
           <InkLink label={`${post.track.artist} · ${post.city}`} onPress={() => onOpenArtist(post.track.artist)} style={{ flexShrink: 1 }} />
           {post.mine ? null : (
-            <Pressable
-              onPress={() => router.push({ pathname: '/safety/[id]', params: { id: post.person.id, kind: 'post', cid: post.id } })}
-              accessibilityRole="link"
-              accessibilityLabel="Report this post"
-              hitSlop={12}
-            >
-              <Txt variant="meta" tone="faint" style={{ textDecorationLine: 'underline' }}>
-                report
-              </Txt>
-            </Pressable>
+            <View style={{ flexDirection: 'row', gap: 24 }}>
+              {link.kind === 'none' || link.kind === 'chat' ? (
+                <Pressable
+                  onPress={() => router.push({ pathname: '/send/[id]', params: { id: post.person.id, reply: 'post', track: JSON.stringify(post.track) } })}
+                  accessibilityRole="link"
+                  accessibilityLabel={`Message ${first} about this post`}
+                  hitSlop={12}
+                >
+                  <Txt variant="meta" style={{ textDecorationLine: 'underline' }}>
+                    message
+                  </Txt>
+                </Pressable>
+              ) : null}
+              <Pressable
+                onPress={() => router.push({ pathname: '/safety/[id]', params: { id: post.person.id, kind: 'post', cid: post.id } })}
+                accessibilityRole="link"
+                accessibilityLabel="Report this post"
+                hitSlop={12}
+              >
+                <Txt variant="meta" tone="faint" style={{ textDecorationLine: 'underline' }}>
+                  report
+                </Txt>
+              </Pressable>
+            </View>
           )}
         </View>
       </Card>

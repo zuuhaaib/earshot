@@ -5,6 +5,7 @@
  */
 import React, { createContext, useContext } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
+import { router } from 'expo-router';
 import type { Person, Room, RoomSection, RoomTheme, SectionKind } from '@/data/types';
 import type { Track } from '@/music';
 import { fonts, tilt } from '@/theme';
@@ -291,6 +292,13 @@ function Guestbook({ section, onUnsign }: SectionProps<'guestbook'>) {
               </Txt>
               {onUnsign && e.fromId === meId ? (
                 <InkLink label="take it back" onPress={onUnsign} style={{ alignSelf: 'flex-start', marginTop: 8 }} />
+              ) : null}
+              {mine && openPerson && e.fromId !== meId ? (
+                <InkLink
+                  label="message"
+                  onPress={() => router.push({ pathname: '/send/[id]', params: { id: e.fromId, reply: 'guestbook', track: JSON.stringify(t) } })}
+                  style={{ alignSelf: 'flex-start', marginTop: 8 }}
+                />
               ) : null}
               {ungodly(e.at) ? (
                 <Stamp rotate={-3} style={{ alignSelf: 'flex-end', marginTop: 8 }}>

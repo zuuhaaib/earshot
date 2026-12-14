@@ -30,6 +30,7 @@ import type {
   ProfileEdit,
   Room,
   RoomView,
+  ReplyTo,
   SendOutcome,
   Session,
   Sighting,
@@ -141,9 +142,10 @@ export interface EarshotApi {
   /**
    * Send someone a song as a hello. If you already have a chat with them it
    * lands in the chat instead. One unanswered song per person: throws
-   * `SendError` if you've already sent one or they've sent you one.
+   * `SendError` if you've already sent one or they've sent you one. With `reply`
+   * it answers their post or guestbook note: `track` is the song they had there.
    */
-  sendSong(toId: string, track: Track, note?: string | null): Promise<SendOutcome>;
+  sendSong(toId: string, track: Track, note?: string | null, reply?: ReplyTo): Promise<SendOutcome>;
   /** Accept (a chat opens) or decline (nothing happens, nobody is told). */
   answerSong(requestId: string, accept: boolean): Promise<void>;
   getInbox(): Promise<Inbox>;

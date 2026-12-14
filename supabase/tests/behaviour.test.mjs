@@ -563,7 +563,7 @@ describe('what the outside world can reach', () => {
     assert.equal(await q("select has_schema_privilege('authenticated', 'app', 'usage') as ok"), false);
     assert.equal(await q("select has_schema_privilege('anon', 'app', 'usage') as ok"), false);
     assert.equal(await q("select has_function_privilege('anon', 'public.get_nearby()', 'execute') as ok"), false);
-    assert.equal(await q("select has_function_privilege('anon', 'public.send_song(text, jsonb, text)', 'execute') as ok"), false);
+    assert.equal(await q("select has_function_privilege('anon', 'public.send_song(text, jsonb, text, text)', 'execute') as ok"), false);
     assert.equal(await q("select has_function_privilege('anon', 'public.handle_available(text)', 'execute') as ok"), true);
     assert.equal(await q("select has_function_privilege('anon', 'public.get_session()', 'execute') as ok"), true);
     // and those are all a logged-out caller can run

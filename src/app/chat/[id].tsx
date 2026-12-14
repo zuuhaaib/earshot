@@ -42,7 +42,7 @@ function Pinned({ chat, meId }: { chat: Chat; meId: string }) {
               {opener.track.artist}
             </Txt>
             <Txt variant="meta" tone="soft" numberOfLines={1}>
-              {mine ? 'you sent it' : `${opener.from.name.split(' ')[0]} sent it`}
+              {mine ? 'you' : opener.from.name.split(' ')[0]} {opener.reply ? 'messaged about it' : 'sent it'}
             </Txt>
           </View>
         </View>

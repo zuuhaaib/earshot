@@ -32,6 +32,27 @@ async function pushes(api) {
 }
 
 describe('push notifications', () => {
+  test('a message about a post says so, waits for a yes like a song does, and needs words', async () => {
+    const { api, anna, ben } = await twoPhones();
+    await api.as(anna);
+    const sent = await api.rpc('send_song', { p_to: ben, p_track: track('t1', 'Big Thief', 'Not'), p_note: 'same here', p_reply: 'post' });
+    assert.equal(sent.kind, 'request');
+    assert.deepEqual(await pushes(api), [[TOKEN_B, 'Anna Lee messaged you about your post', 'Not. Yes, or let it pass.', '/inbox']]);
+    assert.equal(await api.fails('send_song', { p_to: ben, p_track: track('t1'), p_note: 'again', p_reply: 'guestbook' }), 'already-sent');
+    await api.as(ben);
+    const [waiting] = (await api.rpc('get_inbox')).waiting;
+    assert.deepEqual([waiting.reply, waiting.note], ['post', 'same here']);
+    await api.rpc('answer_song', { p_request: sent.id, p_accept: true });
+    assert.equal((await api.rpc('get_chat', { p_chat: sent.id })).opener.reply, 'post');
+    // already talking: it goes straight into the chat
+    assert.deepEqual(await api.rpc('send_song', { p_to: anna, p_track: track('t2'), p_note: 'ha', p_reply: 'guestbook' }), { kind: 'chat', id: sent.id });
+
+    const cy = await api.signUp({ handle: 'cy' });
+    await api.rpc('send_song', { p_to: ben, p_track: track('t1'), p_note: ' ', p_reply: 'post' });
+    await api.as(ben);
+    assert.equal((await api.rpc('get_inbox')).waiting.find((r) => r.from.id === cy).reply, null, 'no words: just a song');
+  });
+
   test('a song, a yes and a message each reach the right phone', async () => {
     const { api, anna, ben } = await twoPhones();
     await api.as(anna);

@@ -37,6 +37,7 @@ import type {
   ReportReason,
   Room,
   RoomView,
+  ReplyTo,
   SendOutcome,
   Session,
   Sighting,
@@ -333,9 +334,9 @@ export class CloudApi implements EarshotApi {
 
   // ---- songs and chats ----------------------------------------------------
 
-  async sendSong(toId: string, track: Track, note?: string | null): Promise<SendOutcome> {
+  async sendSong(toId: string, track: Track, note?: string | null, reply?: ReplyTo): Promise<SendOutcome> {
     try {
-      return await this.write<SendOutcome>('send_song', { p_to: toId, p_track: track, p_note: note ?? null }, 'inbox', 'nearby', 'city');
+      return await this.write<SendOutcome>('send_song', { p_to: toId, p_track: track, p_note: note ?? null, ...(reply ? { p_reply: reply } : {}) }, 'inbox', 'nearby', 'city');
     } catch (e) {
       const code = e instanceof Error ? e.message : '';
       const known = SEND_CODES.find((c) => c === code);

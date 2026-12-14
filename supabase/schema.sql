@@ -161,6 +161,8 @@ create table if not exists app.requests (
   created_at bigint not null,
   answered_at bigint
 );
+-- Set when it answers something of theirs, and track_id is then the song they had there: 'post' or 'guestbook'.
+alter table app.requests add column if not exists reply text;
 create index if not exists requests_to on app.requests (to_id, status);
 create index if not exists requests_from on app.requests (from_id, status);
 
@@ -558,19 +560,20 @@ create or replace function app.request_json(r app.requests) returns jsonb
 language sql stable set search_path = '' as $$
   select jsonb_build_object(
     'id', r.id::text, 'from', app.person_by_id(r.from_id), 'to', app.person_by_id(r.to_id),
-    'track', app.track_by_id(r.track_id), 'note', r.note, 'about', app.track_by_id(r.about_track_id), 'sentAt', r.created_at)
+    'track', app.track_by_id(r.track_id), 'note', r.note, 'about', app.track_by_id(r.about_track_id), 'reply', r.reply, 'sentAt', r.created_at)
 $$;
 
 -- Add a request, noting what the recipient had on (and was sharing) at the time.
-create or replace function app.insert_request(p_from text, p_to text, p_track text, p_note text, at bigint) returns bigint
+drop function if exists app.insert_request(text, text, text, text, bigint);
+create or replace function app.insert_request(p_from text, p_to text, p_track text, p_note text, at bigint, p_reply text default null) returns bigint
 language plpgsql set search_path = '' as $$
 declare about text; rid bigint;
 begin
   select p.track_id into about from app.plays p
     where p.user_id = p_to and p.area_id is not null and p.started_at > at - 7200000
     order by p.started_at desc, p.id desc limit 1;
-  insert into app.requests (from_id, to_id, track_id, note, about_track_id, created_at)
-  values (p_from, p_to, p_track, p_note, about, at) returning id into rid;
+  insert into app.requests (from_id, to_id, track_id, note, about_track_id, created_at, reply)
+  values (p_from, p_to, p_track, p_note, about, at, p_reply) returning id into rid;
   return rid;
 end $$;
 
@@ -1222,7 +1225,9 @@ end $$;
 create or replace function public.get_link(p_person text) returns jsonb
 language sql stable security definer set search_path = '' as $$ select app.link_json(app.me(), p_person) $$;
 
-create or replace function public.send_song(p_to text, p_track jsonb, p_note text) returns jsonb
+-- With p_reply it answers their post or guestbook note: same request, same yes or no, but it needs words.
+drop function if exists public.send_song(text, jsonb, text);
+create or replace function public.send_song(p_to text, p_track jsonb, p_note text, p_reply text default null) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); at bigint := app.now_ms(); note text := nullif(trim(coalesce(p_note, '')), ''); link jsonb; tid text; rid bigint;
 begin
@@ -1244,7 +1249,7 @@ begin
     return jsonb_build_object('kind', 'chat', 'id', rid::text);
   end if;
   if (select count(*) from app.requests where from_id = v and created_at > at - 86400000) >= 30 then raise exception 'too-many'; end if;
-  rid := app.insert_request(v, p_to, tid, left(note, 280), at);
+  rid := app.insert_request(v, p_to, tid, left(note, 280), at, case when note is not null and p_reply in ('post', 'guestbook') then p_reply end);
   return jsonb_build_object('kind', 'request', 'id', rid::text);
 end $$;
 
@@ -2088,7 +2093,7 @@ begin
   if tg_op = 'INSERT' then
     if not (select notify_songs from app.profiles where id = new.to_id) then return null; end if;
     select name into sender from app.profiles where id = new.from_id;
-    perform app.push(new.to_id, coalesce(sender, 'Someone') || ' sent you a song', coalesce(song, 'a song') || '. Yes, or let it pass.', '/inbox');
+    perform app.push(new.to_id, coalesce(sender, 'Someone') || case new.reply when 'post' then ' messaged you about your post' when 'guestbook' then ' messaged you about your guestbook note' else ' sent you a song' end, coalesce(song, 'a song') || '. Yes, or let it pass.', '/inbox');
   elsif old.status = 'pending' and new.status = 'accepted' then
     -- a no is never announced; only a yes is
     if not (select notify_songs from app.profiles where id = new.from_id) then return null; end if;

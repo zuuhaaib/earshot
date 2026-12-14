@@ -67,6 +67,8 @@ export type Link =
   | { kind: 'incoming'; id: string }
   | { kind: 'chat'; id: string };
 
+export type ReplyTo = 'post' | 'guestbook';
+
 /** A song sent to someone as a hello. */
 export type SongRequest = {
   id: string;
@@ -76,6 +78,8 @@ export type SongRequest = {
   note: string | null;
   /** What the recipient had on when it was sent, if anything. */
   about: Track | null;
+  /** Set when it answers your post or guestbook note; `track` is then the song you had there. Missing from older servers. */
+  reply?: ReplyTo | null;
   sentAt: number;
 };
 
