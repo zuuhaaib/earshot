@@ -5,7 +5,7 @@ import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApi, useLive, usePulse, useSession, type ChatSummary, type SongRequest } from '@/data';
 import { colors, tilt } from '@/theme';
-import { Card, Heading, Paper, PinBadge, PosterButton, Stamp, Tape, Txt } from '@/ui/print';
+import { Card, Heading, Holdable, Paper, PinBadge, PosterButton, Stamp, Tape, Txt } from '@/ui/print';
 import { PushCard } from '@/ui/PushCard';
 import { Sheet, type SheetSpec } from '@/ui/Sheet';
 import { Sleeve } from '@/ui/Sleeve';
@@ -102,7 +102,8 @@ function Waiting({ request }: { request: SongRequest }) {
 function ChatRow({ chat, onHold }: { chat: ChatSummary; onHold: () => void }) {
   const fresh = chat.unread > 0;
   return (
-    <Pressable
+    <Holdable
+      pop={1.03}
       onPress={() => openChat(chat.id)}
       onLongPress={() => {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
@@ -135,7 +136,7 @@ function ChatRow({ chat, onHold }: { chat: ChatSummary; onHold: () => void }) {
         </View>
         <Sleeve track={chat.opener} size={44} record={false} playable={false} />
       </Card>
-    </Pressable>
+    </Holdable>
   );
 }
 

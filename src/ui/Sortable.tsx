@@ -7,9 +7,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 import Svg, { Circle, Path } from 'react-native-svg';
-import { useInks, wash } from './print';
+import { POP, useInks, wash } from './print';
 
 type RowProps = {
   index: number;
@@ -31,13 +31,15 @@ type RowProps = {
 function Row({ index, count, height, shift, active, dragging, dy, onStart, onMove, onEnd, onStep, label, children }: RowProps) {
   const inks = useInks();
   const y = useSharedValue(0);
+  const size = useSharedValue(1);
+  useEffect(() => size.set(withSpring(active ? 1.03 : 1, POP)), [active, size]);
   useEffect(() => {
     // While a drag is on, slide aside; the moment it ends, snap home (the list has re-ordered underneath).
     y.value = dragging ? withTiming(shift, { duration: 150 }) : 0;
   }, [shift, dragging, y]);
 
   const style = useAnimatedStyle(() => ({
-    transform: [{ translateY: active ? dy.value : y.value }, { scale: active ? 1.03 : 1 }],
+    transform: [{ translateY: active ? dy.value : y.value }, { scale: size.value }],
     zIndex: active ? 10 : 0,
     opacity: active ? 0.94 : 1,
   }));

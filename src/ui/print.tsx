@@ -15,7 +15,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withDelay, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { colors, fonts, textures, tilt, type, type TypeVariant } from '@/theme';
 
@@ -321,6 +321,38 @@ export function PosterButton({ label, kind = 'primary', small, style, onPressIn,
         </Text>
       </Animated.View>
     </Pressable>
+  );
+}
+
+/** The spring things pop up with when you hold them. */
+export const POP = { damping: 22, stiffness: 320 };
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+/**
+ * Something you can hold for more: it swells a little while you hold, then pops as the hold lands.
+ * The pop always settles by itself, because the sheet that opens can swallow the finger lifting.
+ */
+export function Holdable({
+  pop = 1.05,
+  rotate = 0,
+  style,
+  onLongPress,
+  ...rest
+}: Omit<PressableProps, 'style' | 'onPressIn' | 'onPressOut'> & { pop?: number; rotate?: number; style?: StyleProp<ViewStyle> }) {
+  const size = useSharedValue(1);
+  const swell = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotate}deg` }, { scale: size.value }] }));
+  return (
+    <AnimatedPressable
+      {...rest}
+      // the wait keeps a plain tap still
+      onPressIn={() => size.set(withDelay(120, withTiming(1 + (pop - 1) / 2, { duration: 380 })))}
+      onPressOut={() => size.set(withSpring(1, POP))}
+      onLongPress={(e) => {
+        size.set(withSequence(withTiming(pop, { duration: 90 }), withSpring(1, POP)));
+        onLongPress?.(e);
+      }}
+      style={[style, swell]}
+    />
   );
 }
 

@@ -14,7 +14,7 @@ import { hitLimit } from '@/data/api';
 import { stopPreview } from '@/music';
 import { colors, fonts, tilt } from '@/theme';
 import { BackLink } from '@/ui/Field';
-import { Card, Paper, PinBadge, PosterButton, Tape, Txt } from '@/ui/print';
+import { Card, Holdable, Paper, PinBadge, PosterButton, Tape, Txt } from '@/ui/print';
 import { Sleeve } from '@/ui/Sleeve';
 import { Sheet } from '@/ui/Sheet';
 import { useSlip } from '@/ui/Slip';
@@ -90,7 +90,8 @@ const Bubble = React.memo(function Bubble({
         marginBottom: showTime || open ? 12 : 4,
       }}
     >
-      <Pressable
+      <Holdable
+        rotate={tilt(message.id + 'm', 0.9)}
         onPress={() => {
           // ease the time in and the bubbles below apart, instead of a jump
           LayoutAnimation.configureNext(
@@ -111,7 +112,6 @@ const Bubble = React.memo(function Bubble({
           borderRadius: 3,
           paddingHorizontal: 12,
           paddingVertical: 9,
-          transform: [{ rotate: `${tilt(message.id + 'm', 0.9)}deg` }],
         }}
       >
         {message.track ? (
@@ -137,7 +137,7 @@ const Bubble = React.memo(function Bubble({
           </View>
         ) : null}
         {message.body ? <Txt variant="body">{message.body}</Txt> : null}
-      </Pressable>
+      </Holdable>
       {open || showTime ? (
         <Txt variant="meta" tone="faint" style={{ marginTop: 3, fontSize: 10, lineHeight: 13 }}>
           {open ? exactly(message.sentAt) : clock(message.sentAt)}

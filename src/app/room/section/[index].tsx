@@ -10,12 +10,12 @@ import { useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as Haptics from 'expo-haptics';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { RoomSection, Sticker, StickerKind } from '@/data';
 import type { Track } from '@/music';
 import { BackLink, Field, goBack, TrackRow } from '@/ui/Field';
-import { Card, Heading, InkLink, InkProvider, Paper, PosterButton, Txt, useInks } from '@/ui/print';
+import { Card, Heading, InkLink, InkProvider, Paper, POP, PosterButton, Txt, useInks } from '@/ui/print';
 import { chooseSong, roomDraft, useRoomDraft, type Draft } from '@/ui/roomDraft';
 import { inksFor, isDark } from '@/ui/roomInks';
 import { RoomLookupProvider, SECTION_NAMES, SectionBody } from '@/ui/RoomSections';
@@ -52,6 +52,7 @@ function DraggableSticker({
   const inks = useInks();
   const tx = useSharedValue(0);
   const ty = useSharedValue(0);
+  const size = useSharedValue(1);
   const last = useRef({ x: 0, y: 0, active: false });
 
   // Once the new position has landed in the draft, let go of the drag offset. (Any new position, even the same one:
@@ -67,6 +68,7 @@ function DraggableSticker({
     onActivate: () => {
       last.current = { x: 0, y: 0, active: true };
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      size.set(withSpring(1.1, POP));
       onSelect();
       onDragging(true);
     },
@@ -79,13 +81,14 @@ function DraggableSticker({
     onFinalize: () => {
       if (!last.current.active) return;
       last.current.active = false;
+      size.set(withSpring(1, POP));
       onDragging(false);
       if (box.w && box.h && (last.current.x || last.current.y)) onMove(last.current.x, last.current.y);
     },
   });
 
   const style = useAnimatedStyle(() => ({
-    transform: [{ translateX: tx.value }, { translateY: ty.value }, { rotate: `${sticker.rotate}deg` }],
+    transform: [{ translateX: tx.value }, { translateY: ty.value }, { rotate: `${sticker.rotate}deg` }, { scale: size.value }],
   }));
 
   return (
