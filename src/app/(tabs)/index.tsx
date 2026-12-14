@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, FlatList, Pressable, RefreshControl, View } from 'react-native';
+import { AppState, FlatList, Pressable, View } from 'react-native';
 import { router, useFocusEffect, type Href } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
@@ -17,6 +17,7 @@ import { Sleeve } from '@/ui/Sleeve';
 import { useSpotify } from '@/spotify/sync';
 import { useSlip } from '@/ui/Slip';
 import { SongCard } from '@/ui/SongCard';
+import { usePull } from '@/ui/usePull';
 
 /** How often the feed asks for fresh data while you're looking at it. */
 const PULSE_MS = 15_000;
@@ -191,12 +192,12 @@ export default function NearbyScreen() {
   const slip = useSlip();
   const { data: session } = useSession();
   const feed = useLive((a) => a.getNearby(), ['nearby', 'session']);
+  const { reload } = feed;
 
   const areaId = session?.area?.id ?? null;
   const areaSource = session?.areaSource ?? null;
   const homeCity = session?.me?.homeCity ?? 'Toronto';
   const [pulsed, setPulsed] = useState<string | null>(null); // the area we've had a first answer for
-  const [pulling, setPulling] = useState(false);
   const busy = useRef(false);
   const [voted, setVoted] = useState(false); // in the bracket, just now
 
@@ -268,16 +269,11 @@ export default function NearbyScreen() {
       pulls.current = [];
       slip('Refreshing won’t make anyone cooler. Keep going though.');
     }
-    setPulling(true);
-    try {
-      await checkMoved();
-      await api.refreshNearby();
-    } catch {
-      slip('Couldn’t refresh just then. Give it another pull.');
-    } finally {
-      setPulling(false);
-    }
-  }, [api, checkMoved, slip]);
+    await checkMoved();
+    await api.refreshNearby(); // this one sits out while live updates are on, so read the list again either way
+    return reload();
+  }, [api, checkMoved, reload, slip]);
+  const refreshControl = usePull(onPull);
 
   const flick = useCallback(async () => {
     if (!session) return;
@@ -325,9 +321,7 @@ export default function NearbyScreen() {
         showsVerticalScrollIndicator={false}
         initialNumToRender={4}
         windowSize={7}
-        refreshControl={
-          areaId ? <RefreshControl refreshing={pulling} onRefresh={onPull} tintColor={colors.ink} colors={[colors.ink]} /> : undefined
-        }
+        refreshControl={areaId ? refreshControl : undefined}
         contentContainerStyle={{
           paddingTop: insets.top + 10,
           paddingHorizontal: 16,

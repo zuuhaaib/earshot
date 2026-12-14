@@ -12,6 +12,7 @@ import { Sleeve } from '@/ui/Sleeve';
 import { useSlip } from '@/ui/Slip';
 import { ago } from '@/ui/SongPicker';
 import { SkeletonScreen } from '@/ui/Skeleton';
+import { usePull } from '@/ui/usePull';
 
 const openRoom = (id: string) => router.push({ pathname: '/room/[id]', params: { id } });
 const openChat = (id: string) => router.push({ pathname: '/chat/[id]', params: { id } });
@@ -173,7 +174,8 @@ export default function InboxScreen() {
   const api = useApi();
   const slip = useSlip();
   const { data: session } = useSession();
-  const { data: inbox } = useLive((a) => a.getInbox(), ['inbox', 'session']);
+  const { data: inbox, reload } = useLive((a) => a.getInbox(), ['inbox', 'session']);
+  const refreshControl = usePull(reload);
   usePulse(15_000);
   // one sheet for the held chat; "delete" swaps it for the are-you-sure
   const [sheet, setSheet] = useState<SheetSpec | null>(null);
@@ -241,6 +243,7 @@ export default function InboxScreen() {
   return (
     <Paper>
       <ScrollView
+        refreshControl={refreshControl}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
           paddingTop: insets.top + 10,

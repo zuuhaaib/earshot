@@ -110,7 +110,8 @@ export function useApi(): EarshotApi {
   return api;
 }
 
-type Live<T> = { data: T | undefined; error: Error | null; loading: boolean; reload: () => void };
+/** `reload` resolves once the answer is in: whether it worked. */
+type Live<T> = { data: T | undefined; error: Error | null; loading: boolean; reload: () => Promise<boolean> };
 
 // Every live screen's reload, so all of them can fetch again at once (when the connection comes back).
 const reloaders = new Set<() => void>();
@@ -132,13 +133,15 @@ export function useLive<T>(load: (api: EarshotApi) => Promise<T>, topics: Topic[
 
   const run = useCallback(() => {
     const n = ++seq.current;
-    loader.current(api).then(
+    return loader.current(api).then(
       (data) => {
         if (alive.current && n === seq.current) setState({ data, error: null, loading: false });
+        return true;
       },
       (e) => {
         if (alive.current && n === seq.current)
           setState((s) => ({ ...s, error: e instanceof Error ? e : new Error(String(e)), loading: false }));
+        return false;
       },
     );
   }, [api]);

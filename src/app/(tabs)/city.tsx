@@ -4,7 +4,7 @@
  * anywhere; it has nothing to do with where your phone is.
  */
 import React, { useCallback, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
@@ -25,6 +25,7 @@ import { Sleeve } from '@/ui/Sleeve';
 import { useSlip } from '@/ui/Slip';
 import { DashedRule, SEND_LABEL } from '@/ui/SongCard';
 import { ago } from '@/ui/SongPicker';
+import { usePull } from '@/ui/usePull';
 import { useSave } from '@/ui/useSave';
 
 /** The chart: who this place can't stop posting and playing. */
@@ -314,9 +315,9 @@ export default function CityScreen() {
   const [picked, setPicked] = useState<string | null>(null);
   const scope = picked ?? home;
   const [moving, setMoving] = useState(false);
-  const [pulling, setPulling] = useState(false);
 
   const feed = useLive((a) => a.getCityFeed(scope), ['city', 'inbox', 'nearby'], [scope]);
+  const refreshControl = usePull(feed.reload);
   usePulse(30_000); // posts that were due while you were reading get picked up
 
   const openArtist = useCallback(
@@ -346,18 +347,7 @@ export default function CityScreen() {
         keyboardShouldPersistTaps="handled"
         initialNumToRender={4}
         windowSize={7}
-        refreshControl={
-          <RefreshControl
-            refreshing={pulling}
-            tintColor={colors.ink}
-            colors={[colors.ink]}
-            onRefresh={() => {
-              setPulling(true);
-              feed.reload();
-              setTimeout(() => setPulling(false), 500);
-            }}
-          />
-        }
+        refreshControl={refreshControl}
         contentContainerStyle={{
           paddingTop: insets.top + 10,
           paddingBottom: 28,

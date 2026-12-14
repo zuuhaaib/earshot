@@ -18,6 +18,7 @@ import { useSlip } from '@/ui/Slip';
 import { DashedRule } from '@/ui/SongCard';
 import { ago } from '@/ui/SongPicker';
 import { SkeletonScreen } from '@/ui/Skeleton';
+import { usePull } from '@/ui/usePull';
 import { cityOf } from '@/data/places';
 
 const openRoom = (id: string) => router.push({ pathname: '/room/[id]', params: { id } });
@@ -120,7 +121,8 @@ export default function ThreadScreen() {
   const api = useApi();
   const slip = useSlip();
   const { data: session } = useSession();
-  const { data: thread, loading } = useLive((a) => a.getThread(id), ['artist', 'session'], [id]);
+  const { data: thread, loading, reload } = useLive((a) => a.getThread(id), ['artist', 'session'], [id]);
+  const refreshControl = usePull(reload);
   usePulse(20_000);
 
   const [draft, setDraft] = useState('');
@@ -174,6 +176,7 @@ export default function ThreadScreen() {
         <View style={{ flex: 1, width: '100%', maxWidth: 560, alignSelf: 'center' }}>
           <FlatList
             ref={list}
+            refreshControl={refreshControl}
             data={thread.replies}
             keyExtractor={(r) => r.id}
             renderItem={({ item }) => <Reply reply={item} threadCity={thread.city} meId={meId} onDelete={deleteReply} />}

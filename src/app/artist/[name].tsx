@@ -16,6 +16,7 @@ import { BackLink } from '@/ui/Field';
 import { Card, Heading, InkLink, Paper, PinBadge, PosterButton, Stamp, Tape, Txt } from '@/ui/print';
 import { Sleeve } from '@/ui/Sleeve';
 import { ago } from '@/ui/SongPicker';
+import { usePull } from '@/ui/usePull';
 
 /** Three ways to break the silence. Tapping one starts a thread with that title. */
 const STARTERS = [
@@ -70,7 +71,8 @@ export default function ArtistRoom() {
   const [picked, setPicked] = useState<string | null>(null);
   const scope = picked ?? asked ?? home;
 
-  const { data } = useLive((a) => a.getArtistSpace(name, scope), ['artist', 'city', 'nearby'], [name, scope]);
+  const { data, reload } = useLive((a) => a.getArtistSpace(name, scope), ['artist', 'city', 'nearby'], [name, scope]);
+  const refreshControl = usePull(reload);
   usePulse(30_000);
 
   const space = data?.scope === scope ? data : null;
@@ -85,6 +87,7 @@ export default function ArtistRoom() {
   return (
     <Paper>
       <ScrollView
+        refreshControl={refreshControl}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
           paddingTop: insets.top + 10,
