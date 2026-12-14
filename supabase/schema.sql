@@ -350,6 +350,9 @@ create table if not exists app.brackets (
   champion bigint,                                       -- the winning entry, once the final closes
   created_at bigint not null
 );
+-- Only releases from these years, both included, or null for any. Not for artists: they don't have a year.
+alter table app.brackets add column if not exists year_from integer check (year_from is null or kind <> 'artist');
+alter table app.brackets add column if not exists year_to integer check (year_to >= year_from);
 create table if not exists app.bracket_noms (
   id bigserial primary key,
   bracket_id bigint not null references app.brackets (id) on delete cascade,
@@ -2634,7 +2637,7 @@ end $$;
 --
 -- In the SQL editor:
 --   select app.make_bracket('Tyler, the Creator songs', 'song', now() + interval '1 day');
---   select app.make_bracket('2026 albums', 'album', now() + interval '8 days', 8, 24);  -- 8 albums, a matchup a day: 7 days
+--   select app.make_bracket('2026 albums', 'album', now() + interval '8 days', 8, 24, 2026);  -- 8 albums, a matchup a day: 7 days
 --   select app.remove_bracket_talk(<id>);           -- take down a comment (and its replies)
 --   select app.make_bracket_host('yourhandle');   -- no limit on your own nominations
 
@@ -2655,11 +2658,14 @@ begin
   return 'host: ' || lower(trim(p_handle));
 end $$;
 
-create or replace function app.make_bracket(p_title text, p_kind text, p_starts timestamptz, p_size integer default 8, p_round_hours numeric default 24)
+-- p_year keeps it to one year's releases; with p_year_to, to a stretch of them (1990, 1999).
+drop function if exists app.make_bracket(text, text, timestamptz, integer, numeric);
+create or replace function app.make_bracket(p_title text, p_kind text, p_starts timestamptz, p_size integer default 8, p_round_hours numeric default 24,
+  p_year integer default null, p_year_to integer default null)
 returns bigint
 language sql security definer set search_path = '' as $$
-  insert into app.brackets (title, kind, size, starts_at, round_ms, created_at)
-  values (trim(p_title), p_kind, p_size, (extract(epoch from p_starts) * 1000)::bigint, (p_round_hours * 3600000)::bigint, app.now_ms())
+  insert into app.brackets (title, kind, size, starts_at, round_ms, created_at, year_from, year_to)
+  values (trim(p_title), p_kind, p_size, (extract(epoch from p_starts) * 1000)::bigint, (p_round_hours * 3600000)::bigint, app.now_ms(), p_year, case when p_year is not null then coalesce(p_year_to, p_year) end)
   returning id
 $$;
 
@@ -2811,6 +2817,7 @@ create or replace function app.noms_json(br app.brackets, v text) returns jsonb
 language sql stable set search_path = '' as $$
   select jsonb_build_object(
     'id', br.id::text, 'title', br.title, 'kind', br.kind, 'size', br.size, 'startsAt', br.starts_at,
+    'years', case when br.year_from is not null then jsonb_build_array(br.year_from, br.year_to) end,
     'talk', (select count(*) from app.bracket_talk t where t.bracket_id = br.id and not app.blocked(v, t.user_id)),
     'nomsLeft', case when app.is_bracket_host(v) then null
                      else greatest(0, 3 - (select count(*) from app.bracket_noms where bracket_id = br.id and nominated_by = v))::int end,
@@ -2889,6 +2896,8 @@ begin
     insert into app.bracket_backers (nom_id, user_id) values (nid, v) on conflict do nothing;
     return 'backed';
   end if;
+  -- One with no year saved gets in, for a host to judge.
+  if (select year not between br.year_from and br.year_to from app.tracks where id = tid) then raise exception 'wrong-year'; end if;
   if not app.is_bracket_host(v) and (select count(*) from app.bracket_noms where bracket_id = br.id and nominated_by = v) >= 3 then
     return 'too-many';
   end if;

@@ -190,7 +190,7 @@ export interface EarshotApi {
   getBracket(id: string): Promise<Bracket | null>;
   /** One vote per matchup while its round is open. It can't be changed. */
   voteBracket(matchupId: string, entryId: string): Promise<VoteResult>;
-  /** Nominate for the next bracket. If it's already in, this backs it instead. */
+  /** Nominate for the next bracket. If it's already in, this backs it instead. Throws 'wrong-year' outside its `years`. */
   nominate(bracketId: string, track: Track): Promise<NominateResult>;
   backNomination(nominationId: string, on: boolean): Promise<void>;
   /** What people are saying under a matchup, oldest first. */

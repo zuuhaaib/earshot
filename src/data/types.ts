@@ -385,6 +385,8 @@ export type NextBracket = {
   kind: BracketKind;
   size: number;
   startsAt: number;
+  /** Only releases from the first year to the last, both included. Missing from older servers. */
+  years?: [number, number] | null;
   /** How many more you can nominate, or null if there's no limit for you. */
   nomsLeft: number | null;
   /** Most backed first. */

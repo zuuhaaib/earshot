@@ -270,14 +270,16 @@ function Next({ n, onReply, onSay }: { n: NextBracket; onReply: (to: ReplyTo) =>
   const api = useApi();
   const slip = useSlip();
   const noun = NOUN[n.kind];
+  const only = n.years ? `Only ${n.years[0] === n.years[1] ? `${n.years[0]} releases` : `releases from ${n.years[0]} to ${n.years[1]}`}.` : '';
   const nominate = async () => {
     const t = await chooseSong(n.kind === 'artist' ? 'Pick any song by the artist' : `Nominate ${noun === 'album' ? 'an album' : 'a song'}`, n.kind === 'album');
     if (!t) return;
     try {
       const r = await api.nominate(n.id, t);
       slip({ ok: 'Nominated. Get people to back it.', backed: 'Someone beat you to it, so you’re backing it.', 'too-many': 'That’s your three. Spend the rest of the week campaigning.', closed: 'Nominations just closed.' }[r]);
-    } catch {
-      slip(n.kind === 'album' ? 'That one didn’t work. Pick an album.' : 'That didn’t go through. Try again.');
+    } catch (e) {
+      if (e instanceof Error && e.message === 'wrong-year') slip(`${only} Pick another one.`);
+      else slip(n.kind === 'album' ? 'That one didn’t work. Pick an album.' : 'That didn’t go through. Try again.');
     }
   };
   const back = (id: string, on: boolean) => () => {
@@ -289,7 +291,7 @@ function Next({ n, onReply, onSay }: { n: NextBracket; onReply: (to: ReplyTo) =>
     <View style={{ marginTop: 30 }}>
       <Heading kicker={`next up · nominations close in ${timeLeft(n.startsAt)}`}>{n.title}</Heading>
       <Txt variant="body" tone="soft">
-        {`Nominate up to three ${noun}s and back the ones you want in. The top ${n.size} when nominations close make the bracket, seeded by how many people back them.`}
+        {`Nominate up to three ${noun}s and back the ones you want in. The top ${n.size} when nominations close make the bracket, seeded by how many people back them.${only ? ` ${only}` : ''}`}
       </Txt>
       <PosterButton
         label={n.nomsLeft === 0 ? 'you’ve nominated three' : `nominate ${noun === 'album' || noun === 'artist' ? 'an' : 'a'} ${noun}`}

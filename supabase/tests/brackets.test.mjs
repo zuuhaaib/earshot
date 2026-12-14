@@ -15,6 +15,30 @@ const make = (api, { kind = 'song', startsIn = HOUR, size = 8, roundHours = 1 } 
   ]).then((r) => r.rows[0].id);
 
 describe('brackets', () => {
+  test('a bracket for one year, or a stretch of them, turns other releases away', async () => {
+    const api = await freshDb({ seed: false });
+    await api.signUp({ handle: 'ana' });
+    const years = (title, from, to) => api.db.query(
+      'select app.make_bracket($1, $2, to_timestamp($3::double precision / 1000), 8, 1, $4, $5) as id',
+      [title, 'song', START + HOUR, from, to]).then((r) => r.rows[0].id);
+    const nominate = (id, t, year) => ({ p_bracket: id, p_track: { ...track(t), year } });
+
+    const nineties = await years('90s songs', 1990, 1999);
+    assert.deepEqual((await api.rpc('get_brackets')).next.years, [1990, 1999]);
+    for (const [t, y] of [['a', 1990], ['b', 1999]]) assert.equal(await api.rpc('nominate', nominate(nineties, t, y)), 'ok');
+    for (const [t, y] of [['c', 1989], ['d', 2000]]) assert.equal(await api.fails('nominate', nominate(nineties, t, y)), 'wrong-year');
+    assert.equal(await api.rpc('nominate', nominate(nineties, 'e', null)), 'ok', 'no year saved: let in');
+
+    const one = await years('2026 songs', 2026, null);
+    assert.equal(await api.fails('nominate', nominate(one, 'f', 2025)), 'wrong-year');
+    assert.equal(await api.rpc('nominate', nominate(one, 'g', 2026)), 'ok');
+
+    const any = await make(api);
+    assert.equal(await api.rpc('nominate', nominate(any, 'h', 1971)), 'ok', 'no rule, any year');
+    await assert.rejects(api.db.query("select app.make_bracket('90s artists', 'artist', now(), 8, 1, 1990, 1999)"), /check constraint/);
+    await assert.rejects(years('backwards', 1999, 1990), /check constraint/);
+  });
+
   test('nominate, seed by backing, vote, settle rounds, crown a champion', async () => {
     const api = await freshDb({ seed: false });
     const host = await api.signUp({ handle: 'host' });
