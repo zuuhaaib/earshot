@@ -12,7 +12,7 @@ import { Card, Heading, InkLink, PinBadge, PosterButton, Stamp, Tape, Txt, useIn
 import { Sleeve } from './Sleeve';
 import { DashedRule } from './SongCard';
 import { ago } from './SongPicker';
-import { Sticker } from './Sticker';
+import { Sticker, stickerBox } from './Sticker';
 
 /** The tracks and people a room mentions, looked up once and shared by its sections. */
 export type RoomLookup = {
@@ -71,7 +71,6 @@ type SectionProps<K extends SectionKind> = {
   section: Extract<RoomSection, { kind: K }>;
   theme: RoomTheme;
   width: number;
-  onSign?: () => void;
   /** Take your own entry out of this guestbook. */
   onUnsign?: () => void;
 };
@@ -243,7 +242,7 @@ function Liner({ section }: SectionProps<'liner'>) {
 /** Signed between 2 and 5 in the morning, by the reader's clock. An easter egg. */
 const ungodly = (at?: number) => at !== undefined && new Date(at).getHours() >= 2 && new Date(at).getHours() < 5;
 
-function Guestbook({ section, onSign, onUnsign }: SectionProps<'guestbook'>) {
+function Guestbook({ section, onUnsign }: SectionProps<'guestbook'>) {
   const { tracks, people, mine, meId, openPerson } = useLookup();
   const entries = section.entries.filter((e) => tracks[e.trackId] && people[e.fromId]);
   return (
@@ -302,7 +301,6 @@ function Guestbook({ section, onSign, onUnsign }: SectionProps<'guestbook'>) {
           </View>
         );
       })}
-      {onSign ? <PosterButton label="leave a track" kind="plain" onPress={onSign} style={{ alignSelf: 'flex-start', marginTop: 4 }} /> : null}
     </View>
   );
 }
@@ -347,13 +345,11 @@ export function SectionBody({
   section,
   theme,
   width,
-  onSign,
   onUnsign,
 }: {
   section: RoomSection;
   theme: RoomTheme;
   width: number;
-  onSign?: () => void;
   onUnsign?: () => void;
 }) {
   const { mine } = useLookup();
@@ -364,7 +360,7 @@ export function SectionBody({
       </Txt>
     );
   }
-  const common = { theme, width, onSign, onUnsign };
+  const common = { theme, width, onUnsign };
   return (
     <>
       {section.kind === 'intro' && <Intro section={section} {...common} />}
@@ -397,10 +393,16 @@ export function RoomSectionView({
   if (isEmpty(section) && !mine) return null;
 
   const body = (
-    <View>
-      <SectionBody section={section} theme={room.theme} width={layout === 'pages' ? width - 32 : width} onSign={onSign} onUnsign={onUnsign} />
-      {section.stickers?.map((s, i) => <Sticker key={i} sticker={s} />)}
-    </View>
+    <>
+      <View style={section.stickers?.length ? stickerBox : undefined}>
+        <SectionBody section={section} theme={room.theme} width={layout === 'pages' ? width - 32 : width} onUnsign={onUnsign} />
+        {section.stickers?.map((s, i) => <Sticker key={i} sticker={s} />)}
+      </View>
+      {/* outside the sticker box: the owner never sees this button, so it would shift what they stuck on */}
+      {section.kind === 'guestbook' && onSign ? (
+        <PosterButton label="leave a track" kind="plain" onPress={onSign} style={{ alignSelf: 'flex-start', marginTop: 18 }} />
+      ) : null}
+    </>
   );
   const heading = <Heading style={layout === 'poster' ? { alignSelf: 'center' } : undefined}>{section.title}</Heading>;
 

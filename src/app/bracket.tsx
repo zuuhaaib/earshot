@@ -15,6 +15,7 @@ import type { Bracket, BracketEntry, BracketKind, Brackets, Matchup, NextBracket
 import { colors, fonts, tilt } from '@/theme';
 import { BracketTree, ChampionPoster, FaceOff } from '@/ui/BracketArt';
 import { BackLink, TrackRow } from '@/ui/Field';
+import { PushCard } from '@/ui/PushCard';
 import { chooseSong } from '@/ui/roomDraft';
 import { Sleeve } from '@/ui/Sleeve';
 import { Card, Heading, InkLink, Paper, PinBadge, PosterButton, Stamp, Tape, Txt, wash } from '@/ui/print';
@@ -252,6 +253,7 @@ function Current({ b, past, featured, onPick, onReply }: { b: Bracket; past: boo
             {`${roundName(featured.round, b.rounds)}${live ? ' · voting now' : ''}`}
           </Txt>
           <FaceOff kind={b.kind} m={featured} onVote={live && !featured.picked ? vote : undefined} footnote={footnote(b, featured)} />
+          {live && featured.picked ? <PushCard once /> : null}
           <Talk
             where={{ kind: 'matchup', id: featured.id }}
             count={featured.talk}

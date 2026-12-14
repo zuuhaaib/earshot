@@ -15,6 +15,7 @@ import { AuthError, SendError, type EarshotApi, type Topic } from '../api';
 import { areaById, cities } from '../areas';
 import { goodHome, inScope, isWide } from '../places';
 import { NOTIFY_ALL_ON } from '../types';
+import { songKey } from '../songKey';
 import { scoreTaste } from '../taste';
 import type {
   AdoptedAccount,
@@ -654,8 +655,10 @@ export class LocalApi implements EarshotApi, SimHost {
       const a = areas.get(r.area_id) ?? { live: new Set(), songs: new Map() };
       areas.set(r.area_id, a);
       if (r.sharing && r.started_at > at - 7_200_000) a.live.add(r.user_id);
-      const s = a.songs.get(r.track_id) ?? { track: toTrack(r), people: new Set(), lastAt: 0 };
-      a.songs.set(r.track_id, s);
+      const track = toTrack(r);
+      const key = songKey(track.artist, track.title);
+      const s = a.songs.get(key) ?? { track, people: new Set(), lastAt: 0 };
+      a.songs.set(key, s);
       s.people.add(r.user_id);
       s.lastAt = Math.max(s.lastAt, r.started_at);
     }
@@ -684,8 +687,10 @@ export class LocalApi implements EarshotApi, SimHost {
     );
     const songs = new Map<string, { track: Track; people: Set<string>; lastAt: number; mine: number; theirs: number }>();
     for (const r of rows) {
-      const s = songs.get(r.track_id) ?? { track: toTrack(r), people: new Set(), lastAt: 0, mine: Infinity, theirs: Infinity };
-      songs.set(r.track_id, s);
+      const track = toTrack(r);
+      const key = songKey(track.artist, track.title);
+      const s = songs.get(key) ?? { track, people: new Set(), lastAt: 0, mine: Infinity, theirs: Infinity };
+      songs.set(key, s);
       if (r.user_id === me) s.mine = Math.min(s.mine, r.started_at);
       else s.theirs = Math.min(s.theirs, r.started_at);
       if (r.started_at > at - 7 * day && !blocked.has(r.user_id)) {

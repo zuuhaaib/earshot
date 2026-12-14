@@ -21,7 +21,7 @@ import { inksFor, isDark } from '@/ui/roomInks';
 import { RoomLookupProvider, SECTION_NAMES, SectionBody } from '@/ui/RoomSections';
 import { DashedRule } from '@/ui/SongCard';
 import { moved, Sortable } from '@/ui/Sortable';
-import { STICKER_KINDS, StickerArt } from '@/ui/Sticker';
+import { STICKER_KINDS, StickerArt, stickerBox, stickerTop } from '@/ui/Sticker';
 
 const MAX = { wall: 12, shelf: 10, liner: 8, stickers: 5 };
 
@@ -54,11 +54,12 @@ function DraggableSticker({
   const ty = useSharedValue(0);
   const last = useRef({ x: 0, y: 0, active: false });
 
-  // Once the new position has landed in the draft, let go of the drag offset.
+  // Once the new position has landed in the draft, let go of the drag offset. (Any new position, even the same one:
+  // dragged past an edge it's already at, a sticker would otherwise stay where it isn't saved.)
   useEffect(() => {
     tx.set(0);
     ty.set(0);
-  }, [sticker.x, sticker.y, tx, ty]);
+  }, [sticker, tx, ty]);
 
   const pan = usePanGesture({
     runOnJS: true,
@@ -79,7 +80,7 @@ function DraggableSticker({
       if (!last.current.active) return;
       last.current.active = false;
       onDragging(false);
-      if (box.w && box.h && (last.current.x || last.current.y)) onMove(last.current.x / box.w, last.current.y / box.h);
+      if (box.w && box.h && (last.current.x || last.current.y)) onMove(last.current.x, last.current.y);
     },
   });
 
@@ -91,7 +92,7 @@ function DraggableSticker({
     <GestureDetector gesture={pan}>
       <Animated.View
         style={[
-          { position: 'absolute', left: `${sticker.x * 100}%`, top: `${sticker.y * 100}%`, width: sticker.size, height: sticker.size, zIndex: 5 },
+          { position: 'absolute', left: `${sticker.x * 100}%`, top: stickerTop(sticker), width: sticker.size, height: sticker.size, zIndex: 5 },
           style,
         ]}
       >
@@ -129,6 +130,11 @@ function Stickers({
   const stickers = section.stickers ?? [];
   const current = chosen !== null ? stickers[chosen] : undefined;
 
+  // guestbooks and "recently played" get longer by themselves: those stickers remember how tall it was
+  const tall = section.kind === 'guestbook' || section.kind === 'recent' ? { h: box.h } : {};
+  // the same width the section gets in the room: in "pages" it's inside a card, which takes 37 for its edges
+  const pages = theme.layout === 'pages';
+
   const setStickers = (next: Sticker[]) => roomDraft.updateSection(index, (s) => ({ ...s, stickers: next }));
   const change = (i: number, patch: Partial<Sticker>) => setStickers(stickers.map((s, n) => (n === i ? { ...s, ...patch } : s)));
   const palette = [...new Set([theme.highlight, theme.accent, theme.card, '#FFD23F', '#F7A6BF', '#7FCFA9', '#8FD3E8', '#FFFFFF'])];
@@ -138,7 +144,7 @@ function Stickers({
     const n = stickers.length;
     setStickers([
       ...stickers,
-      { kind, color: palette[n % palette.length], x: 0.62 - n * 0.1, y: 0.06 + n * 0.08, size: 56, rotate: n % 2 ? 10 : -10, ...(kind === 'burst' ? { label: 'no\nskips' } : {}) },
+      { kind, color: palette[n % palette.length], x: 0.62 - n * 0.1, y: 0.06 + n * 0.08, size: 56, rotate: n % 2 ? 10 : -10, ...tall, ...(kind === 'burst' ? { label: 'no\nskips' } : {}) },
     ]);
     setChosen(n);
   };
@@ -167,10 +173,10 @@ function Stickers({
       {/* the section as it'll look, with its stickers loose on top */}
       <View
         onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
-        style={{ minHeight: 110, paddingVertical: 6 }}
+        style={[stickerBox, { width: pages ? width - 37 : width }]}
       >
         <View pointerEvents="none">
-          <SectionBody section={section} theme={theme} width={width} />
+          <SectionBody section={section} theme={theme} width={pages ? width - 32 : width} />
         </View>
         {stickers.map((s, i) => (
           <DraggableSticker
@@ -181,7 +187,11 @@ function Stickers({
             onSelect={() => setChosen(i)}
             onDragging={onDragging}
             onMove={(dx, dy) =>
-              change(i, { x: Math.max(-0.12, Math.min(0.92, s.x + dx)), y: Math.max(-0.2, Math.min(0.95, s.y + dy)) })
+              change(i, {
+                x: Math.max(-0.12, Math.min(0.92, s.x + dx / box.w)),
+                y: Math.max(-0.2, Math.min(0.95, (s.y * (s.h ?? box.h) + dy) / box.h)),
+                ...tall,
+              })
             }
           />
         ))}

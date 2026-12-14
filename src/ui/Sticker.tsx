@@ -66,6 +66,11 @@ function Shape({ kind, color, ink }: { kind: StickerKind; color: string; ink: st
 
 export const STICKER_KINDS: StickerKind[] = ['star', 'burst', 'heart', 'eye', 'smile', 'bolt', 'flower'];
 
+/** The box stickers are placed in. The editor and the room both have to use it, or they land in different places. */
+export const stickerBox = { minHeight: 110, paddingVertical: 6 } as const;
+
+export const stickerTop = (s: Pick<StickerData, 'y' | 'h'>) => (s.h ? s.y * s.h : (`${s.y * 100}%` as const));
+
 /** Just the drawing: the shape and its label, filling whatever box it's given. */
 export function StickerArt({ sticker }: { sticker: Pick<StickerData, 'kind' | 'color' | 'size' | 'label'> }) {
   const inks = useInks();
@@ -106,7 +111,7 @@ export function Sticker({ sticker }: { sticker: StickerData }) {
         {
           position: 'absolute',
           left: `${sticker.x * 100}%`,
-          top: `${sticker.y * 100}%`,
+          top: stickerTop(sticker),
           width: sticker.size,
           height: sticker.size,
           zIndex: 5,

@@ -7,10 +7,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApi, useLive, useSession, type Session, type Sighting } from '@/data';
 import { areaById, REGION } from '@/data/areas';
 import { relocateQuietly } from '@/data/locate';
+import { markSeen, seen } from '@/data/once';
 import { findRegion, widerOf } from '@/data/places';
 import { colors, fonts, type } from '@/theme';
 import { Card, InkLink, Paper, PosterButton, Stamp, Txt } from '@/ui/print';
 import { BracketStrip } from '@/ui/BracketStrip';
+import { PushCard } from '@/ui/PushCard';
 import { Sleeve } from '@/ui/Sleeve';
 import { useSpotify } from '@/spotify/sync';
 import { useSlip } from '@/ui/Slip';
@@ -196,6 +198,24 @@ export default function NearbyScreen() {
   const [pulsed, setPulsed] = useState<string | null>(null); // the area we've had a first answer for
   const [pulling, setPulling] = useState(false);
   const busy = useRef(false);
+  const [voted, setVoted] = useState(false); // in the bracket, just now
+
+  // New here, or never said where they are: ask for a place, then their Last.fm, once. Every way of signing up lands here.
+  const placeless = session?.me && !session.me.seeded && !areaId ? session.me.id : null;
+  useFocusEffect(
+    useCallback(() => {
+      if (!placeless) return;
+      let left = false;
+      const key = `settle-in.${placeless}`;
+      (async () => {
+        if ((await seen(key)) || left) return;
+        if ((await markSeen(key)) && !left) router.push({ pathname: '/place', params: { first: '1' } });
+      })();
+      return () => {
+        left = true;
+      };
+    }, [placeless]),
+  );
 
   const pulse = useCallback(async () => {
     if (!areaId || busy.current) return;
@@ -346,7 +366,8 @@ export default function NearbyScreen() {
             )}
             <OnAir on={session.sharing} onFlick={flick} />
             <NowPlayingStrip session={session} />
-            <BracketStrip />
+            <BracketStrip onVoted={() => setVoted(true)} />
+            {session.nowPlaying || voted ? <PushCard once /> : null}
           </View>
         }
         ListEmptyComponent={

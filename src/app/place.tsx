@@ -5,13 +5,15 @@
  */
 import React, { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApi, useLive, useSession, type Area } from '@/data';
 import { areaById, areas, cities } from '@/data/areas';
 import { locateArea } from '@/data/locate';
 import { cityOf, spotPrefix } from '@/data/places';
+import { lastfmConfigured } from '@/lastfm/config';
+import { useLastfm } from '@/lastfm/sync';
 import { colors } from '@/theme';
 import { BackLink, goBack } from '@/ui/Field';
 import { Card, Heading, Paper, PosterButton, Stamp, Txt } from '@/ui/print';
@@ -27,7 +29,8 @@ export default function PlaceScreen() {
   const insets = useSafeAreaInsets();
   const api = useApi();
   const slip = useSlip();
-  const { share } = useLocalSearchParams<{ share?: string }>();
+  // first=1: the first stop after signing up; Last.fm comes next, placed or not
+  const { share, first } = useLocalSearchParams<{ share?: string; first?: string }>();
   const goingOnAir = share === '1';
   const { data: session } = useSession();
   // outside the GTA there's no fixed list: the city itself, plus the neighbourhoods people there have been on air in
@@ -43,6 +46,13 @@ export default function PlaceScreen() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const lastfm = useLastfm();
+  const leave = () => {
+    // cast: the typed route list only learns about new screens when the dev server next runs
+    if (first === '1' && lastfmConfigured() && lastfm.status !== 'on') router.replace('/link-lastfm' as Href);
+    else goBack();
+  };
+
   const settle = async (area: Area, source: 'gps' | 'picked') => {
     try {
       await api.setArea(area.id, source);
@@ -56,7 +66,7 @@ export default function PlaceScreen() {
             ? `Visiting ${area.name}. Look around all you like; to go on air, use your location.`
             : `Nearby is now around ${area.name}.`,
       );
-      goBack();
+      leave();
     } catch (e) {
       setNotice(
         e instanceof Error && e.message === 'moving-too-fast'
@@ -98,7 +108,7 @@ export default function PlaceScreen() {
           alignSelf: 'center',
         }}
       >
-        <BackLink label="close" />
+        <BackLink label={first === '1' ? 'skip for now' : 'close'} onPress={leave} />
 
         {mode === 'explain' ? (
           <>

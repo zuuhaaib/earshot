@@ -15,7 +15,7 @@ import { ago } from './SongPicker';
 const PROMISES = [
   'You give earshot your Last.fm username, not a password. It reads the “now playing” line that your Last.fm profile already shows to anyone.',
   'For that to follow Spotify, Last.fm has to be connected to it: in Last.fm, open Settings, then Applications, and connect Spotify. That part happens between you and Last.fm.',
-  'It only asks while earshot is open on your screen, and the username is kept on this phone and nowhere else.',
+  'While you’re sharing, earshot checks about once a minute, even when the app is closed. Your username is kept on this phone and on earshot’s server until you unlink it.',
   'Linking doesn’t turn sharing on. People nearby only see your song when you’re ON AIR, same as before.',
 ];
 

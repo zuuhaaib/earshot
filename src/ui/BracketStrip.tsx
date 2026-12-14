@@ -71,13 +71,14 @@ function Side({ kind, entry, lean, onVote }: { kind: BracketKind; entry: Bracket
   );
 }
 
-function FightCard({ b, m }: { b: Bracket; m: Matchup }) {
+function FightCard({ b, m, onVoted }: { b: Bracket; m: Matchup; onVoted?: () => void }) {
   const api = useApi();
   const slip = useSlip();
   const vote = async (e: BracketEntry) => {
     Haptics.selectionAsync();
     try {
       if ((await api.voteBracket(m.id, e.id)) === 'closed') slip('That one just closed.');
+      else onVoted?.();
     } catch {
       slip('That vote didn’t go through. Try again.');
     }
@@ -247,13 +248,13 @@ function Winner({ b }: { b: Bracket }) {
  * `always`: the City tab's way in to the bracket, so it never disappears there; it also shows the champion, and the
  * nominations after you've put yours in. Nearby only shows what you've still got to do.
  */
-export function BracketStrip({ always = false }: { always?: boolean }) {
+export function BracketStrip({ always = false, onVoted }: { always?: boolean; onVoted?: () => void }) {
   const { data } = useLive((a) => a.getBrackets(), ['city']);
   const b = data?.current;
   const n = data?.next;
   const live = b && !b.champion ? b.matchups.find((m) => m.play === b.playing && !m.closed) : undefined;
 
-  if (b && live) return live.picked ? <Stub b={b} m={live} /> : <FightCard b={b} m={live} />;
+  if (b && live) return live.picked ? <Stub b={b} m={live} /> : <FightCard b={b} m={live} onVoted={onVoted} />;
   // between brackets: the call for nominations, until you've put one in (hosts have no count, so look for theirs)
   const nominated = !!n && (n.nomsLeft === null ? n.noms.some((x) => x.mine) : n.nomsLeft < 3);
   if (n && (always || !nominated)) return <CallForEntries n={n} nominated={nominated} />;

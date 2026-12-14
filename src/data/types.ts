@@ -209,8 +209,11 @@ export type RoomTheme = {
 
 export type StickerKind = 'star' | 'burst' | 'heart' | 'eye' | 'smile' | 'bolt' | 'flower';
 
-/** A sticker stuck on a section. x and y are fractions of the section's box. */
-export type Sticker = { kind: StickerKind; color: string; x: number; y: number; size: number; rotate: number; label?: string };
+/**
+ * A sticker stuck on a section. x and y are fractions of the section's box. `h`: how tall the box was when it was
+ * stuck on, for sections that grow by themselves, so new entries don't carry it down the page.
+ */
+export type Sticker = { kind: StickerKind; color: string; x: number; y: number; size: number; rotate: number; label?: string; h?: number };
 
 export type RoomSection =
   | { kind: 'intro'; title: string; songs: { trackId: string; why: string }[]; stickers?: Sticker[] }

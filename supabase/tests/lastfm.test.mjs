@@ -141,6 +141,39 @@ describe('the neighbourhood chart', () => {
   });
 });
 
+describe('one song with several ids', () => {
+  test('is one line on the chart and on the map; a live version or another song is not', async () => {
+    const api = await freshDb({ seed: false });
+    const play = async (id, title, artist = 'The Strokes') => api.rpc('set_now_playing', { p_track: { ...track(id), title, artist }, p_note: null });
+    const join = async (handle) => {
+      const who = await api.signUp({ handle });
+      await api.rpc('set_area', { p_area: 'to-kensington', p_source: 'gps' });
+      await api.rpc('set_sharing', { p_on: true });
+      return who;
+    };
+    const fay = await join('fay');
+    await play('lastfm:the-strokes|you-only-live-once', 'You Only Live Once');
+    await api.clock.advance(2 * 24 * 60 * MIN);
+    await join('gus');
+    await play('album-copy', 'You Only Live Once (feat. Nobody)');
+    await api.clock.advance(MIN);
+    await play('single-copy', 'You only live once!');
+    await api.clock.advance(MIN);
+    await play('live', 'You Only Live Once (Live)');
+    await api.clock.advance(MIN);
+    await play('q', '?', 'XXXTENTACION');
+    await api.clock.advance(MIN);
+    await play('bang', '!', 'XXXTENTACION');
+
+    await api.as(fay);
+    const chart = await api.rpc('get_area_chart');
+    assert.deepEqual(chart.map((c) => [c.track.id, c.people]), [['single-copy', 2], ['bang', 1], ['q', 1], ['live', 1]]);
+    assert.equal(chart[0].earlyDays, 2, 'first, whichever copy it was');
+    const [area] = await api.rpc('get_city_map');
+    assert.deepEqual([area.top.track.id, area.top.people], ['single-copy', 2]);
+  });
+});
+
 describe('the city map', () => {
   test('counts and songs per area, quiet below two, no names; any area’s chart can be opened', async () => {
     const api = await freshDb({ seed: false });

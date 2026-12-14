@@ -936,6 +936,18 @@ begin
   values (v, tid, case when note is null then 'play' else 'share' end, left(note, 280), case when p.sharing then p.area_id end, at, p.sharing and p.area_id is not null);
 end $$;
 
+-- The same song can be in app.tracks more than once: its single and its album copy, another country's store, or
+-- Last.fm's own. This is the same for all of them: artist and title, without case, punctuation or a "(feat. ...)".
+-- Live versions and remixes keep their own. A name that's nothing but punctuation is left as it is.
+-- shortcut: an artist credited differently on each copy ("A" and "A & B") still counts as two songs.
+create or replace function app.song_key(artist text, title text) returns text
+language sql immutable set search_path = '' as $$
+  select coalesce(nullif(regexp_replace(a, '[[:punct:][:space:]’‘“”]+', '', 'g'), ''), a) || '|' ||
+         coalesce(nullif(regexp_replace(b, '[[:punct:][:space:]’‘“”]+', '', 'g'), ''), b)
+  from (select lower(coalesce(artist, '')) as a,
+               regexp_replace(lower(coalesce(title, '')), '\s*[(\[](feat|ft|featuring)[.\s][^)\]]*[)\]]', '', 'g') as b) x
+$$;
+
 -- This week's chart for your area: songs ranked by how many different people played them here on air
 -- (people, not plays, so playing one song on repeat can't push it up). No names, so it never says who was where.
 -- earlyDays is yours alone: how many days before anyone else here you played it, if you did (looking back 60 days).
@@ -951,15 +963,18 @@ begin
            order by c.people desc, c.last_at desc), '[]'::jsonb)
   into result
   from (
-    select pl.track_id, count(distinct pl.user_id)::int as people, max(pl.started_at) as last_at,
-      (select case when mine.first < theirs.first then floor((theirs.first - mine.first)::numeric / day)::int end
-         from (select min(p.started_at) as first from app.plays p
-                where p.area_id = a and p.track_id = pl.track_id and p.user_id = v and p.started_at > at - 60 * day) mine,
-              (select min(p.started_at) as first from app.plays p
-                where p.area_id = a and p.track_id = pl.track_id and p.user_id <> v and p.started_at > at - 60 * day) theirs) as early_days
-    from app.plays pl
-    where pl.area_id = a and pl.started_at > at - 7 * day and not app.blocked(v, pl.user_id)
-    group by pl.track_id
+    -- of a song's copies, the one shown is Apple's over Last.fm's, then the latest played
+    select (array_agg(h.track_id order by h.track_id like 'lastfm:%', h.started_at desc) filter (where h.counts))[1] as track_id,
+      count(distinct h.user_id) filter (where h.counts)::int as people, max(h.started_at) filter (where h.counts) as last_at,
+      case when min(h.started_at) filter (where h.user_id = v) < min(h.started_at) filter (where h.user_id <> v)
+           then floor((min(h.started_at) filter (where h.user_id <> v) - min(h.started_at) filter (where h.user_id = v))::numeric / day)::int end as early_days
+    from (
+      select pl.user_id, pl.track_id, pl.started_at, app.song_key(s.artist, s.title) as song,
+        pl.started_at > at - 7 * day and not app.blocked(v, pl.user_id) as counts
+      from app.plays pl join app.tracks s on s.id = pl.track_id
+      where pl.area_id = a and pl.started_at > at - 60 * day
+    ) h
+    group by h.song having bool_or(h.counts)
     order by people desc, last_at desc
     limit 10
   ) c join app.tracks t on t.id = c.track_id;
@@ -979,10 +994,11 @@ begin
     where pl.area_id is not null and pl.started_at > at - 7200000 and u.sharing and not u.seeded
     group by pl.area_id having count(distinct pl.user_id) >= 2
   ), week as (
-    select distinct on (pl.area_id) pl.area_id, pl.track_id, count(distinct pl.user_id)::int as people
-    from app.plays pl join app.profiles u on u.id = pl.user_id
+    select distinct on (pl.area_id) pl.area_id, count(distinct pl.user_id)::int as people,
+      (array_agg(pl.track_id order by pl.track_id like 'lastfm:%', pl.started_at desc))[1] as track_id
+    from app.plays pl join app.profiles u on u.id = pl.user_id join app.tracks s on s.id = pl.track_id
     where pl.area_id is not null and pl.started_at > at - 7 * 86400000::bigint and not u.seeded
-    group by pl.area_id, pl.track_id having count(distinct pl.user_id) >= 2
+    group by pl.area_id, app.song_key(s.artist, s.title) having count(distinct pl.user_id) >= 2
     order by pl.area_id, count(distinct pl.user_id) desc, max(pl.started_at) desc
   )
   select coalesce(jsonb_agg(jsonb_build_object(

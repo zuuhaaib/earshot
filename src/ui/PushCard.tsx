@@ -1,19 +1,32 @@
-/** The one place earshot asks to send notifications: the inbox, where they'd point. */
-import React, { useEffect, useState } from 'react';
+/**
+ * Where earshot asks to send notifications: the inbox, where they'd point, and once you've put a song on or voted.
+ * `once`: outside the inbox, "not now" is for good.
+ */
+import React, { useCallback, useState } from 'react';
 import { View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import { pushState, turnOnPush, type PushState } from '@/backend/push';
+import { markSeen, seen } from '@/data/once';
 import { Card, PosterButton, Txt } from './print';
 import { useSlip } from './Slip';
 
-export function PushCard() {
+const KEY = 'push-not-now';
+
+export function PushCard({ once = false }: { once?: boolean }) {
   const slip = useSlip();
   const [state, setState] = useState<PushState | null>(null);
   const [later, setLater] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    pushState().then(setState, () => setState('unsupported'));
-  }, []);
+  // on every visit: it may have been answered on another screen since
+  useFocusEffect(
+    useCallback(() => {
+      (async () => {
+        if (once && (await seen(KEY))) return setLater(true); // checked first, so it never flashes up and goes
+        setState(await pushState().catch(() => 'unsupported' as const));
+      })();
+    }, [once]),
+  );
 
   if (later || state !== 'ask') return null;
 
@@ -29,6 +42,11 @@ export function PushCard() {
     }
   };
 
+  const notNow = () => {
+    setLater(true);
+    if (once) markSeen(KEY);
+  };
+
   return (
     <Card rotate={0.8} style={{ marginTop: 24 }} innerStyle={{ padding: 18 }}>
       <Txt variant="title">Want a tap on the shoulder?</Txt>
@@ -41,7 +59,7 @@ export function PushCard() {
       </Txt>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 16 }}>
         <PosterButton label={busy ? 'asking…' : 'turn on notifications'} small disabled={busy} onPress={turnOn} />
-        <PosterButton label="not now" kind="plain" small onPress={() => setLater(true)} />
+        <PosterButton label="not now" kind="plain" small onPress={notNow} />
       </View>
     </Card>
   );
