@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApi, useLive, usePulse, useSession, type ChatSummary, type SongRequest } from '@/data';
+import { outboxFor, useOutbox } from '@/data/outbox';
 import { colors, tilt } from '@/theme';
 import { Card, Heading, Holdable, Paper, PinBadge, PosterButton, Stamp, Tape, Txt } from '@/ui/print';
 import { PushCard } from '@/ui/PushCard';
@@ -100,8 +101,9 @@ function Waiting({ request }: { request: SongRequest }) {
   );
 }
 
-function ChatRow({ chat, onHold }: { chat: ChatSummary; onHold: () => void }) {
+function ChatRow({ chat, meId, onHold }: { chat: ChatSummary; meId: string; onHold: () => void }) {
   const fresh = chat.unread > 0;
+  const unsent = useOutbox(outboxFor(useApi(), meId, chat.id)).filter((o) => o.failed).pop();
   return (
     <Holdable
       pop={1.03}
@@ -111,7 +113,7 @@ function ChatRow({ chat, onHold }: { chat: ChatSummary; onHold: () => void }) {
         onHold();
       }}
       accessibilityRole="button"
-      accessibilityLabel={`Chat with ${chat.other.name}`}
+      accessibilityLabel={`Chat with ${chat.other.name}${unsent ? '. A message didn’t send' : ''}`}
       accessibilityHint="Hold for more: mute, delete, block or report"
     >
       <Card
@@ -131,8 +133,8 @@ function ChatRow({ chat, onHold }: { chat: ChatSummary; onHold: () => void }) {
           <Txt variant="small" tone="soft" numberOfLines={1}>
             {chat.last ? `${chat.last.mine ? 'You: ' : ''}${chat.last.text}` : 'You both said yes. Somebody say something.'}
           </Txt>
-          <Txt variant="meta" tone="soft" numberOfLines={1} style={{ marginTop: 2 }}>
-            started with {chat.opener.title}
+          <Txt variant="meta" tone={unsent ? 'accent' : 'soft'} numberOfLines={1} style={{ marginTop: 2 }}>
+            {unsent ? `didn’t send: ${unsent.body}` : `started with ${chat.opener.title}`}
           </Txt>
         </View>
         <Sleeve track={chat.opener} size={44} record={false} playable={false} />
@@ -238,6 +240,7 @@ export default function InboxScreen() {
   };
 
   if (!session?.me || !inbox) return <Paper><SkeletonScreen kind="inbox" back={false} /></Paper>;
+  const meId = session.me.id;
   const empty = !inbox.waiting.length && !inbox.chats.length && !inbox.sent.length;
 
   return (
@@ -287,7 +290,7 @@ export default function InboxScreen() {
             <Heading>chats</Heading>
             <View style={{ gap: 12 }}>
               {inbox.chats.map((c) => (
-                <ChatRow key={c.id} chat={c} onHold={() => hold(c)} />
+                <ChatRow key={c.id} chat={c} meId={meId} onHold={() => hold(c)} />
               ))}
             </View>
           </View>
