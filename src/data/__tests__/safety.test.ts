@@ -106,6 +106,25 @@ describe('deleting a chat (phone-only data)', () => {
     expect((await api.getChat(waiting.id))?.messages.map((m) => m.body)).toEqual(['still there?']);
   });
 
+  it('takes a song with no answer off your list without unsending it, and a yes brings the chat back', async () => {
+    const { api } = await onTheStreet();
+    const [me, them] = (await api.getNearby()).map((n) => n.person); // two residents: only they can be logged in and out of
+    await api.signOut();
+    await api.signIn(me.id);
+    await api.sendSong(them.id, tracks[0], 'hello');
+    const [sent] = (await api.getInbox()).sent;
+    await api.deleteChat(sent.id);
+    expect((await api.getInbox()).sent).toEqual([]);
+    expect((await api.getLink(them.id)).kind).toBe('sent');
+
+    await api.signOut();
+    await api.signIn(them.id);
+    await api.answerSong(sent.id, true);
+    await api.signOut();
+    await api.signIn(me.id);
+    expect((await api.getInbox()).chats.map((c) => [c.id, c.unread])).toEqual([[sent.id, 1]]);
+  });
+
   it('refuses a chat that is not yours', async () => {
     const { api } = await onTheStreet();
     await expect(api.deleteChat('999')).rejects.toThrow('not-your-chat');

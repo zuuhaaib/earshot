@@ -893,7 +893,10 @@ export class LocalApi implements EarshotApi, SimHost {
         at,
         Number(requestId),
       ]);
-      if (accept) await this.markRead(requestId, me, at);
+      if (accept) {
+        await this.db.run('DELETE FROM chat_hides WHERE request_id = ?', [Number(requestId)]); // deleted while it waited: a yes brings it back
+        await this.markRead(requestId, me, at);
+      }
     });
     this.emit('inbox', 'nearby');
   }
@@ -950,7 +953,7 @@ export class LocalApi implements EarshotApi, SimHost {
     return {
       waiting: (await this.requests("to_id = ? AND status = 'pending' ORDER BY created_at DESC", [me])).filter((r) => !hidden.has(r.from.id)),
       chats: (await this.chatSummaries(me)).filter((c) => !hidden.has(c.other.id)),
-      sent: (await this.requests("from_id = ? AND status != 'accepted' ORDER BY created_at DESC", [me])).filter((r) => !hidden.has(r.to.id)),
+      sent: (await this.requests("from_id = ? AND status != 'accepted' AND id NOT IN (SELECT request_id FROM chat_hides WHERE user_id = ?) ORDER BY created_at DESC", [me, me])).filter((r) => !hidden.has(r.to.id)),
     };
   }
 
@@ -1029,12 +1032,13 @@ export class LocalApi implements EarshotApi, SimHost {
   async deleteChat(chatId: string): Promise<void> {
     const me = await this.meId();
     const mine = /^\d+$/.test(chatId)
-      ? (await this.db.all<{ id: number }>("SELECT id FROM requests WHERE id = ? AND status = 'accepted' AND (from_id = ? OR to_id = ?)", [Number(chatId), me, me]))[0]
+      ? (await this.db.all<{ id: number; status: string }>("SELECT id, status FROM requests WHERE id = ? AND (from_id = ? OR (to_id = ? AND status = 'accepted'))", [Number(chatId), me, me]))[0]
       : undefined;
     if (!mine) throw new Error('not-your-chat');
     const at = this.now();
     await this.write(async () => {
       await this.db.run('INSERT OR REPLACE INTO chat_hides (request_id, user_id, hidden_at) VALUES (?, ?, ?)', [mine.id, me, at]);
+      if (mine.status !== 'accepted') return; // a song with no answer: just off your list
       await this.markRead(chatId, me, at);
       // once both sides have deleted it, the old messages go for good
       const hides = await this.db.all<{ hidden_at: number }>('SELECT hidden_at FROM chat_hides WHERE request_id = ?', [mine.id]);
@@ -1146,16 +1150,18 @@ export class LocalApi implements EarshotApi, SimHost {
     const inScope = await this.citiesIn(scope);
     const marks = inScope.map(() => '?').join(', ');
 
-    type Row = UserRow & TrackRow & { post_id: number; note: string; city: string; posted_at: number; saved: number };
+    type Row = UserRow & TrackRow & { post_id: number; note: string; city: string; posted_at: number; saved: number; likes: number; liked: number };
     const rows = await this.db.all<Row>(
       `SELECT u.*, ${TRACK_COLS}, p.id AS post_id, p.note, p.city, p.created_at AS posted_at,
+              (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) AS likes,
+              EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = ?) AS liked,
               EXISTS (SELECT 1 FROM saves s WHERE s.user_id = ? AND s.track_id = t.id) AS saved
        FROM posts p
        JOIN users u ON u.id = p.user_id
        JOIN tracks t ON t.id = p.track_id
        WHERE p.city IN (${marks}) AND p.created_at <= ?
        ORDER BY p.created_at DESC, p.id DESC LIMIT 80`,
-      [me, ...inScope, now],
+      [me, me, ...inScope, now],
     );
     const links = me ? await this.links(me) : new Map<string, Link>();
     const hidden = await this.blockedIds(me);
@@ -1169,6 +1175,8 @@ export class LocalApi implements EarshotApi, SimHost {
       saved: !!r.saved,
       link: links.get(r.id) ?? { kind: 'none' },
       mine: r.id === me,
+      likes: r.likes,
+      liked: !!r.liked,
     }));
 
     // Who's getting attention: a post counts for three plays. Last seven days, this scope only.
@@ -1220,7 +1228,21 @@ export class LocalApi implements EarshotApi, SimHost {
 
   async removePost(postId: string): Promise<void> {
     const me = await this.meId();
-    await this.write(() => this.db.run('DELETE FROM posts WHERE id = ? AND user_id = ?', [Number(postId), me]));
+    await this.write(async () => {
+      await this.db.run('DELETE FROM post_likes WHERE post_id IN (SELECT id FROM posts WHERE id = ? AND user_id = ?)', [Number(postId), me]);
+      await this.db.run('DELETE FROM posts WHERE id = ? AND user_id = ?', [Number(postId), me]);
+    });
+    this.emit('city');
+  }
+
+  async likePost(postId: string, on: boolean): Promise<void> {
+    const me = await this.meId();
+    const post = (await this.db.all<{ user_id: string }>('SELECT user_id FROM posts WHERE id = ?', [Number(postId)]))[0];
+    if (!post) throw new Error('no-such-post');
+    if (post.user_id === me) throw new Error('own-post');
+    await this.write(() =>
+      this.db.run(on ? 'INSERT OR IGNORE INTO post_likes (post_id, user_id) VALUES (?, ?)' : 'DELETE FROM post_likes WHERE post_id = ? AND user_id = ?', [Number(postId), me]),
+    );
     this.emit('city');
   }
 
@@ -1626,6 +1648,8 @@ export class LocalApi implements EarshotApi, SimHost {
       await this.db.run('INSERT OR IGNORE INTO blocks (user_id, blocked_id, created_at) VALUES (?, ?, ?)', [me, personId, this.now()]);
       await this.unsign(me, personId);
       await this.unsign(personId, me);
+      for (const [liker, author] of [[me, personId], [personId, me]])
+        await this.db.run('DELETE FROM post_likes WHERE user_id = ? AND post_id IN (SELECT id FROM posts WHERE user_id = ?)', [liker, author]);
     });
     this.emit('session', 'nearby', 'crate', 'inbox', 'room', 'city', 'artist');
   }
@@ -1670,6 +1694,7 @@ export class LocalApi implements EarshotApi, SimHost {
       const mine = 'SELECT id FROM requests WHERE from_id = ? OR to_id = ?';
       await this.db.run('DELETE FROM replies WHERE user_id = ? OR thread_id IN (SELECT id FROM threads WHERE user_id = ?)', [me, me]);
       await this.db.run('DELETE FROM threads WHERE user_id = ?', [me]);
+      await this.db.run('DELETE FROM post_likes WHERE user_id = ? OR post_id IN (SELECT id FROM posts WHERE user_id = ?)', [me, me]);
       await this.db.run('DELETE FROM posts WHERE user_id = ?', [me]);
       await this.db.run(`DELETE FROM messages WHERE from_id = ? OR request_id IN (${mine})`, [me, me, me]);
       await this.db.run(`DELETE FROM chat_reads WHERE user_id = ? OR request_id IN (${mine})`, [me, me, me]);

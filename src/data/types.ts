@@ -186,8 +186,8 @@ export type MapArea = {
   top: { track: Track; people: number } | null;
 };
 
-export type NotifyKind = 'songs' | 'messages' | 'guestbook' | 'brackets';
-export const NOTIFY_ALL_ON: Record<NotifyKind, boolean> = { songs: true, messages: true, guestbook: true, brackets: true };
+export type NotifyKind = 'songs' | 'messages' | 'guestbook' | 'brackets' | 'likes';
+export const NOTIFY_ALL_ON: Record<NotifyKind, boolean> = { songs: true, messages: true, guestbook: true, brackets: true, likes: true };
 
 // ---- rooms ----------------------------------------------------------------
 
@@ -271,6 +271,9 @@ export type CityPost = {
   link: Link;
   /** True when you posted it (you can take it down). */
   mine: boolean;
+  likes: number;
+  /** Whether you like it. */
+  liked: boolean;
 };
 
 /** An artist a city has been posting and playing lately. */

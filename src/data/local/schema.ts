@@ -185,6 +185,15 @@ export const migrations: string[] = [
   `
   ALTER TABLE requests ADD COLUMN reply TEXT;
   `,
+
+  // 10: likes on city posts.
+  `
+  CREATE TABLE post_likes (
+    post_id INTEGER NOT NULL,
+    user_id TEXT NOT NULL,
+    PRIMARY KEY (post_id, user_id)
+  );
+  `,
 ];
 
-export const ALL_TABLES = ['chat_hides', 'reports', 'blocks', 'replies', 'threads', 'posts', 'rooms', 'chat_reads', 'messages', 'requests', 'presence', 'saves', 'plays', 'tracks', 'users', 'meta'];
+export const ALL_TABLES = ['post_likes', 'chat_hides', 'reports', 'blocks', 'replies', 'threads', 'posts', 'rooms', 'chat_reads', 'messages', 'requests', 'presence', 'saves', 'plays', 'tracks', 'users', 'meta'];

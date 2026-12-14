@@ -140,9 +140,20 @@ function ChatRow({ chat, onHold }: { chat: ChatSummary; onHold: () => void }) {
   );
 }
 
-function SentRow({ request }: { request: SongRequest }) {
+function SentRow({ request, onHold }: { request: SongRequest; onHold: () => void }) {
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 }}>
+    <Holdable
+      pop={1.03}
+      onLongPress={() => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+        onHold();
+      }}
+      onPress={() => openRoom(request.to.id)}
+      accessibilityRole="button"
+      accessibilityLabel={`${request.track.title}, sent to ${request.to.name}, no answer yet. Open their room`}
+      accessibilityHint="Hold to delete"
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 }}
+    >
       <Sleeve track={request.track} size={44} record={false} playable={false} />
       <View style={{ flex: 1 }}>
         <Txt variant="titleSm" numberOfLines={1}>
@@ -152,10 +163,8 @@ function SentRow({ request }: { request: SongRequest }) {
           to {request.to.name} · {ago(request.sentAt)}
         </Txt>
       </View>
-      <Pressable onPress={() => openRoom(request.to.id)} hitSlop={10} accessibilityRole="button" accessibilityLabel={`Open ${request.to.name}'s room`}>
-        <PinBadge label={request.to.badge} color={request.to.badgeColor} size={32} />
-      </Pressable>
-    </View>
+      <PinBadge label={request.to.badge} color={request.to.badgeColor} size={32} />
+    </Holdable>
   );
 }
 
@@ -203,6 +212,25 @@ export default function InboxScreen() {
           : []),
         { label: 'delete chat', onPress: () => setSheet(sure) },
         { label: 'block or report', onPress: () => router.push({ pathname: '/safety/[id]', params: { id: c.other.id, kind: 'chat', cid: c.id } }) },
+      ],
+    });
+  };
+
+  const holdSent = (r: SongRequest) => {
+    const first = r.to.name.split(' ')[0];
+    setSheet({
+      title: 'Delete this from your inbox?',
+      note: `It isn’t unsent. If ${first} says yes, the chat still shows up here.`,
+      actions: [
+        {
+          label: 'delete it',
+          loud: true,
+          onPress: () =>
+            api.deleteChat(r.id).then(
+              () => slip('Deleted from your inbox.'),
+              () => slip('Couldn’t delete that. Try again.'),
+            ),
+        },
       ],
     });
   };
@@ -270,7 +298,7 @@ export default function InboxScreen() {
               you.
             </Txt>
             {inbox.sent.map((r) => (
-              <SentRow key={r.id} request={r} />
+              <SentRow key={r.id} request={r} onHold={() => holdSent(r)} />
             ))}
           </View>
         ) : null}

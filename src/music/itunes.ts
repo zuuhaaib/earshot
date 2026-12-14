@@ -35,12 +35,12 @@ type ItunesAlbum = {
   artworkUrl100?: string;
 };
 
-/** The words of a title that matter: no "(Deluxe Edition)", "- Single", or "the". Empty for a title that's all of those. */
+/** The words of a title that matter: no "(Deluxe Edition)", "- Single", or "the". Empty for a title that's all of those. Keeps the stars in "F**k". */
 const words = (s: string) =>
   s
     .toLowerCase()
     .replace(/\(.*?\)|\[.*?\]| - (single|ep)$/g, ' ')
-    .split(/[^\p{L}\p{N}]+/u)
+    .split(/[^\p{L}\p{N}*]+/u)
     .filter((w) => w && !['the', 'a', 'an', 'and'].includes(w));
 
 /** An album as a record: its own id space, the album's name as the title, no preview clip. */
@@ -68,13 +68,14 @@ export const itunes: MusicSource = {
     if (!q) return [];
     const limit = opts?.limit ?? 20;
     const url = `https://itunes.apple.com/search?media=music&entity=song&country=${COUNTRY}&limit=${limit}&term=${encodeURIComponent(q)}`;
+    const songs = (async () => {
+      const res = await fetch(url, { signal: opts?.signal });
+      if (!res.ok) throw new Error(`music search failed (${res.status})`);
+      return ((await res.json()) as { results: ItunesSong[] }).results;
+    })();
     const [found, named] = await Promise.all([
-      (async () => {
-        const res = await fetch(url, { signal: opts?.signal });
-        if (!res.ok) throw new Error(`music search failed (${res.status})`);
-        return ((await res.json()) as { results: ItunesSong[] }).results;
-      })(),
-      fromArtistCatalogue(q, opts?.signal).catch(() => []),
+      songs,
+      fromArtistCatalogue(q, songs.then((r) => r.length < 3, () => false), opts?.signal).catch(() => []),
     ]);
     const seen = new Set<string>();
     return [...named, ...found]
@@ -159,35 +160,55 @@ ${t.album}`.toLowerCase(); // one song can have two ids (store editions)
 /**
  * Songs Apple's search won't bring up at all (it buries some titles, like the Strokes' "Barely Legal"), found the long
  * way: an artist whose whole name is in the search, then their songs whose titles are the rest of it.
- * shortcut: Apple's artist search has to rank that artist in its top 10 for the whole search, which works for
- * "barely legal strokes" but not "strokes barely legal"; try the search's leading and trailing words as names if that matters.
+ * With a swear word in the search Apple often finds nothing, not even the artist. So when it came back nearly empty
+ * (`stuck`), the first and last words are tried as the artist's name.
+ * shortcut: names of three words or more are only tried after a "by"; try more if people miss songs that way.
  */
-async function fromArtistCatalogue(q: string, signal?: AbortSignal): Promise<ItunesSong[]> {
+async function fromArtistCatalogue(q: string, stuck: Promise<boolean>, signal?: AbortSignal): Promise<ItunesSong[]> {
   const asked = words(q);
   if (asked.length < 2) return [];
   const get = async <T>(url: string) => {
     const res = await fetch(url, { signal });
     return res.ok ? (((await res.json()) as { results?: T[] }).results ?? []) : [];
   };
-  const artists = await get<{ artistId: number; artistName: string }>(
-    `https://itunes.apple.com/search?media=music&entity=musicArtist&country=${COUNTRY}&limit=10&term=${encodeURIComponent(q)}`,
-  );
-  const named = artists.filter((a) => titleWords(asked, a.artistName)).slice(0, 2);
+  type Artist = { artistId: number; artistName: string };
+  const artists = async (term: string) =>
+    (await get<Artist>(`https://itunes.apple.com/search?media=music&entity=musicArtist&country=${COUNTRY}&limit=10&term=${encodeURIComponent(term)}`)).filter(
+      (a) => titleWords(asked, a.artistName),
+    );
+  let named = (await artists(q)).slice(0, 2);
+  if (!named.length && (await stuck)) {
+    const by = asked.lastIndexOf('by');
+    const guesses = [by > 0 ? asked.slice(by + 1) : [], asked.slice(-1), asked.slice(-2), asked.slice(0, 1), asked.slice(0, 2)].map((g) => g.join(' '));
+    const hits = await Promise.all([...new Set(guesses)].filter(Boolean).map(async (g) => (await artists(g))[0]));
+    named = [...new Map(hits.filter(Boolean).map((a) => [a.artistId, a])).values()];
+  }
+  // Apple lists at most 200 songs, the most popular in that store; their newest 200 can hold one that missed the cut
+  const lists = named.length && (await stuck) ? ['', '&sort=recent'] : [''];
   const songs = await Promise.all(
-    named.map(async (a) =>
-      (await get<ItunesSong & { wrapperType?: string }>(`https://itunes.apple.com/lookup?id=${a.artistId}&entity=song&country=${COUNTRY}&limit=200`)).filter(
-        (s) => s.wrapperType === 'track' && s.trackName && titleWords(asked, a.artistName)!.every((w) => words(s.trackName).includes(w)),
+    named.flatMap((a) =>
+      lists.map(async (sort) =>
+        (await get<ItunesSong & { wrapperType?: string }>(`https://itunes.apple.com/lookup?id=${a.artistId}&entity=song&country=${COUNTRY}&limit=200${sort}`)).filter(
+          (s) => s.wrapperType === 'track' && s.trackName && titleHas(s.trackName, titleWords(asked, a.artistName)!),
+        ),
       ),
     ),
   );
-  return songs.flat().slice(0, 5);
+  // the song itself has the shortest title; remixes, live versions and DJ mixes add to it
+  return [...new Map(songs.flat().map((s) => [s.trackId, s])).values()].sort((a, b) => a.trackName.length - b.trackName.length).slice(0, 5);
+}
+
+/** Whether every word typed starts a word of the title. A star stands for any letter: some stores write "F**k". */
+export function titleHas(title: string, typed: string[]): boolean {
+  const inTitle = words(title);
+  return typed.every((w) => inTitle.some((t) => t.length >= w.length && [...w].every((c, i) => c === t[i] || c === '*' || t[i] === '*')));
 }
 
 /** What's left of a search once the artist's name is taken out, or null when the search doesn't name them, or is only their name. */
 export function titleWords(asked: string[], artistName: string): string[] | null {
   const name = words(artistName);
   if (!name.length || !name.every((w) => asked.includes(w))) return null;
-  const rest = asked.filter((w) => !name.includes(w));
+  const rest = asked.filter((w) => !name.includes(w) && w !== 'by');
   return rest.length ? rest : null;
 }
 

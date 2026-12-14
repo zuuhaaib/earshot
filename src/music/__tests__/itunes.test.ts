@@ -1,4 +1,4 @@
-import { albumToTrack, itunes, titleWords } from '../itunes';
+import { albumToTrack, itunes, titleHas, titleWords } from '../itunes';
 
 it('an album becomes a wall record: its own id, the album as the title, a big cover, no preview', () => {
   expect(
@@ -107,4 +107,30 @@ it('the title is what’s left once the artist’s whole name is taken out', () 
   expect(titleWords(['barely', 'legal', 'strokes'], 'Barely Legal')).toEqual(['strokes']);
   expect(titleWords(['last', 'nite'], 'The Strokes')).toBeNull();
   expect(titleWords(['strokes'], 'The Strokes')).toBeNull();
+});
+
+it('a search Apple answers with nothing, artist and all, still finds the song: the words at the end are tried as the artist', async () => {
+  const art = 'https://is1-ssl.mzstatic.com/image/thumb/Music/x/100x100bb.jpg';
+  const song = (trackId: number, trackName: string) => ({ wrapperType: 'track', trackId, trackName, artistName: 'Ninajirachi', collectionName: 'I Love My Computer', artworkUrl100: art });
+  const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+    const u = String(url);
+    const remix = song(3, 'F**k My Computer (2AT Remix) [Mixed]');
+    const results = u.includes('/lookup')
+      ? [{ wrapperType: 'artist' }, remix, u.includes('sort=recent') ? song(1, 'F**k My Computer') : song(2, 'iPod Touch')]
+      : u.includes('entity=musicArtist') && u.endsWith('term=ninajirachi')
+        ? [{ artistId: 5, artistName: 'Ninajirachi' }]
+        : [];
+    return { ok: true, json: async () => ({ results }) } as Response;
+  });
+  for (const q of ['fuck my computer ninajirachi', 'fuck m computer by ninajirachi', 'ninajirachi fuck my comp']) {
+    expect((await itunes.search(q)).map((t) => t.title)).toEqual(['F**k My Computer', 'F**k My Computer (2AT Remix) [Mixed]']);
+  }
+  fetchMock.mockRestore();
+});
+
+it('matches a title on the starts of its words, with stars for hidden letters', () => {
+  expect(titleHas('F**k My Computer', ['fuck', 'm', 'comp'])).toBe(true);
+  expect(titleHas('Fuck My Computer', ['f*ck'])).toBe(true);
+  expect(titleHas('Fork My Computer', ['fuck'])).toBe(false);
+  expect(titleHas('iPod Touch', ['fuck', 'my'])).toBe(false);
 });

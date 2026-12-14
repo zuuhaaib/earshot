@@ -7,6 +7,8 @@ import React, { useCallback, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import * as Haptics from 'expo-haptics';
+import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
+import Svg, { Path } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { pushProfile } from '@/backend/sync';
 import { useApi, useLive, usePulse, useSession, type ArtistHeat, type CityPost } from '@/data';
@@ -72,6 +74,62 @@ function Chart({ scope, trending, onOpen }: { scope: string; trending: ArtistHea
   );
 }
 
+/** The heart on a post: tap to like. On your own it only counts, and stays away until there's something to count. */
+function LikeHeart({ post }: { post: CityPost }) {
+  const api = useApi();
+  const slip = useSlip();
+  // what you just tapped, shown before the server has answered
+  const [tapped, setTapped] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const size = useSharedValue(1);
+  const pop = useAnimatedStyle(() => ({ transform: [{ scale: size.get() }] }));
+  const liked = tapped ?? post.liked;
+  const count = post.likes + Number(liked) - Number(post.liked);
+  if (post.mine && !count) return null;
+
+  const tap = () => {
+    if (busy) return;
+    const on = !liked;
+    setTapped(on);
+    setBusy(true);
+    if (on) size.set(withSequence(withTiming(1.35, { duration: 90 }), withSpring(1, { damping: 9, stiffness: 320 })));
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    api
+      .likePost(post.id, on)
+      .catch(() => {
+        setTapped(null);
+        slip('That like didn’t go through. Try again.');
+      })
+      .finally(() => setBusy(false));
+  };
+  const likes = `${count} ${count === 1 ? 'like' : 'likes'}`;
+
+  return (
+    <Pressable
+      onPress={tap}
+      disabled={post.mine}
+      accessibilityRole={post.mine ? 'text' : 'button'}
+      accessibilityLabel={post.mine ? likes : `Like ${post.person.name}’s post. ${likes}`}
+      accessibilityState={post.mine ? undefined : { selected: liked }}
+      hitSlop={10}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 38, paddingLeft: 6 }}
+    >
+      <Animated.View style={pop}>
+        <Svg width={26} height={24} viewBox="0 0 26 24">
+          <Path
+            d="M13 21.5 C6 16 2 12.2 2 7.8 C2 4.4 4.5 2 7.6 2 C10 2 12 3.3 13 5.4 C14 3.3 16 2 18.4 2 C21.5 2 24 4.4 24 7.8 C24 12.2 20 16 13 21.5 Z"
+            fill={liked || post.mine ? colors.tomato : 'none'}
+            stroke={colors.ink}
+            strokeWidth={2}
+            strokeLinejoin="round"
+          />
+        </Svg>
+      </Animated.View>
+      {count ? <Txt variant="titleSm">{String(count)}</Txt> : null}
+    </Pressable>
+  );
+}
+
 const PostCard = React.memo(function PostCard({
   post,
   showCity,
@@ -90,23 +148,26 @@ const PostCard = React.memo(function PostCard({
   return (
     <View style={{ marginBottom: 24 }}>
       <Card rotate={tilt(post.id + 'post', 1.2)} innerStyle={{ padding: 14 }}>
-        <Pressable
-          onPress={() => router.push({ pathname: '/room/[id]', params: { id: post.person.id } })}
-          accessibilityRole="button"
-          accessibilityLabel={`Open ${post.person.name}'s room`}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}
-        >
-          <PinBadge label={post.person.badge} color={post.person.badgeColor} size={38} rotate={tilt(post.person.id, 9)} />
-          <View style={{ flex: 1 }}>
-            <Txt variant="titleSm" numberOfLines={1}>
-              {post.mine ? 'You' : post.person.name}
-            </Txt>
-            {/* wraps for a long city, with the time kept in one piece */}
-            <Txt variant="meta" tone="soft">
-              {showCity ? `posted to ${post.city}` : 'posted'}{'\u00a0· '}{ago(post.postedAt).replace(/ /g, '\u00a0')}
-            </Txt>
-          </View>
-        </Pressable>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <Pressable
+            onPress={() => router.push({ pathname: '/room/[id]', params: { id: post.person.id } })}
+            accessibilityRole="button"
+            accessibilityLabel={`Open ${post.person.name}'s room`}
+            style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }}
+          >
+            <PinBadge label={post.person.badge} color={post.person.badgeColor} size={38} rotate={tilt(post.person.id, 9)} />
+            <View style={{ flex: 1 }}>
+              <Txt variant="titleSm" numberOfLines={1}>
+                {post.mine ? 'You' : post.person.name}
+              </Txt>
+              {/* wraps for a long city, with the time kept in one piece */}
+              <Txt variant="meta" tone="soft">
+                {showCity ? `posted to ${post.city}` : 'posted'}{'\u00a0· '}{ago(post.postedAt).replace(/ /g, '\u00a0')}
+              </Txt>
+            </View>
+          </Pressable>
+          <LikeHeart post={post} />
+        </View>
 
         {/* the reason comes first: that's the post */}
         <View style={{ marginTop: 16, marginHorizontal: 2 }}>

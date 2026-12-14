@@ -161,6 +161,7 @@ export interface EarshotApi {
    * Delete a chat for you only. It empties and leaves your inbox; the other
    * person keeps their copy and isn't told. If either of you writes again it
    * comes back with only the new messages.
+   * A song you sent that has no answer yet goes from your list, but is not unsent: a yes still opens the chat.
    */
   deleteChat(chatId: string): Promise<void>;
   /** Stop (or restart) notifications for one chat. The other person isn't told. */
@@ -177,6 +178,8 @@ export interface EarshotApi {
   postToCity(track: Track, note: string): Promise<string>;
   /** Take down one of your own posts. */
   removePost(postId: string): Promise<void>;
+  /** Like someone else's post, or take it back. The author is told who liked it. */
+  likePost(postId: string, on: boolean): Promise<void>;
   /** Move home. Your city feed changes; where your phone is does not come into it. */
   setHomeCity(city: string): Promise<void>;
 

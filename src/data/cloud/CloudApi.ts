@@ -423,6 +423,9 @@ export class CloudApi implements EarshotApi {
   removePost(postId: string) {
     return this.write<void>('remove_post', { p_post: postId }, 'city');
   }
+  likePost(postId: string, on: boolean) {
+    return this.write<void>('like_post', { p_post: postId, p_on: on }, 'city');
+  }
   setHomeCity(city: string) {
     return this.write<void>('set_home_city', { p_city: city }, 'session', 'room', 'city');
   }

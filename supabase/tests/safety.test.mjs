@@ -305,3 +305,28 @@ describe('report alerts', () => {
     assert.equal((await api.db.query('select count(*)::int as n from app.reports')).rows[0].n, 2);
   });
 });
+
+describe('blocking, in other people’s rooms', () => {
+  test('someone you blocked is gone from other people’s guestbooks too, both ways round', async () => {
+    const api = await freshDb({ seed: false });
+    const bea = await api.signUp({ handle: 'bea' });
+    const ann = await api.signUp({ handle: 'ann' });
+    const cal = await api.signUp({ handle: 'cal' });
+    for (const id of [ann, cal]) {
+      await api.as(id);
+      await api.rpc('sign_guestbook', { p_person: bea, p_track: track('g'), p_why: 'hi' });
+    }
+    await api.as(ann);
+    await api.rpc('block_person', { p_person: cal });
+    const seenBy = async (id) => {
+      await api.as(id);
+      const r = await api.rpc('get_room', { p_person: bea });
+      const ids = r.room.sections.find((s) => s.kind === 'guestbook').entries.map((e) => e.fromId);
+      assert.deepEqual(Object.keys(r.people).sort(), [...ids].sort());
+      return ids;
+    };
+    assert.deepEqual(await seenBy(ann), [ann]);
+    assert.deepEqual(await seenBy(cal), [cal]);
+    assert.deepEqual(await seenBy(bea), [cal, ann], 'the owner still has both');
+  });
+});

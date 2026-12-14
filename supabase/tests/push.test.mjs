@@ -32,6 +32,17 @@ async function pushes(api) {
 }
 
 describe('push notifications', () => {
+  test('nobody you blocked can buzz you with a yes', async () => {
+    const { api, anna, ben } = await twoPhones();
+    await api.as(anna);
+    const sent = await api.rpc('send_song', { p_to: ben, p_track: track('t1'), p_note: null });
+    await api.rpc('block_person', { p_person: ben });
+    await pushes(api);
+    await api.as(ben);
+    await api.rpc('answer_song', { p_request: sent.id, p_accept: true });
+    assert.deepEqual(await pushes(api), []);
+  });
+
   test('a message about a post says so, waits for a yes like a song does, and needs words', async () => {
     const { api, anna, ben } = await twoPhones();
     await api.as(anna);
@@ -153,10 +164,10 @@ describe('guestbook notifications and notification settings', () => {
   test('each kind can be turned off on its own, and still shows in the app', async () => {
     const { api, anna, ben } = await twoPhones();
     await api.as(anna);
-    assert.deepEqual((await api.rpc('get_session')).notify, { songs: true, messages: true, guestbook: true, brackets: true });
+    assert.deepEqual((await api.rpc('get_session')).notify, { songs: true, messages: true, guestbook: true, brackets: true, likes: true });
     await api.rpc('set_notify', { p_kind: 'guestbook', p_on: false });
     await api.rpc('set_notify', { p_kind: 'songs', p_on: false });
-    assert.deepEqual((await api.rpc('get_session')).notify, { songs: false, messages: true, guestbook: false, brackets: true });
+    assert.deepEqual((await api.rpc('get_session')).notify, { songs: false, messages: true, guestbook: false, brackets: true, likes: true });
     assert.equal(await api.fails('set_notify', { p_kind: 'everything', p_on: false }), 'bad-kind');
 
     await api.as(ben);
@@ -171,6 +182,58 @@ describe('guestbook notifications and notification settings', () => {
     await api.as(ben);
     await api.rpc('send_message', { p_chat: sent.id, p_body: 'hey' });
     assert.deepEqual((await pushes(api)).map((p) => p[0]), [TOKEN_A], 'messages are still on for Anna');
+  });
+});
+
+describe('likes on city posts', () => {
+  test('count once each, tell the author who, and never pile up', async () => {
+    const { api, anna, ben } = await twoPhones();
+    await api.as(anna);
+    const id = await api.rpc('post_to_city', { p_track: track('t1', 'Big Thief', 'Not'), p_note: 'loud' });
+    const seen = async () => (await api.rpc('get_city_feed', { p_scope: 'Toronto' })).posts.map((p) => [p.likes, p.liked]);
+    const like = (on) => api.rpc('like_post', { p_post: id, p_on: on });
+    assert.equal(await api.fails('like_post', { p_post: id, p_on: true }), 'own-post');
+    assert.equal(await api.fails('like_post', { p_post: '999', p_on: true }), 'no-such-post');
+    assert.equal(await api.fails('like_post', { p_post: 'x', p_on: true }), 'no-such-post');
+
+    await api.as(ben);
+    await like(true);
+    await like(true);
+    assert.deepEqual(await seen(), [[1, true]]);
+    assert.deepEqual(await pushes(api), [[TOKEN_A, 'Ben Ito liked your post', 'Not by Big Thief', '/city']]);
+    await like(false);
+    assert.deepEqual(await seen(), [[0, false]]);
+    await like(true);
+    assert.deepEqual(await pushes(api), [], 'taking it back and liking again is not news');
+
+    for (let i = 0; i < 6; i++) {
+      await api.signUp({ handle: `fan${i}`, name: `Fan ${i}` });
+      await like(true);
+    }
+    assert.equal((await pushes(api)).length, 4, 'five an hour, Ben’s included');
+    await api.clock.advance(61 * MIN);
+    await api.signUp({ handle: 'late', name: 'Late Fan' });
+    await like(true);
+    assert.equal((await pushes(api)).length, 1);
+
+    await api.as(anna);
+    assert.deepEqual(await seen(), [[8, false]]);
+    await api.rpc('set_notify', { p_kind: 'likes', p_on: false });
+    await api.signUp({ handle: 'quiet', name: 'Quiet Fan' });
+    await like(true);
+    assert.deepEqual(await pushes(api), [], 'likes are off for Anna');
+
+    // blocking takes the like away and keeps it away
+    await api.as(anna);
+    await api.rpc('block_person', { p_person: ben });
+    assert.deepEqual(await seen(), [[8, false]]);
+    await api.as(ben);
+    assert.equal(await api.fails('like_post', { p_post: id, p_on: true }), 'no-such-post');
+
+    // a post with likes can still be taken down
+    await api.as(anna);
+    await api.rpc('remove_post', { p_post: id });
+    assert.deepEqual(await seen(), []);
   });
 });
 

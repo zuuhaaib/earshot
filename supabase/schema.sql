@@ -67,6 +67,7 @@ alter table app.profiles add column if not exists notify_songs boolean not null 
 alter table app.profiles add column if not exists notify_messages boolean not null default true;
 alter table app.profiles add column if not exists notify_guestbook boolean not null default true;
 alter table app.profiles add column if not exists notify_brackets boolean not null default true;
+alter table app.profiles add column if not exists notify_likes boolean not null default true;
 -- Whether earshot.lol/@yourhandle finds your room. Off until you turn it on.
 alter table app.profiles add column if not exists findable boolean not null default false;
 -- Last.fm, followed by the server so your song keeps up while the app is closed: the
@@ -237,6 +238,16 @@ create table if not exists app.posts (
 );
 create index if not exists posts_by_city on app.posts (city, created_at);
 create index if not exists posts_by_user on app.posts (user_id, created_at);
+
+-- Likes on city posts. Taking one back keeps the row (liked = false), so liking again can't buzz the author twice.
+create table if not exists app.post_likes (
+  post_id bigint not null references app.posts (id) on delete cascade,
+  user_id text not null references app.profiles (id) on delete cascade,
+  liked boolean not null default true,
+  created_at bigint not null,
+  primary key (post_id, user_id)
+);
+create index if not exists post_likes_by_user on app.post_likes (user_id);
 
 create table if not exists app.threads (
   id bigint generated always as identity primary key,
@@ -411,7 +422,7 @@ create index if not exists bracket_talk_by_bracket on app.bracket_talk (bracket_
 do $$
 declare t text;
 begin
-  foreach t in array array['profiles','tracks','plays','saves','requests','messages','chat_reads','rooms','posts','threads','replies','presence','tastes','openers','sim_state','blocks','reports','chat_hides','push_tokens','song_matches','area_moves','waitlist','chat_mutes','config','invites','invite_tries','brackets','bracket_noms','bracket_backers','bracket_entries','bracket_matchups','bracket_votes','bracket_talk']
+  foreach t in array array['profiles','tracks','plays','saves','requests','messages','chat_reads','rooms','posts','threads','replies','presence','tastes','openers','sim_state','blocks','reports','chat_hides','push_tokens','song_matches','area_moves','waitlist','chat_mutes','config','invites','invite_tries','brackets','bracket_noms','bracket_backers','bracket_entries','bracket_matchups','bracket_votes','bracket_talk','post_likes']
   loop
     execute format('alter table app.%I enable row level security', t);
   end loop;
@@ -764,7 +775,7 @@ begin
   return jsonb_build_object(
     'me', app.person_json(p), 'sharing', p.sharing, 'areaId', p.area_id, 'areaSource', p.area_source,
     'nowPlaying', np, 'needsProfile', not p.onboarded, 'songMatches', p.song_matches,
-    'notify', jsonb_build_object('songs', p.notify_songs, 'messages', p.notify_messages, 'guestbook', p.notify_guestbook, 'brackets', p.notify_brackets),
+    'notify', jsonb_build_object('songs', p.notify_songs, 'messages', p.notify_messages, 'guestbook', p.notify_guestbook, 'brackets', p.notify_brackets, 'likes', p.notify_likes),
     'findable', p.findable,
     'member', app.is_member(p.id));
 end $$;
@@ -799,6 +810,7 @@ begin
   elsif p_kind = 'messages' then update app.profiles set notify_messages = on_ where id = v;
   elsif p_kind = 'guestbook' then update app.profiles set notify_guestbook = on_ where id = v;
   elsif p_kind = 'brackets' then update app.profiles set notify_brackets = on_ where id = v;
+  elsif p_kind = 'likes' then update app.profiles set notify_likes = on_ where id = v;
   else raise exception 'bad-kind';
   end if;
 end $$;
@@ -1265,6 +1277,7 @@ begin
     where id = p_request::bigint and to_id = v and status = 'pending' returning id into rid;
   if rid is null then raise exception 'not-waiting'; end if;
   if p_accept then
+    delete from app.chat_hides where request_id = rid; -- they'd deleted it while it waited: a yes brings it back
     insert into app.chat_reads (request_id, user_id, read_at) values (rid, v, at)
       on conflict (request_id, user_id) do update set read_at = excluded.read_at;
   end if;
@@ -1305,7 +1318,8 @@ begin
   return jsonb_build_object(
     'waiting', (select coalesce(jsonb_agg(app.request_json(q) order by q.created_at desc, q.id desc), '[]'::jsonb) from app.requests q where q.to_id = v and q.status = 'pending' and not app.i_blocked(v, q.from_id)),
     'chats', app.chat_summaries(v),
-    'sent', (select coalesce(jsonb_agg(app.request_json(q) order by q.created_at desc, q.id desc), '[]'::jsonb) from app.requests q where q.from_id = v and q.status <> 'accepted' and not app.i_blocked(v, q.to_id)));
+    'sent', (select coalesce(jsonb_agg(app.request_json(q) order by q.created_at desc, q.id desc), '[]'::jsonb) from app.requests q where q.from_id = v and q.status <> 'accepted' and not app.i_blocked(v, q.to_id)
+      and not exists (select 1 from app.chat_hides ch where ch.request_id = q.id and ch.user_id = v)));
 end $$;
 
 create or replace function public.get_inbox_count() returns integer
@@ -1378,11 +1392,18 @@ end $$;
 -- not told. You stay connected: if either of you writes again, the chat comes
 -- back holding only what's new. Once both people have deleted it, the old
 -- messages are removed from the database for good.
+-- A song you sent that has no answer yet goes from your list the same way. It isn't unsent: a yes still opens the chat.
 create or replace function public.delete_chat(p_chat text) returns void
 language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); at bigint := app.now_ms(); rid bigint; seen_by_all bigint;
 begin
   if p_chat !~ '^[0-9]+$' then raise exception 'not-your-chat'; end if;
+  -- locked, so a yes arriving at the same moment can't leave the new chat hidden
+  select id into rid from app.requests where id = p_chat::bigint and from_id = v and status <> 'accepted' for update;
+  if rid is not null then
+    insert into app.chat_hides (request_id, user_id, hidden_at) values (rid, v, at) on conflict do nothing;
+    return;
+  end if;
   select id into rid from app.requests where id = p_chat::bigint and status = 'accepted' and (from_id = v or to_id = v);
   if rid is null then raise exception 'not-your-chat'; end if;
   insert into app.chat_hides (request_id, user_id, hidden_at) values (rid, v, at)
@@ -1455,6 +1476,11 @@ begin
     from (select pl.track_id, max(pl.started_at) as latest from app.plays pl where pl.user_id = p_person and pl.on_air group by pl.track_id order by latest desc limit 6) x;
 
   for s in select value from jsonb_array_elements(doc -> 'sections') loop
+    if s ->> 'kind' = 'guestbook' then
+      -- not from anyone you've blocked, or who blocked you, in someone else's room either
+      s := jsonb_set(s, '{entries}', (select coalesce(jsonb_agg(e.value order by e.ord), '[]'::jsonb)
+        from jsonb_array_elements(coalesce(s -> 'entries', '[]'::jsonb)) with ordinality e(value, ord) where not app.blocked(v, e.value ->> 'fromId')));
+    end if;
     if s ->> 'kind' = 'recent' then
       if s ->> 'visibility' = 'hidden' then s := jsonb_set(s, '{trackIds}', '[]'::jsonb);
       elsif jsonb_array_length(recent) > 0 then s := jsonb_set(s, '{trackIds}', recent);
@@ -1567,7 +1593,9 @@ begin
       jsonb_build_object(
         'id', x.id::text, 'person', app.person_json(u), 'track', app.track_json(t), 'note', x.note, 'city', x.city,
         'postedAt', x.created_at, 'saved', exists (select 1 from app.saves s where s.user_id = v and s.track_id = t.id),
-        'link', app.link_json(v, x.user_id), 'mine', x.user_id = v)
+        'link', app.link_json(v, x.user_id), 'mine', x.user_id = v,
+        'likes', (select count(*) from app.post_likes l where l.post_id = x.id and l.liked),
+        'liked', exists (select 1 from app.post_likes l where l.post_id = x.id and l.user_id = v and l.liked))
       order by x.created_at desc, x.id desc), '[]'::jsonb)
   into posts
   from (select * from app.posts p where app.in_scope(p.city, p_scope) and p.created_at <= at and not app.blocked(v, p.user_id) order by p.created_at desc, p.id desc limit 80) x
@@ -1615,6 +1643,30 @@ language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me();
 begin
   if p_post ~ '^\d+$' then delete from app.posts where id = p_post::bigint and user_id = v; end if;
+end $$;
+
+-- Like someone's post, or take it back. The author hears who: once per person per post, and at most five times an hour per post.
+create or replace function public.like_post(p_post text, p_on boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); at bigint := app.now_ms(); po app.posts; first_time boolean;
+begin
+  perform app.need_member();
+  if p_post ~ '^\d{1,18}$' then select * into po from app.posts where id = p_post::bigint for update; end if; -- one like at a time, so the five holds
+  if po.id is null or app.blocked(v, po.user_id) then raise exception 'no-such-post'; end if;
+  if po.user_id = v then raise exception 'own-post'; end if;
+  if not coalesce(p_on, false) then
+    update app.post_likes set liked = false where post_id = po.id and user_id = v;
+  else
+    insert into app.post_likes (post_id, user_id, created_at) values (po.id, v, at) on conflict do nothing;
+    first_time := found;
+    if not first_time then update app.post_likes set liked = true where post_id = po.id and user_id = v; end if;
+    if first_time and (select notify_likes from app.profiles where id = po.user_id)
+       and (select count(*) from app.post_likes l where l.post_id = po.id and l.created_at > at - 3600000) <= 5 then
+      perform app.push(po.user_id, (select name from app.profiles where id = v) || ' liked your post',
+        (select t.title || ' by ' || t.artist from app.tracks t where t.id = po.track_id), '/city');
+    end if;
+  end if;
+  perform app.tell('person:' || po.user_id, 'city'); -- only the author's screen updates at once
 end $$;
 
 -- ---------------------------------------------------------------------------
@@ -1764,6 +1816,8 @@ begin
   insert into app.blocks (user_id, blocked_id, created_at) values (v, p_person, app.now_ms()) on conflict do nothing;
   perform app.unsign(v, p_person);
   perform app.unsign(p_person, v);
+  delete from app.post_likes l using app.posts p
+    where p.id = l.post_id and ((l.user_id = v and p.user_id = p_person) or (l.user_id = p_person and p.user_id = v));
 end $$;
 
 create or replace function public.unblock_person(p_person text) returns void
@@ -2099,7 +2153,7 @@ begin
     perform app.push(new.to_id, coalesce(sender, 'Someone') || case new.reply when 'post' then ' messaged you about your post' when 'guestbook' then ' messaged you about your guestbook note' else ' sent you a song' end, coalesce(song, 'a song') || '. Yes, or let it pass.', '/inbox');
   elsif old.status = 'pending' and new.status = 'accepted' then
     -- a no is never announced; only a yes is
-    if not (select notify_songs from app.profiles where id = new.from_id) then return null; end if;
+    if not (select notify_songs from app.profiles where id = new.from_id) or app.i_blocked(new.from_id, new.to_id) then return null; end if;
     select name into receiver from app.profiles where id = new.to_id;
     perform app.push(new.from_id, coalesce(receiver, 'They') || ' said yes', 'To ' || coalesce(song, 'your song') || '. Your chat is open.', '/chat/' || new.id);
   end if;

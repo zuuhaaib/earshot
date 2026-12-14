@@ -686,7 +686,12 @@ describe('city', () => {
     // posting to the city is not sharing nearby
     await api.signIn('maren');
     expect((await api.getNearby()).find((s) => s.person.id === me.id)).toBeUndefined();
-    expect((await api.getCityFeed('Vaughan')).posts[0]).toMatchObject({ id, mine: false });
+    expect((await api.getCityFeed('Vaughan')).posts[0]).toMatchObject({ id, mine: false, likes: 0, liked: false });
+    await api.likePost(id, true);
+    await api.likePost(id, true);
+    expect((await api.getCityFeed('Vaughan')).posts[0]).toMatchObject({ likes: 1, liked: true });
+    await api.likePost(id, false);
+    expect((await api.getCityFeed('Vaughan')).posts[0]).toMatchObject({ likes: 0, liked: false });
 
     // only the author can take it down
     await api.removePost(id);

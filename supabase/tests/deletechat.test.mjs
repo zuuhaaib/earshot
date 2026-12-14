@@ -25,6 +25,44 @@ const bodies = async (api, chat) => (await api.rpc('get_chat', { p_chat: chat })
 const stored = async (api) => (await api.db.query('select count(*)::int as n from app.messages')).rows[0].n;
 
 describe('deleting a chat', () => {
+  test('a song with no answer goes from your list but not theirs, and a yes brings the chat back', async () => {
+    const api = await freshDb({ seed: false });
+    const anna = await api.signUp({ handle: 'anna' });
+    const ben = await api.signUp({ handle: 'ben' });
+    await api.as(anna);
+    const { id } = await api.rpc('send_song', { p_to: ben, p_track: track('s1'), p_note: 'hello' });
+    await api.as(ben);
+    assert.equal(await api.fails('delete_chat', { p_chat: id }), 'not-your-chat', 'theirs to answer, not delete');
+    await api.as(anna);
+    await api.rpc('delete_chat', { p_chat: id });
+    await api.rpc('delete_chat', { p_chat: id });
+    assert.deepEqual((await api.rpc('get_inbox')).sent, []);
+    assert.equal((await api.rpc('get_link', { p_person: ben })).kind, 'sent', 'not unsent');
+
+    await api.clock.advance(1000);
+    await api.as(ben);
+    assert.equal((await api.rpc('get_inbox')).waiting[0].note, 'hello');
+    await api.rpc('answer_song', { p_request: id, p_accept: true });
+    await api.as(anna);
+    const inbox = await api.rpc('get_inbox');
+    assert.deepEqual(inbox.chats.map((c) => [c.id, c.unread]), [[id, 1]], 'back, and new');
+    assert.equal((await api.rpc('get_chat', { p_chat: id })).opener.note, 'hello');
+  });
+
+  test('a declined song you deleted stays gone', async () => {
+    const api = await freshDb({ seed: false });
+    const anna = await api.signUp({ handle: 'anna' });
+    const ben = await api.signUp({ handle: 'ben' });
+    await api.as(anna);
+    const { id } = await api.rpc('send_song', { p_to: ben, p_track: track('s1'), p_note: null });
+    await api.as(ben);
+    await api.rpc('answer_song', { p_request: id, p_accept: false });
+    await api.as(anna);
+    await api.rpc('delete_chat', { p_chat: id });
+    const inbox = await api.rpc('get_inbox');
+    assert.deepEqual([inbox.sent, inbox.chats], [[], []]);
+  });
+
   test('empties it for you and takes it out of your inbox, and leaves theirs alone', async () => {
     const { api, anna, ben, chat } = await talking();
     await api.as(anna);
