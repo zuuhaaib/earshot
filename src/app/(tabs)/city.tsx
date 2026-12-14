@@ -101,8 +101,9 @@ const PostCard = React.memo(function PostCard({
             <Txt variant="titleSm" numberOfLines={1}>
               {post.mine ? 'You' : post.person.name}
             </Txt>
-            <Txt variant="meta" tone="soft" numberOfLines={1}>
-              {showCity ? `posted to ${post.city}` : 'posted'} · {ago(post.postedAt)}
+            {/* wraps for a long city, with the time kept in one piece */}
+            <Txt variant="meta" tone="soft">
+              {showCity ? `posted to ${post.city}` : 'posted'}{'\u00a0· '}{ago(post.postedAt).replace(/ /g, '\u00a0')}
             </Txt>
           </View>
         </Pressable>
@@ -179,7 +180,7 @@ const PostCard = React.memo(function PostCard({
         </View>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 14 }}>
-          <InkLink label={`${post.track.artist} · ${post.city}`} onPress={() => onOpenArtist(post.track.artist)} style={{ flexShrink: 1 }} />
+          <InkLink label={`${post.track.artist} · ${cityOf(post.city)}`} onPress={() => onOpenArtist(post.track.artist)} style={{ flexShrink: 1 }} />
           {post.mine ? null : (
             <View style={{ flexDirection: 'row', gap: 24 }}>
               {link.kind === 'none' || link.kind === 'chat' ? (
