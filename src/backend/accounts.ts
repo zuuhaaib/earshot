@@ -13,6 +13,7 @@ import { makeRedirectUri } from 'expo-auth-session';
 import * as WebBrowser from 'expo-web-browser';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { cloudConfigured, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from './config';
+import { dropOutbox } from '@/data/outbox';
 
 export type CloudProfile = {
   id: string;
@@ -320,6 +321,7 @@ export const onLogOut = (stop: () => Promise<void>) => {
 export async function logOut(): Promise<void> {
   if (!cloudConfigured()) return;
   await stopPush().catch(() => {});
+  dropOutbox(); // whoever uses this phone next shouldn't find your words on it
   // "local" ends the session on this phone only; your other devices stay logged in.
   await supabase().auth.signOut({ scope: 'local' }).catch(() => {});
 }

@@ -269,7 +269,7 @@ export default function NearbyScreen() {
       pulls.current = [];
       slip('Refreshing won’t make anyone cooler. Keep going though.');
     }
-    await checkMoved();
+    checkMoved(); // finding the phone can take a while, so the list doesn't wait; if you've moved, it reloads for there
     await api.refreshNearby(); // this one sits out while live updates are on, so read the list again either way
     return reload();
   }, [api, checkMoved, reload, slip]);

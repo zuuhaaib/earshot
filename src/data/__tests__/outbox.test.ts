@@ -60,6 +60,49 @@ test('trying again never sends twice when only the answer was lost', async () =>
   expect(waiting(box)).toEqual([]);
 });
 
+test('closing the app keeps what didn’t send, until it’s sent, its chat is deleted or you log out', async () => {
+  const kept = new Map<string, string>();
+  const was = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) },
+  });
+  /** The app, opened afresh: nothing in memory, the phone's storage as it was. */
+  const open = () => {
+    let fresh!: typeof import('../outbox');
+    jest.isolateModules(() => {
+      fresh = jest.requireActual('../outbox');
+    });
+    return fresh;
+  };
+  const arrived: (string | undefined)[] = [];
+  const offline = { sendMessage: () => new Promise(() => {}) } as unknown as EarshotApi; // closed before any answer came
+  const online = { sendMessage: async (_: string, __: string, ___?: string, key?: string) => void arrived.push(key) } as unknown as EarshotApi;
+
+  const first = open();
+  for (const chat of ['1', '2', '3']) void first.outboxFor(offline, 'me', chat).send(`hi ${chat}`, '9');
+  const [{ key }] = first.outboxFor(offline, 'me', '1').get();
+
+  const second = open();
+  const box = second.outboxFor(online, 'me', '1');
+  expect(box.get()).toMatchObject([{ key, body: 'hi 1', replyTo: '9', failed: true }]);
+  expect(second.outboxFor(online, 'someone-else', '1').get()).toEqual([]);
+  await box.retry(box.get()[0]);
+  expect(arrived).toEqual([key]); // the same id, so the server can tell if it already has it
+  box.settle([said('5', 'hi 1', key)]);
+  second.dropOutbox('2');
+
+  const third = open();
+  expect(['1', '2', '3'].map((c) => third.outboxFor(online, 'me', c).get().length)).toEqual([0, 0, 1]);
+  third.dropOutbox();
+  expect(kept.size).toBe(0);
+
+  kept.set('earshot.outbox', '{nonsense');
+  expect(open().outboxFor(online, 'me', '3').get()).toEqual([]);
+  if (was) Object.defineProperty(globalThis, 'localStorage', was);
+  else delete (globalThis as { localStorage?: unknown }).localStorage;
+});
+
 test('the same words sent from your other phone don’t stand in for one that failed here', async () => {
   const { server, line, box } = setUp();
   line.down = true;

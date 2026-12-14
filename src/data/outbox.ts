@@ -1,8 +1,7 @@
 /**
  * Messages on their way out. One shows in the chat the moment it's sent, and stays there until the server's copy turns
  * up in its place, or marked as not sent if it didn't get through.
- *
- * shortcut: kept in memory, so a message still waiting when the app is closed is gone; store it if that bites people.
+ * They're kept on the phone, so closing the app doesn't lose one: it's there next time as not sent, to try again or delete.
  */
 import { useSyncExternalStore } from 'react';
 import type { EarshotApi } from './api';
@@ -12,14 +11,37 @@ import type { ChatMessage } from './types';
 export type Outgoing = { key: string; body: string; replyTo?: string; sentAt: number; failed: boolean };
 
 const EMPTY: Outgoing[] = [];
-const boxes = new Map<string, Outgoing[]>();
+const STORE = 'earshot.outbox';
+let boxes: Map<string, Outgoing[]> | null = null;
+/** Every box, read off the phone the first time. Nothing from before is still on its way, so all of it is marked as not sent. */
+const all = () => {
+  if (boxes) return boxes;
+  boxes = new Map();
+  try {
+    const kept = JSON.parse(globalThis.localStorage?.getItem(STORE) ?? '[]') as [string, Outgoing[]][];
+    for (const [id, box] of kept) boxes.set(id, box.map((o) => ({ ...o, failed: true })));
+  } catch {
+    // unreadable: start empty
+  }
+  return boxes;
+};
+const keep = () => {
+  try {
+    const full = [...all()].filter(([, box]) => box.length);
+    if (full.length) globalThis.localStorage?.setItem(STORE, JSON.stringify(full));
+    else globalThis.localStorage?.removeItem(STORE);
+  } catch {
+    // storage is full, say: it still works until the app closes
+  }
+};
 const queues = new Map<string, Promise<void>>();
 const listeners = new Set<() => void>();
 const change = (id: string, next: (box: Outgoing[]) => Outgoing[]) => {
-  const before = boxes.get(id) ?? EMPTY;
+  const before = all().get(id) ?? EMPTY;
   const after = next(before);
   if (after === before) return;
-  boxes.set(id, after);
+  all().set(id, after);
+  keep();
   listeners.forEach((l) => l());
 };
 const subscribe = (l: () => void) => {
@@ -32,6 +54,13 @@ export function settle(box: Outgoing[], messages: ChatMessage[]): Outgoing[] {
   if (!box.length) return box;
   const there = new Set(messages.map((m) => m.clientId));
   return box.some((o) => there.has(o.key)) ? box.filter((o) => !there.has(o.key)) : box;
+}
+
+/** Forget what's waiting in a chat that's been deleted, or (logging out) in all of them. */
+export function dropOutbox(chatId?: string) {
+  for (const id of [...all().keys()]) if (!chatId || id.endsWith(` ${chatId}`)) all().delete(id);
+  keep();
+  listeners.forEach((l) => l());
 }
 
 /** Only has to differ from this person's other messages. */
@@ -53,7 +82,7 @@ export function outboxFor(api: EarshotApi, meId: string, chatId: string) {
     return done;
   };
   return {
-    get: () => boxes.get(id) ?? EMPTY,
+    get: () => all().get(id) ?? EMPTY,
     settle: (messages: ChatMessage[]) => change(id, (box) => settle(box, messages)),
     send(body: string, replyTo?: string) {
       const out: Outgoing = { key: newKey(), body, replyTo, sentAt: Date.now(), failed: false };

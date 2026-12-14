@@ -6,6 +6,7 @@
  * so this file is deliberately thin: call the function, hand back the answer,
  * and tell the screens what changed.
  */
+import { dropOutbox } from '../outbox';
 import type { Track } from '@/music/types';
 import { AuthError, SendError, type EarshotApi, type Topic } from '../api';
 import { areaById } from '../areas';
@@ -372,8 +373,9 @@ export class CloudApi implements EarshotApi {
   markChatRead(chatId: string) {
     return this.write<void>('mark_chat_read', { p_chat: chatId }, 'inbox');
   }
-  deleteChat(chatId: string) {
-    return this.write<void>('delete_chat', { p_chat: chatId }, 'inbox');
+  async deleteChat(chatId: string) {
+    await this.write<void>('delete_chat', { p_chat: chatId }, 'inbox');
+    dropOutbox(chatId);
   }
   setChatMuted(chatId: string, on: boolean) {
     return this.write<void>('set_chat_muted', { p_chat: chatId, p_on: on }, 'inbox');
