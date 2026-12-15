@@ -5,22 +5,20 @@
  */
 import React, { useCallback, useState } from 'react';
 import { FlatList, Pressable, ScrollView, View } from 'react-native';
-import { router, type Href } from 'expo-router';
+import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { pushProfile } from '@/backend/sync';
 import { useApi, useLive, usePulse, useSession, type ArtistHeat, type CityPost } from '@/data';
-import { areaById, cities, REGION } from '@/data/areas';
-import { cityOf, countryOf, EVERYWHERE, isWide, scopeName, scopesFor, widerOf } from '@/data/places';
+import { cities } from '@/data/areas';
+import { cityOf, countryOf, EVERYWHERE, isWide, scopeName, scopesFor } from '@/data/places';
 import { ArtistSearch } from '@/ui/ArtistSearch';
 import { BracketStrip } from '@/ui/BracketStrip';
 import { HomePicker } from '@/ui/HomePicker';
 import { colors, tilt } from '@/theme';
 import { Card, Heading, InkLink, Paper, PinBadge, PosterButton, Stamp, Tape, Txt } from '@/ui/print';
-import { CityMap } from '@/ui/CityMap';
-import { MAPS, mapFor } from '@/data/mapLayout';
 import { Sleeve } from '@/ui/Sleeve';
 import { useSlip } from '@/ui/Slip';
 import { DashedRule, SEND_LABEL } from '@/ui/SongCard';
@@ -274,39 +272,6 @@ const PostCard = React.memo(function PostCard({
   );
 });
 
-/** The little map at the top of the City tab. Tap it for the full one. */
-function TonightCard({ areaId, homeCity }: { areaId: string | null; homeCity: string }) {
-  const { data } = useLive((a) => a.getCityMap(), ['nearby']);
-  const name = mapFor(areaId, homeCity); // your part of the GTA
-  const here = new Set(MAPS[name].spots.map(([id]) => id));
-  const busiest = [...(data ?? [])].filter((a) => here.has(a.areaId)).sort((a, b) => b.onAir - a.onAir)[0];
-  return (
-    <Pressable
-      onPress={() => router.push('/map' as Href)}
-      accessibilityRole="button"
-      accessibilityLabel={`${MAPS[name].title} tonight: open the city map`}
-      style={{ marginBottom: 22 }}
-    >
-      <Card rotate={-0.6} innerStyle={{ padding: 12, flexDirection: 'row', gap: 14, alignItems: 'center' }}>
-        <View style={{ borderWidth: 1.5, borderColor: colors.ink, overflow: 'hidden' }}>
-          <CityMap name={name} data={data ?? []} width={104} compact />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Txt variant="label" tone="soft">
-            {`${MAPS[name].title} tonight`}
-          </Txt>
-          <Txt variant="titleSm" style={{ marginTop: 4 }}>
-            {busiest?.onAir ? `${busiest.onAir} on air around ${areaById(busiest.areaId).name}` : 'Quiet out there so far.'}
-          </Txt>
-          <Txt variant="small" tone="soft" style={{ marginTop: 6, textDecorationLine: 'underline' }}>
-            see the map
-          </Txt>
-        </View>
-      </Card>
-    </Pressable>
-  );
-}
-
 export default function CityScreen() {
   const insets = useSafeAreaInsets();
   const api = useApi();
@@ -361,7 +326,6 @@ export default function CityScreen() {
         }}
         ListHeaderComponent={
           <View style={{ marginBottom: 22 }}>
-            {widerOf(home) === REGION ? <TonightCard areaId={session.area?.id ?? null} homeCity={home} /> : null}
             <View style={{ marginTop: -8, marginBottom: 22 }}>
               <BracketStrip always />
             </View>
