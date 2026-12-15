@@ -75,6 +75,29 @@ describe('daily limits', () => {
   });
 });
 
+describe('links in chats', () => {
+  test('ten a minute and fifty a day, however they are sent; other messages carry on', async () => {
+    const api = await freshDb({ seed: false });
+    const { anna, ben, chat } = await talking(api);
+    assert.deepEqual(await until(api, 11, 'send_message', (i) => ({ p_chat: chat, p_body: `look https://example.com/${i}` })), [10, 'too-many-links']);
+    assert.equal(await api.fails('send_song', { p_to: ben, p_track: track('t2'), p_note: 'www.example.com' }), 'too-many-links', 'a note on a song counts');
+    assert.equal(await api.fails('send_message', { p_chat: chat, p_body: 'no link in this one, and/or that... ok.so' }), null);
+    await api.as(ben);
+    assert.equal(await api.fails('send_message', { p_chat: chat, p_body: 'youtu.be/mine' }), null, 'the limit is each person’s own');
+
+    await api.as(anna);
+    for (let m = 0; m < 4; m++) {
+      await api.clock.advance(2 * MIN);
+      await api.rpc('send_message', { p_chat: chat, p_body: 'https://a.example.com/x '.repeat(10) });
+    }
+    await api.clock.advance(2 * MIN);
+    assert.equal(await api.fails('send_message', { p_chat: chat, p_body: 'youtu.be/abc' }), 'too-many-links', 'that was fifty');
+    await api.clock.advance(DAY);
+    assert.equal(await api.fails('send_message', { p_chat: chat, p_body: 'youtu.be/abc' }), null);
+    assert.equal(await api.fails('send_message', { p_chat: chat, p_body: 'https://example.com/x '.repeat(11) }), 'too-many-links', 'eleven in one message');
+  });
+});
+
 describe('a burst of messages buzzes the other phone once', () => {
   test('rapid-fire messages buzz once; a normal back-and-forth buzzes every time', async () => {
     const api = await freshDb({ seed: false });

@@ -3,7 +3,7 @@
  * the top of the conversation for as long as the conversation exists.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Pressable, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { FlatList, Linking, Pressable, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming, type SharedValue } from 'react-native-reanimated';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
@@ -14,6 +14,7 @@ import Svg, { Path } from 'react-native-svg';
 import { clearNotificationsFor } from '@/backend/push';
 import { useApi, useLive, usePulse, useSession, type Chat, type ChatMessage } from '@/data';
 import { hitLimit } from '@/data/api';
+import { splitLinks, type Link } from '@/data/chatLinks';
 import { outboxFor, settle, useOutbox, type Outgoing } from '@/data/outbox';
 import { stopPreview } from '@/music';
 import { colors, fonts, tilt } from '@/theme';
@@ -226,6 +227,7 @@ const Bubble = React.memo(function Bubble({
   onHold,
   onDoubleTap,
   onReply,
+  onLink,
   out,
   onRetry,
   onDiscard,
@@ -245,12 +247,15 @@ const Bubble = React.memo(function Bubble({
   onHold: (message: ChatMessage) => void;
   onDoubleTap: (message: ChatMessage) => void;
   onReply: (message: ChatMessage) => void;
+  onLink: (link: Link) => void;
   /** Set while it's on its way, or didn't get through. There's nothing to hold or react to yet. */
   out?: Outgoing;
   onRetry: (out: Outgoing) => void;
   onDiscard: (out: Outgoing) => void;
 }) {
   const reactions = withMine(message, meId, justReacted);
+  const said = useMemo(() => splitLinks(message.body ?? ''), [message.body]);
+  const links = said.flatMap((p) => (p.link ? [p.link] : []));
   const [open, setOpen] = useState(false); // tapped: the exact day and time
   const { fontScale } = useWindowDimensions();
   const firstTap = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -275,13 +280,18 @@ const Bubble = React.memo(function Bubble({
         accessibilityState={{ busy: !!out && !out.failed }}
         onPress={tap}
         onLongPress={() => onHold(message)}
-        // screen readers can't hold, so the same options are offered as actions
+        // screen readers can't hold, or tap a link inside, so the same options are offered as actions
         accessibilityHint="Tap for the time it was sent. Hold to react, reply and more."
         accessibilityActions={[
           { name: 'react', label: 'React or reply to this message' },
           mine ? { name: 'unsend', label: 'Unsend this message' } : { name: 'report', label: 'Report this message' },
+          ...links.map((l, i) => ({ name: `link${i}`, label: `Open the link to ${l.host}` })),
         ]}
-        onAccessibilityAction={() => onHold(message)}
+        onAccessibilityAction={(e) => {
+          const link = links.find((_, i) => e.nativeEvent.actionName === `link${i}`);
+          if (link) onLink(link);
+          else onHold(message);
+        }}
         style={{
           maxWidth: '84%',
           backgroundColor: mine ? colors.highlighter : colors.card,
@@ -325,7 +335,19 @@ const Bubble = React.memo(function Bubble({
             </View>
           </View>
         ) : null}
-        {message.body ? <Txt variant="body">{message.body}</Txt> : null}
+        {message.body ? (
+          <Txt variant="body">
+            {said.map(({ text, link }, i) =>
+              link ? (
+                <Text key={i} accessibilityRole="link" onPress={() => onLink(link)} onLongPress={out ? undefined : () => onHold(message)} style={{ textDecorationLine: 'underline' }}>
+                  {text}
+                </Text>
+              ) : (
+                text
+              ),
+            )}
+          </Txt>
+        ) : null}
       </Holdable>
       <Unfold open={reactions.length > 0} height={16}>
         {/* stuck over the bubble's bottom edge */}
@@ -385,6 +407,9 @@ export default function ChatScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     setHeld(m);
   }, []);
+  const [leaving, setLeaving] = useState<Link | null>(null); // a link to somewhere we don't know, waiting on "are you sure?"
+  const go = useCallback((link: Link) => void Linking.openURL(link.url).catch(() => slip('That link didn’t open.')), [slip]);
+  const openLink = useCallback((link: Link) => (link.known ? go(link) : setLeaving(link)), [go]);
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
   const input = useRef<React.ComponentRef<typeof TextInput>>(null);
   const replyTo = useCallback((m: ChatMessage) => {
@@ -453,6 +478,7 @@ export default function ChatScreen() {
   const notSent = useCallback(
     (e: unknown) => {
       if (hitLimit(e)) slip('That’s a lot of messages very fast. Give it a minute, then try again.');
+      else if (e instanceof Error && e.message === 'too-many-links') slip('That’s a lot of links. Give it a while before you send another.');
       // in the chat, the bubble itself says so
       else if (!here.current) slip('A message didn’t send. It’s waiting in the chat.');
     },
@@ -690,6 +716,7 @@ export default function ChatScreen() {
                     onHold={hold}
                     onDoubleTap={doubleTap}
                     onReply={replyTo}
+                    onLink={openLink}
                   />
                 );
               }}
@@ -788,6 +815,16 @@ export default function ChatScreen() {
           </View>
         </View>
       </KeyboardAvoidingView>
+      <Sheet
+        spec={
+          leaving && {
+            title: `Open ${leaving.host}?`,
+            note: 'This goes outside earshot, to a site we don’t know. Don’t type a password there unless you trust it.',
+            actions: [{ label: 'open it', onPress: () => go(leaving) }],
+          }
+        }
+        onClose={() => setLeaving(null)}
+      />
       <Sheet
         spec={
           !held

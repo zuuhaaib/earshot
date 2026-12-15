@@ -1411,6 +1411,29 @@ begin
     on conflict (request_id, user_id) do update set read_at = excluded.read_at;
 end $$;
 
+-- How many web links a message has in it. Finds the same ones as src/data/chatLinks.ts.
+create or replace function app.count_links(b text) returns integer
+language sql immutable set search_path = '' as $$
+  select count(*)::integer from regexp_matches(b, '(?:https?://|www\.|(?:[a-z0-9-]+\.)+[a-z]{2,}/)[^[:space:]<>"]+', 'gi')
+$$;
+
+-- Links are what a spam bot is for, so they have their own limit: ten a minute and fifty a day, over all your chats.
+-- It's on the table, so a song sent into a chat with a note counts too.
+create or replace function app.limit_links() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare n integer := app.count_links(new.body);
+begin
+  if n = 0 then return new; end if;
+  perform pg_advisory_xact_lock(hashtextextended('links:' || new.from_id, 0)); -- lots at once still count one by one
+  if n + (select coalesce(sum(app.count_links(m.body)), 0) from app.messages m where m.from_id = new.from_id and m.created_at > new.created_at - 60000) > 10
+     or n + (select coalesce(sum(app.count_links(m.body)), 0) from app.messages m where m.from_id = new.from_id and m.created_at > new.created_at - 86400000) > 50 then
+    raise exception 'too-many-links';
+  end if;
+  return new;
+end $$;
+drop trigger if exists limit_links on app.messages;
+create trigger limit_links before insert on app.messages for each row when (new.body is not null) execute function app.limit_links();
+
 -- Whether this is exactly one emoji and nothing else, so a reaction can't carry words. The same rule as ONE_EMOJI in src/data/types.ts.
 create or replace function app.one_emoji(e text) returns boolean
 language sql immutable set search_path = '' as $$
