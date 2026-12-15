@@ -2014,7 +2014,8 @@ end $$;
 -- way, through the functions above. A notice says only what KIND of thing
 -- changed ("inbox", "nearby", "city", "artist", "room"). It never carries a
 -- song, a message, a name or a place, so there is nothing in it to protect
--- beyond who may hear it:
+-- beyond who may hear it. ("typing" is its own event and says only which chat:
+-- see say_typing.)
 --   person:<your id>   only you
 --   area:<area id>     only people currently placed in that area
 --   city:<city>        anyone signed in (the city feed is open to them anyway)
@@ -2036,6 +2037,23 @@ begin
   perform set_config('earshot.told', told || key, true);
   begin
     perform realtime.send(jsonb_build_object('what', what), 'changed', topic, true);
+  exception when others then null;
+  end;
+end $$;
+
+-- Tell the other person in a chat that you're typing. Nothing is kept in earshot's own tables, and what you're typing isn't sent.
+-- Its own event, not 'changed': apps from before this would reload every screen on a notice they don't know.
+-- shortcut: no limit on how often; the app asks at most every 3 seconds. Add one if someone floods it.
+create or replace function public.say_typing(p_chat text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); other text;
+begin
+  if p_chat !~ '^\d{1,18}$' then return; end if;
+  select case when from_id = v then to_id else from_id end into other
+    from app.requests where id = p_chat::bigint and status = 'accepted' and (from_id = v or to_id = v);
+  if other is null or app.blocked(v, other) then return; end if;
+  begin
+    perform realtime.send(jsonb_build_object('chat', p_chat), 'typing', 'person:' || other, true);
   exception when others then null;
   end;
 end $$;

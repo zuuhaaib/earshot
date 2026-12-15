@@ -4,7 +4,7 @@
  * The server sends a notice that says only what kind of thing changed (see
  * "change notices" in supabase/schema.sql). No song, message, name or place
  * travels this way: on hearing one, the app asks for the new data the normal
- * way. If the connection drops, the app's slow polling still catches up.
+ * way. "Typing" says only which chat, and is passed on as "typing:<chat id>". If the connection drops, the app's slow polling still catches up.
  */
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import type { Listen } from '@/data/cloud/CloudApi';
@@ -28,6 +28,10 @@ export const listenToServer: Listen = (topics, onNotice, onState) => {
           .on('broadcast', { event: 'changed' }, (message) => {
             const what = (message.payload as { what?: unknown } | undefined)?.what;
             onNotice(typeof what === 'string' ? what : 'all');
+          })
+          .on('broadcast', { event: 'typing' }, (message) => {
+            const chat = (message.payload as { chat?: unknown } | undefined)?.chat;
+            if (typeof chat === 'string') onNotice(`typing:${chat}`);
           })
           .subscribe((status) => {
             if (stopped) return;

@@ -160,7 +160,7 @@ type ProfileRow = {
 };
 
 /** Call one of the backend's functions. Rejects with an Error whose message is the server's reason code. */
-export async function callServer(fn: string, args: Record<string, unknown> = {}): Promise<unknown> {
+export async function callServer(fn: string, args: Record<string, unknown> = {}, retried = false): Promise<unknown> {
   if (!cloudConfigured()) throw new CloudError('not-configured');
   let result: { data: unknown; error: { message?: string; code?: string } | null };
   try {
@@ -170,6 +170,13 @@ export async function callServer(fn: string, args: Record<string, unknown> = {})
   }
   if (result.error) {
     if (result.error.code === 'PGRST202') throw new CloudError('no-setup', result.error.message);
+    // "permission denied": the server didn't know who this was (a lost or stale login, say after switching accounts).
+    // Get a fresh login and try once more; if there's none to get, log out so the app shows the login screen.
+    if (result.error.code === '42501' && !retried) {
+      const { data, error } = await supabase().auth.refreshSession();
+      if (data.session) return callServer(fn, args, true);
+      if (error?.status && error.status < 500) await supabase().auth.signOut({ scope: 'local' }).catch(() => {}); // not offline: really gone
+    }
     throw new Error(result.error.message ?? 'server error');
   }
   return result.data;

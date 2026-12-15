@@ -1,19 +1,21 @@
 /** Logging out and unlinking have to work, or say so, when the server can't be reached. */
 import * as Notifications from 'expo-notifications';
-import { logOut } from '../accounts';
+import { callServer, logOut } from '../accounts';
 import { turnOnPush } from '../push';
 import { connectedAs, disconnect } from '../../lastfm/client';
 
 const TOKEN = 'ExponentPushToken[this-phone]';
 const mockRpc = jest.fn();
 const mockKept = new Map<string, string>();
+const mockRefresh = jest.fn();
+const mockSignOut = jest.fn(async () => ({}));
 
 jest.mock('expo-audio', () => ({ createAudioPlayer: jest.fn(), setAudioModeAsync: jest.fn() }));
 jest.mock('expo-router', () => ({ router: {} }));
 jest.mock('expo-sqlite/localStorage/install', () => ({}));
 jest.mock('../config', () => ({ ...jest.requireActual('../config'), cloudConfigured: () => true }));
 jest.mock('@supabase/supabase-js', () => ({
-  createClient: () => ({ rpc: (...a: unknown[]) => mockRpc(...a), auth: { signOut: async () => ({}), startAutoRefresh() {}, stopAutoRefresh() {} } }),
+  createClient: () => ({ rpc: (...a: unknown[]) => mockRpc(...a), auth: { signOut: (...a: unknown[]) => mockSignOut(...(a as [])), refreshSession: () => mockRefresh(), startAutoRefresh() {}, stopAutoRefresh() {} } }),
 }));
 jest.mock('expo-secure-store', () => ({
   getItemAsync: async (k: string) => mockKept.get(k) ?? null,
@@ -83,4 +85,22 @@ test('unlinking Last.fm offline fails out loud and stays linked; the server has 
   expect(asked()).not.toContain('set_lastfm'); // and this one doesn't put it back
   offline();
   expect(await connectedAs('ana')).toBeNull();
+});
+
+test('a login the server no longer knows is refreshed once, or logged out of so the login screen shows', async () => {
+  const denied = { data: null, error: { code: '42501', message: 'permission denied for function get_inbox' } };
+  mockRpc.mockResolvedValueOnce(denied).mockResolvedValueOnce({ data: 'inbox', error: null });
+  mockRefresh.mockResolvedValueOnce({ data: { session: {} }, error: null });
+  await expect(callServer('get_inbox')).resolves.toBe('inbox');
+  expect(mockSignOut).not.toHaveBeenCalled();
+
+  mockRpc.mockResolvedValue(denied);
+  mockRefresh.mockResolvedValue({ data: { session: null }, error: { status: 0 } }); // offline: stay logged in
+  await expect(callServer('get_inbox')).rejects.toThrow('permission denied');
+  expect(mockSignOut).not.toHaveBeenCalled();
+
+  mockRefresh.mockResolvedValue({ data: { session: null }, error: { status: 400 } });
+  await expect(callServer('get_inbox')).rejects.toThrow('permission denied');
+  expect(mockSignOut).toHaveBeenCalledWith({ scope: 'local' });
+  expect(mockRefresh).toHaveBeenCalledTimes(3); // never more than one retry per call
 });

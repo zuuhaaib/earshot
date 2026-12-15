@@ -160,6 +160,10 @@ export interface EarshotApi {
   unsendMessage(messageId: string): Promise<void>;
   /** React to a message (yours or theirs) with any one emoji, replacing any you'd left; null takes it back. */
   reactToMessage(messageId: string, emoji: string | null): Promise<void>;
+  /** Let the other person know you're typing. Best effort: it never fails. */
+  sayTyping(chatId: string): void;
+  /** Be told each time the other person in this chat says they're typing. Returns an unsubscribe function. */
+  onTyping(chatId: string, listener: () => void): () => void;
   markChatRead(chatId: string): Promise<void>;
   /**
    * Delete a chat for you only. It empties and leaves your inbox; the other

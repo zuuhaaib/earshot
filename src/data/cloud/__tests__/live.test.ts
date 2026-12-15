@@ -79,6 +79,26 @@ test('a burst of notices reloads the right screens once', async () => {
   expect(reloads.sort()).toEqual(['artist', 'city', 'inbox', 'nearby', 'room']);
 });
 
+test('typing reaches only the chat it is about, and reloads nothing', async () => {
+  const { api, calls, listening } = setUp();
+  await api.getSession();
+  const reloaded = jest.fn();
+  const heard: string[] = [];
+  for (const topic of ['inbox', 'nearby', 'city', 'artist', 'room'] as const) api.subscribe(topic, reloaded);
+  const stop = api.onTyping('12', () => heard.push('12'));
+  api.onTyping('1', () => heard.push('1'));
+
+  listening[0].notice('typing:12');
+  stop();
+  listening[0].notice('typing:12');
+  jest.advanceTimersByTime(200);
+  expect(heard).toEqual(['12']);
+  expect(reloaded).not.toHaveBeenCalled();
+
+  api.sayTyping('12');
+  expect(calls).toContain('say_typing');
+});
+
 test('asks the server "anything new?" far less often while notices are live', async () => {
   const { api, calls, listening } = setUp();
   await api.getSession();

@@ -114,6 +114,32 @@ describe('change notices', () => {
     assert.equal((await api.db.query("select has_function_privilege('anon', 'public.may_listen(text)', 'execute') as ok")).rows[0].ok, false);
   });
 
+  test('typing is told to the other person in an open chat only, and stays silent after a block', async () => {
+    const { api, anna, ben } = await twoPeople();
+    const cat = await api.signUp({ handle: 'cat' });
+    const typed = async (who, chat) => {
+      await api.db.exec('delete from realtime.sent');
+      await api.as(who);
+      await api.rpc('say_typing', { p_chat: chat });
+      return (await api.db.query('select topic, event, payload, private from realtime.sent')).rows;
+    };
+    await api.as(anna);
+    const { id } = await api.rpc('send_song', { p_to: ben, p_track: track('t1'), p_note: null });
+    assert.deepEqual(await typed(anna, id), [], 'not a chat yet');
+    await api.as(ben);
+    await api.rpc('answer_song', { p_request: id, p_accept: true });
+
+    assert.deepEqual(await typed(anna, id), [{ topic: `person:${ben}`, event: 'typing', payload: { chat: id }, private: true }]);
+    assert.deepEqual((await typed(ben, id)).map((r) => r.topic), [`person:${anna}`]);
+    assert.deepEqual(await typed(cat, id), [], 'not your chat');
+    assert.deepEqual(await typed(anna, 'nonsense'), []);
+
+    await api.as(ben);
+    await api.rpc('block_person', { p_person: anna });
+    assert.deepEqual(await typed(anna, id), []);
+    assert.deepEqual(await typed(ben, id), []);
+  });
+
   test('a notice that cannot be sent never undoes the change behind it', async () => {
     const { api, anna, ben } = await twoPeople();
     await api.db.exec('drop table realtime.sent');

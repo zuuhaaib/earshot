@@ -103,6 +103,7 @@ type ServerSession = {
 export class CloudApi implements EarshotApi {
   readonly kind = 'server' as const;
   private listeners = new Map<Topic, Set<() => void>>();
+  private typing = new Map<string, Set<() => void>>(); // by chat
   private recent = new Map<string, { at: number; answer: Promise<unknown> }>();
   private pulsing: Promise<void> | null = null;
   private pulsedAt = 0;
@@ -145,6 +146,10 @@ export class CloudApi implements EarshotApi {
 
   /** The server says something changed. Reload the screens that show it, once things settle. */
   private hear(what: string) {
+    if (what.startsWith('typing:')) {
+      this.typing.get(what.slice(7))?.forEach((l) => l());
+      return;
+    }
     for (const t of STALE[what] ?? STALE.all) this.heard.add(t);
     this.settle ??= setTimeout(() => {
       this.settle = null;
@@ -370,6 +375,14 @@ export class CloudApi implements EarshotApi {
   }
   reactToMessage(messageId: string, emoji: string | null) {
     return this.write<void>('react_to_message', { p_message: messageId, p_emoji: emoji }, 'inbox');
+  }
+  sayTyping(chatId: string) {
+    this.call('say_typing', { p_chat: chatId }).catch(() => {});
+  }
+  onTyping(chatId: string, listener: () => void) {
+    if (!this.typing.has(chatId)) this.typing.set(chatId, new Set());
+    this.typing.get(chatId)!.add(listener);
+    return () => void this.typing.get(chatId)?.delete(listener);
   }
   markChatRead(chatId: string) {
     return this.write<void>('mark_chat_read', { p_chat: chatId }, 'inbox');

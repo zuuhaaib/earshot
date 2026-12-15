@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Pressable, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming, type SharedValue } from 'react-native-reanimated';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
@@ -75,6 +75,10 @@ const exactly = (at: number) =>
     })
     .toLowerCase();
 
+/** While you type, the other person is told at most this often. Their phone shows it until it hasn't heard for a bit longer. */
+const TYPING_EVERY_MS = 3000;
+const TYPING_SHOWN_MS = 6000;
+
 /** A second tap within this long is a double tap; the first one waits it out before it counts. */
 const DOUBLE_MS = 230;
 /** A message's reactions with yours as you last left it (null: taken back), whether or not the server has caught up. */
@@ -101,6 +105,55 @@ function Unfold({ open, height, children }: { open: boolean; height: number; chi
     <Animated.View aria-hidden={!open} pointerEvents="none" style={room}>
       {children}
     </Animated.View>
+  );
+}
+
+/** One dot of three, hopping a little after the one before it. */
+function Dot({ beat, n }: { beat: SharedValue<number>; n: number }) {
+  const hop = useAnimatedStyle(() => {
+    const t = (beat.get() - n * 0.15 + 1) % 1; // where this dot is in its own turn
+    const up = t < 0.4 ? Math.sin((t / 0.4) * Math.PI) : 0;
+    return { opacity: 0.4 + up * 0.6, transform: [{ translateY: up * -5 }] };
+  });
+  return <Animated.View style={[{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.ink }, hop]} />;
+}
+
+/** A message on its way: their bubble, with three dots hopping in it. */
+function TypingBubble({ on, name }: { on: boolean; name: string }) {
+  const beat = useSharedValue(0);
+  useEffect(() => {
+    if (!on) return;
+    beat.set(0);
+    beat.set(withRepeat(withTiming(1, { duration: 1200, easing: Easing.linear }), -1));
+    return () => cancelAnimation(beat);
+  }, [beat, on]);
+  return (
+    <Unfold open={on} height={50}>
+      <View
+        accessible
+        accessibilityLabel={`${name} is typing`}
+        accessibilityLiveRegion="polite"
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          alignSelf: 'flex-start',
+          gap: 5,
+          height: 38,
+          marginLeft: 16,
+          marginTop: 2,
+          paddingHorizontal: 14,
+          backgroundColor: colors.card,
+          borderWidth: 2,
+          borderColor: colors.ink,
+          borderRadius: 3,
+          transform: [{ rotate: '-0.6deg' }],
+        }}
+      >
+        {[0, 1, 2].map((n) => (
+          <Dot key={n} beat={beat} n={n} />
+        ))}
+      </View>
+    </Unfold>
   );
 }
 
@@ -348,6 +401,29 @@ export default function ChatScreen() {
   }, [api, id, count]);
   useEffect(() => () => stopPreview(), []);
 
+  const toldTyping = useRef(0);
+  const type = (text: string) => {
+    setDraft(text);
+    if (!text.trim() || Date.now() - toldTyping.current < TYPING_EVERY_MS) return;
+    toldTyping.current = Date.now();
+    api.sayTyping(id);
+  };
+  const [typing, setTyping] = useState(false);
+  const lastFromThem = chat?.messages.findLast((m) => m.fromId === chat.other.id)?.id;
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = api.onTyping(id, () => {
+      setTyping(true);
+      clearTimeout(timer);
+      timer = setTimeout(() => setTyping(false), TYPING_SHOWN_MS);
+    });
+    return () => {
+      stop();
+      clearTimeout(timer);
+      setTyping(false); // another chat, or what they were typing just arrived
+    };
+  }, [api, id, lastFromThem]);
+
   const byId = useMemo(() => new Map(chat?.messages.map((m) => [m.id, m])), [chat]);
   const meId = session?.me?.id;
 
@@ -439,6 +515,7 @@ export default function ChatScreen() {
     const text = draft.trim();
     if (!text) return;
     setDraft('');
+    toldTyping.current = 0; // the next message is news straight away
     setReplyingTo(null);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     outbox.send(text, replyingTo?.id).catch(notSent);
@@ -633,6 +710,8 @@ export default function ChatScreen() {
             />
           )}
 
+          <TypingBubble on={typing} name={first} />
+
           {replyingTo ? (
             <View
               style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 8, borderTopWidth: 2, borderTopColor: colors.ink, backgroundColor: colors.paper }}
@@ -682,7 +761,7 @@ export default function ChatScreen() {
             <TextInput
               ref={input}
               value={draft}
-              onChangeText={setDraft}
+              onChangeText={type}
               placeholder={`Say something to ${first}`}
               placeholderTextColor={colors.inkFaint}
               selectionColor={colors.tomato}

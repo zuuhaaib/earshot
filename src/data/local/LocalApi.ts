@@ -1051,6 +1051,12 @@ export class LocalApi implements EarshotApi, SimHost {
     await this.say(chatId, await this.meId(), text, replyTo, clientId);
   }
 
+  /** Nobody else is on this phone to see you type, and residents don't. */
+  sayTyping(): void {}
+  onTyping(): () => void {
+    return () => {};
+  }
+
   /** Phone-only earshot sends no notifications, so there's nothing to mute. */
   async setChatMuted(): Promise<void> {}
 
