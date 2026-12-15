@@ -52,7 +52,7 @@ export type Sighting = {
   link: Link;
   /**
    * Set when nobody in your own area is on air and this is someone elsewhere in your state or province instead:
-   * that region as the phone names it, "US|CT".
+   * that region as the phone names it, "US|CT", or "CA|GTA".
    */
   around?: string | null;
 };

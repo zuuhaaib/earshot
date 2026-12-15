@@ -310,7 +310,7 @@ export default function NearbyScreen() {
   const waiting = !!areaId && pulsed !== areaId && items.length === 0;
   const listening = items.filter((i) => i.status === 'playing').length;
   const aroundCode = items[0]?.around;
-  const around = aroundCode ? (findRegion(aroundCode.split('|')[1], aroundCode.split('|')[0])?.name ?? aroundCode.split('|')[1]) : null;
+  const around = aroundCode === `CA|${REGION}` ? `the ${REGION}` : aroundCode ? (findRegion(aroundCode.split('|')[1], aroundCode.split('|')[0])?.name ?? aroundCode.split('|')[1]) : null;
 
   return (
     <Paper>

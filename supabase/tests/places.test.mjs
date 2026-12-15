@@ -160,16 +160,47 @@ describe('home cities anywhere in Canada and the US', () => {
     await api.as((await api.db.query("select id from app.profiles where handle = 'storrs1'")).rows[0].id);
     assert.deepEqual(await seen(), [['storrs2', null]]);
 
-    // a region the phone didn't name, or the GTA: no wider look
+    // a region the phone didn't name: no wider look
     await onAir('noregion', 'nb:US||Nowhere|', false);
-    assert.deepEqual(await seen(), []);
-    await onAir('annex1', 'to-annex', false);
     assert.deepEqual(await seen(), []);
 
     // blocks still hold
     await onAir('willington1', 'nb:US|CT|Willington|', false);
     await api.rpc('block_person', { p_person: chaplin });
     assert.deepEqual(await seen(), [['hampton1', 'US|CT'], ['storrs2', 'US|CT']]);
+  });
+
+  test('nearby in the GTA: an empty neighbourhood shows the rest of the GTA, then Ontario, and Ontario includes the GTA', async () => {
+    const api = await freshDb({ seed: false });
+    const onAir = async (handle, area, song = true) => {
+      const id = await api.signUp({ handle });
+      await api.rpc('set_area', { p_area: area, p_source: 'gps' });
+      await api.rpc('set_sharing', { p_on: true });
+      if (song) await api.rpc('set_now_playing', { p_track: track(handle), p_note: null });
+      return id;
+    };
+    const seen = async (id) => {
+      await api.as(id);
+      return (await api.rpc('get_nearby')).map((x) => [x.person.handle, x.around]).sort();
+    };
+    const annex = await onAir('annex1', 'to-annex', false);
+    await onAir('buffalo1', 'nb:US|NY|Buffalo|');
+    await onAir('town1', 'town:hamilton');
+    assert.deepEqual(await seen(annex), [], 'never another country');
+
+    const guelph = await onAir('guelph1', 'nb:CA|ON|Guelph|');
+    assert.deepEqual(await seen(annex), [['guelph1', 'CA|ON']], 'the whole GTA is quiet: Ontario');
+
+    await onAir('oakville1', 'oa-downtown');
+    await onAir('vaughan1', 'va-maple');
+    assert.deepEqual(await seen(annex), [['oakville1', 'CA|GTA'], ['vaughan1', 'CA|GTA']]);
+
+    const barrie = await onAir('barrie1', 'nb:CA|ON|Barrie|', false);
+    assert.deepEqual(await seen(barrie), [['guelph1', 'CA|ON'], ['oakville1', 'CA|ON'], ['vaughan1', 'CA|ON']]);
+
+    await onAir('annex2', 'to-annex');
+    assert.deepEqual(await seen(annex), [['annex2', null]], 'someone in your own neighbourhood: just them, as before');
+    assert.deepEqual((await seen(guelph)).map((x) => x[0]), ['annex2', 'oakville1', 'vaughan1']);
   });
 
   test('spots to visit in a city: the neighbourhoods people there have been on air in, busiest first', async () => {

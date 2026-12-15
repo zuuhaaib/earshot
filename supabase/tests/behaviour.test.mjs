@@ -97,9 +97,9 @@ describe('two real accounts', () => {
     assert.equal(feed[0].status, 'shared');
     assert.equal(feed[0].note, 'trust me');
 
-    // different area: not nearby
+    // a different, empty area: shown as from further out, not as nearby
     await api.rpc('set_area', { p_area: 'to-annex', p_source: 'gps' });
-    assert.deepEqual(await api.rpc('get_nearby'), []);
+    assert.deepEqual((await api.rpc('get_nearby')).map((x) => x.around), ['CA|GTA']);
     await api.clock.advance(6 * MIN); // areas can't be hopped between faster than this
     await api.rpc('set_area', QW);
 
@@ -107,6 +107,9 @@ describe('two real accounts', () => {
     await api.rpc('set_sharing', { p_on: false });
     await api.as(b);
     assert.deepEqual(await api.rpc('get_nearby'), []);
+    await api.clock.advance(6 * MIN);
+    await api.rpc('set_area', { p_area: 'to-annex', p_source: 'gps' });
+    assert.deepEqual(await api.rpc('get_nearby'), [], 'nor from further out');
   });
 
   test('nothing works for someone who is not logged in', async () => {
