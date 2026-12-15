@@ -18,9 +18,12 @@ import { useSpotify } from '@/spotify/sync';
 import { useSlip } from '@/ui/Slip';
 import { SongCard } from '@/ui/SongCard';
 import { usePull } from '@/ui/usePull';
+import { WorldPosts } from '@/ui/WorldPosts';
 
 /** How often the feed asks for fresh data while you're looking at it. */
 const PULSE_MS = 15_000;
+/** Fewer people nearby than this, and the World board's latest goes underneath. */
+const QUIET = 3;
 
 /** The wordmark, printed twice, slightly out of register. */
 function Wordmark() {
@@ -161,7 +164,7 @@ function QuietHere({ gta }: { gta: boolean }) {
   const spots = busy.data ?? [];
   return (
     <Card rotate={-0.8} innerStyle={{ padding: 18 }}>
-      <Txt variant="title">Nobody’s sharing around here.</Txt>
+      <Txt variant="title">Quiet around here.</Txt>
       <Txt variant="body" tone="soft" style={{ marginTop: 6 }}>
         Either it’s just you, or everyone within earshot has something to hide. Pull down to check again.
       </Txt>
@@ -177,10 +180,9 @@ function QuietHere({ gta }: { gta: boolean }) {
           ))}
         </View>
       ) : null}
-      <View style={{ gap: 10, marginTop: 16 }}>
-        {gta ? <PosterButton label="see the map" onPress={() => router.push('/map' as Href)} /> : null}
-        <PosterButton label="see the City board" kind="plain" onPress={() => router.navigate('/city')} />
-        <PosterButton label="pick a different spot" kind="plain" onPress={() => router.push('/place')} />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16, marginTop: 14 }}>
+        <InkLink label="pick a different spot" onPress={() => router.push('/place')} />
+        {gta ? <InkLink label="see the map" onPress={() => router.push('/map' as Href)} /> : null}
       </View>
     </Card>
   );
@@ -360,21 +362,28 @@ export default function NearbyScreen() {
         }
         ListEmptyComponent={
           !areaId ? (
-            <NoPlaceYet />
+            <View>
+              <NoPlaceYet />
+              <WorldPosts />
+            </View>
           ) : waiting ? (
             <Txt style={[type.hand, { fontSize: 26, lineHeight: 28, marginTop: 20 }]} tone="soft" center>
               holding a glass to the wall…
             </Txt>
           ) : (
-            <QuietHere gta={widerOf(homeCity) === REGION} />
+            <View>
+              <QuietHere gta={widerOf(homeCity) === REGION} />
+              <WorldPosts />
+            </View>
           )
         }
         ListFooterComponent={
           items.length ? (
-            <View style={{ alignItems: 'center', paddingTop: 6, paddingHorizontal: 20 }}>
-              <Txt style={[type.hand, { fontSize: 24, lineHeight: 26 }]} tone="soft" center>
+            <View style={{ paddingTop: 6 }}>
+              <Txt style={[type.hand, { fontSize: 24, lineHeight: 26, paddingHorizontal: 20 }]} tone="soft" center>
                 that’s everyone for now. it changes as people come and go.
               </Txt>
+              {items.length < QUIET ? <WorldPosts /> : null}
             </View>
           ) : undefined
         }
