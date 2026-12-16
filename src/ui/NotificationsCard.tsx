@@ -1,4 +1,4 @@
-/** Which notifications you get, on the You tab. Everything's on until you turn it off. */
+/** Which notifications you get, in settings. Everything's on until you turn it off. */
 import React, { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import * as Haptics from 'expo-haptics';

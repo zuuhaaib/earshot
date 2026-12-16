@@ -52,10 +52,10 @@ export function PushCard({ once = false }: { once?: boolean }) {
       <Txt variant="title">Want a tap on the shoulder?</Txt>
       <Txt variant="body" style={{ marginTop: 8 }}>
         earshot can tell you when someone sends you a song, says yes to yours, writes to you, or signs your guestbook. Never
-        who’s nearby, and never a no. (One more, only if you switch it on in You: when a song finds its twin nearby.)
+        who’s nearby, and never a no. (One more, only if you switch it on in settings: when a song finds its twin nearby.)
       </Txt>
       <Txt variant="small" tone="soft" style={{ marginTop: 8 }}>
-        Messages show what they say, so they can appear on your lock screen. Pick which kinds you get under You.
+        Messages show what they say, so they can appear on your lock screen. Pick which kinds you get in settings.
       </Txt>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 16 }}>
         <PosterButton label={busy ? 'asking…' : 'turn on notifications'} small disabled={busy} onPress={turnOn} />

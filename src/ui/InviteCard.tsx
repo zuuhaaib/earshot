@@ -1,4 +1,4 @@
-/** Your three invite codes, on the You tab, each with a link to send a friend. */
+/** Your three invite codes, in settings, each with a link to send a friend. */
 import React from 'react';
 import { Share, View } from 'react-native';
 import { useApi, useLive } from '@/data';

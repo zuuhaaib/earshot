@@ -1,4 +1,4 @@
-/** The switch for "songs that found each other", on the You tab. Off until you turn it on. */
+/** The switch for "songs that found each other", in settings. Off until you turn it on. */
 import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import * as Haptics from 'expo-haptics';

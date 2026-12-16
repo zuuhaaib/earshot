@@ -129,7 +129,7 @@ export default function Safety() {
               comes out of your guestbook, and yours out of theirs.
             </Txt>
             <Txt variant="body" style={{ marginTop: 10 }}>
-              {first} is not told, and nothing on their side says it happened. You can undo it from the You tab, under “blocked
+              {first} is not told, and nothing on their side says it happened. You can undo it in settings, under “blocked
               people”.
             </Txt>
             <PosterButton label={busy ? 'one moment…' : `block ${first.toLowerCase()}`} disabled={busy} onPress={block} style={{ marginTop: 16 }} />

@@ -1,4 +1,4 @@
-/** The second stop after signing up: link Last.fm, or skip it. It's the same card as on the You tab, and closes itself once linked. */
+/** The second stop after signing up: link Last.fm, or skip it. It's the same card as in settings, and closes itself once linked. */
 import React, { useEffect } from 'react';
 import { ScrollView } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';

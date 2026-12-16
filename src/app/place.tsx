@@ -133,7 +133,7 @@ export default function PlaceScreen() {
             </Card>
 
             <Txt variant="hand" tone="soft" style={{ marginTop: 16 }}>
-              the rest is on the privacy page, under You.
+              the rest is on the privacy page, in settings.
             </Txt>
 
             {session?.area ? (

@@ -1,4 +1,4 @@
-/** The Last.fm link, on the "you" tab: the other way to have your songs set themselves. */
+/** The Last.fm link, in settings: the other way to have your songs set themselves. */
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import * as Haptics from 'expo-haptics';

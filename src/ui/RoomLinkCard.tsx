@@ -1,4 +1,4 @@
-/** Your room link (earshot.lol/@handle), on the You tab. Off until you turn it on. */
+/** Your room link (earshot.lol/@handle), in settings. Off until you turn it on. */
 import React, { useState } from 'react';
 import { Share, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
