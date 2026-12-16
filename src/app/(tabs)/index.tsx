@@ -4,14 +4,15 @@ import { router, useFocusEffect, type Href } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useApi, useLive, useSession, type Session, type Sighting } from '@/data';
+import { useApi, useLive, useSession, type Friend, type Session, type Sighting } from '@/data';
 import { areaById, REGION } from '@/data/areas';
 import { relocateQuietly } from '@/data/locate';
 import { markSeen, seen } from '@/data/once';
 import { findRegion, widerOf } from '@/data/places';
-import { colors, fonts, type } from '@/theme';
-import { Card, InkLink, Paper, PosterButton, Stamp, Txt } from '@/ui/print';
+import { colors, fonts, tilt, type } from '@/theme';
+import { Card, InkLink, Paper, PinBadge, PosterButton, Stamp, Txt } from '@/ui/print';
 import { BracketStrip } from '@/ui/BracketStrip';
+import { FindFriends } from '@/ui/FindFriends';
 import { PushCard } from '@/ui/PushCard';
 import { Sleeve } from '@/ui/Sleeve';
 import { useSpotify } from '@/spotify/sync';
@@ -39,6 +40,80 @@ function Wordmark() {
   );
 }
 
+type Side = 'nearby' | 'friends';
+const SIDE_KEY = 'earshot.nearby-side';
+// localStorage is provided on phones by expo-sqlite (installed by the backend account code) and natively on web
+const lastSide = (): Side => {
+  try {
+    return globalThis.localStorage?.getItem(SIDE_KEY) === 'friends' ? 'friends' : 'nearby';
+  } catch {
+    return 'nearby';
+  }
+};
+
+/** Two sides of the same page: who's around you, and your friends wherever they are. The dot: a friend has something on. */
+function Sides({ side, dot, onPick }: { side: Side; dot: boolean; onPick: (s: Side) => void }) {
+  const x = useSharedValue(side === 'friends' ? 1 : 0);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    x.value = withSpring(side === 'friends' ? 1 : 0, { mass: 1, damping: 38, stiffness: 300 }); // no bounce: it stops at the edge (the default mass is 4)
+  }, [side, x]);
+  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: (x.value * width) / 2 }] }));
+  return (
+    <View
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width - 4)}
+      style={{ flexDirection: 'row', borderWidth: 2, borderColor: colors.ink, borderRadius: 4, backgroundColor: colors.card, marginTop: 12 }}
+    >
+      <Animated.View style={[{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '50%', backgroundColor: colors.highlighter }, slide]} />
+      {(['nearby', 'friends'] as const).map((s) => (
+        <Pressable
+          key={s}
+          onPress={() => onPick(s)}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: s === side }}
+          accessibilityLabel={s === 'friends' && dot ? 'friends, someone has something on' : s}
+          style={{ flex: 1, height: 44, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center' }}
+        >
+          <Txt style={{ fontFamily: fonts.poster, fontSize: 15, lineHeight: 20 }} color={s === side ? colors.ink : colors.inkSoft}>
+            {s}
+          </Txt>
+          {s === 'friends' && dot ? (
+            <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.tomato, borderWidth: 1.5, borderColor: colors.ink }} />
+          ) : null}
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+/** Friends who haven't played anything lately while sharing, or keep it hidden. */
+function QuietFriends({ friends }: { friends: Friend[] }) {
+  if (!friends.length) return null;
+  return (
+    <View style={{ marginBottom: 24 }}>
+      <Txt variant="label" tone="soft" style={{ marginBottom: 10 }}>
+        Nothing on lately
+      </Txt>
+      <View style={{ gap: 12 }}>
+        {friends.map(({ person: p }) => (
+          <Pressable
+            key={p.id}
+            onPress={() => router.push({ pathname: '/room/[id]', params: { id: p.id } })}
+            accessibilityRole="button"
+            accessibilityLabel={`Open ${p.name}'s room`}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}
+          >
+            <PinBadge label={p.badge} color={p.badgeColor} size={38} rotate={tilt(p.id, 9)} />
+            <Txt variant="titleSm" numberOfLines={1} style={{ flex: 1 }}>
+              {p.name}
+            </Txt>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 /** The sharing switch, as a studio ON AIR sign you can flick. */
 function OnAir({ on, onFlick }: { on: boolean; onFlick: () => void }) {
   const x = useSharedValue(on ? 1 : 0);
@@ -55,7 +130,7 @@ function OnAir({ on, onFlick }: { on: boolean; onFlick: () => void }) {
         }}
         accessibilityRole="switch"
         accessibilityState={{ checked: on }}
-        accessibilityLabel="Share what I'm playing with people nearby"
+        accessibilityLabel="Share what I'm playing with people nearby and your friends"
         style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}
       >
         <View
@@ -76,7 +151,7 @@ function OnAir({ on, onFlick }: { on: boolean; onFlick: () => void }) {
           <Txt variant="titleSm">{on ? 'You’re sharing.' : 'You’re listening in private.'}</Txt>
           <Txt variant="small" tone="soft">
             {on
-              ? 'People nearby can see what you’re playing. Never where you are.'
+              ? 'People nearby and your friends can see what you’re playing. Never where you are.'
               : 'Nobody nearby can see a thing. Very enigmatic. Suits you.'}
           </Txt>
         </View>
@@ -195,6 +270,17 @@ export default function NearbyScreen() {
   const { data: session } = useSession();
   const feed = useLive((a) => a.getNearby(), ['nearby', 'session']);
   const { reload } = feed;
+  const hasFriends = api.kind === 'server';
+  const [picked, setPicked] = useState<Side>(lastSide);
+  const side = hasFriends ? picked : 'nearby';
+  const { data: friends, error: friendsError, reload: reloadFriends } = useLive((a) => a.getFriends(), ['nearby', 'inbox', 'session']);
+  const pickSide = (s: Side) => {
+    Haptics.selectionAsync().catch(() => {});
+    setPicked(s);
+    try {
+      globalThis.localStorage?.setItem(SIDE_KEY, s);
+    } catch {}
+  };
 
   const areaId = session?.area?.id ?? null;
   const areaSource = session?.areaSource ?? null;
@@ -221,7 +307,7 @@ export default function NearbyScreen() {
   );
 
   const pulse = useCallback(async () => {
-    if (!areaId || busy.current) return;
+    if ((!areaId && side !== 'friends') || busy.current) return;
     busy.current = true;
     try {
       await api.refreshNearby();
@@ -231,7 +317,7 @@ export default function NearbyScreen() {
     } finally {
       busy.current = false;
     }
-  }, [api, areaId]);
+  }, [api, areaId, side]);
 
   // Keep the feed moving while this tab is on screen and the app is open.
   useFocusEffect(
@@ -273,8 +359,8 @@ export default function NearbyScreen() {
     }
     checkMoved(); // finding the phone can take a while, so the list doesn't wait; if you've moved, it reloads for there
     await api.refreshNearby(); // this one sits out while live updates are on, so read the list again either way
-    return reload();
-  }, [api, checkMoved, reload, slip]);
+    return (await Promise.all([reload(), reloadFriends()]))[side === 'friends' ? 1 : 0];
+  }, [api, checkMoved, reload, reloadFriends, side, slip]);
   const refreshControl = usePull(onPull);
 
   const flick = useCallback(async () => {
@@ -293,6 +379,7 @@ export default function NearbyScreen() {
         sighting={item}
         index={index}
         cityLabel={homeCity}
+        corner={side === 'friends' ? 'your friend' : undefined}
         onOpenPerson={() => router.push({ pathname: '/room/[id]', params: { id: item.person.id } })}
         onSend={() => {
           const { link } = item;
@@ -303,10 +390,14 @@ export default function NearbyScreen() {
         onOpenArtist={() => router.push({ pathname: '/artist/[name]', params: { name: item.track.artist, scope: homeCity } })}
       />
     ),
-    [homeCity],
+    [homeCity, side],
   );
 
   if (!session?.me) return <Paper />;
+
+  const playing = (friends ?? []).filter((f) => f.song?.status === 'playing').length;
+  const friendCards: Sighting[] = (friends ?? []).flatMap((f) => (f.song ? [{ id: f.person.id, person: f.person, link: f.link, ...f.song }] : []));
+  const onFriends = side === 'friends';
 
   const items = areaId ? (feed.data ?? []) : [];
   const waiting = !!areaId && pulsed !== areaId && items.length === 0;
@@ -317,13 +408,15 @@ export default function NearbyScreen() {
   return (
     <Paper>
       <FlatList
-        data={items}
-        keyExtractor={(i) => i.id}
+        data={onFriends ? friendCards : items}
+        keyExtractor={(i) => side + i.id}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
         renderItem={renderItem}
         showsVerticalScrollIndicator={false}
         initialNumToRender={4}
         windowSize={7}
-        refreshControl={areaId ? refreshControl : undefined}
+        refreshControl={areaId || onFriends ? refreshControl : undefined}
         contentContainerStyle={{
           paddingTop: insets.top + 10,
           paddingHorizontal: 16,
@@ -335,8 +428,17 @@ export default function NearbyScreen() {
         ListHeaderComponent={
           <View style={{ marginBottom: 24 }}>
             <Wordmark />
-            {session.area ? (
-              <View style={{ marginTop: 2, marginBottom: 16 }}>
+            {hasFriends ? <Sides side={side} dot={playing > 0} onPick={pickSide} /> : null}
+            {onFriends ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10, marginBottom: 16 }}>
+                <Txt variant="meta" tone="soft" style={{ flexShrink: 1 }}>
+                  {friends?.length ? `${friends.length === 1 ? '1 friend' : `${friends.length} friends`}. ${playing} mid-song.` : 'Your friends, wherever they are.'}
+                </Txt>
+                {/* cast: the typed route list only learns about new screens when the dev server next runs */}
+                {friends?.length ? <InkLink label="add a friend" onPress={() => router.push('/add-friend' as Href)} /> : null}
+              </View>
+            ) : session.area ? (
+              <View style={{ marginTop: hasFriends ? 10 : 2, marginBottom: 16 }}>
                 <Txt variant="meta" tone="soft">
                   {around
                     ? `Nobody in ${session.area.name} right now, so here’s the rest of ${around}. ${listening} mid-song.`
@@ -356,12 +458,12 @@ export default function NearbyScreen() {
             )}
             <OnAir on={session.sharing} onFlick={flick} />
             <NowPlayingStrip session={session} />
-            <BracketStrip onVoted={() => setVoted(true)} />
-            {session.nowPlaying || voted ? <PushCard once /> : null}
+            {onFriends ? null : <BracketStrip onVoted={() => setVoted(true)} />}
+            {!onFriends && (session.nowPlaying || voted) ? <PushCard once /> : null}
           </View>
         }
         ListEmptyComponent={
-          !areaId ? (
+          onFriends ? undefined : !areaId ? (
             <View>
               <NoPlaceYet />
               <WorldPosts />
@@ -378,7 +480,18 @@ export default function NearbyScreen() {
           )
         }
         ListFooterComponent={
-          items.length ? (
+          onFriends ? (
+            friends ? (
+              <View>
+                <QuietFriends friends={friends.filter((f) => !f.song)} />
+                {friends.length ? null : <FindFriends none />}
+              </View>
+            ) : (
+              <Txt variant="body" tone="soft" center>
+                {friendsError ? 'Your friends didn’t load. Pull down to try again.' : 'one moment…'}
+              </Txt>
+            )
+          ) : items.length ? (
             <View style={{ paddingTop: 6 }}>
               <Txt style={[type.hand, { fontSize: 24, lineHeight: 26, paddingHorizontal: 20 }]} tone="soft" center>
                 that’s everyone for now. it changes as people come and go.

@@ -15,6 +15,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import Svg, { Line } from 'react-native-svg';
+import { ago } from '@/data/ago';
 import type { Sighting } from '@/data/types';
 import { colors, tilt } from '@/theme';
 import { Card, InkLink, PinBadge, PosterButton, Stamp, Tape, Txt, useInks, wash } from './print';
@@ -31,8 +32,10 @@ export const SEND_LABEL = {
 
 export function statusText(item: Pick<Sighting, 'status' | 'minutesAgo'>) {
   if (item.status === 'playing') return 'Playing now';
-  if (item.status === 'shared') return 'Shared a track';
   const m = item.minutesAgo;
+  const day = 24 * 60; // Nearby only goes back two hours; friends go back a month
+  if (m >= day) return `${item.status === 'shared' ? 'Shared' : 'Played'} ${ago(0, m * 60_000)}`;
+  if (item.status === 'shared') return 'Shared a track';
   if (m < 1) return 'Played just now';
   if (m < 60) return `Played ${m} min ago`;
   const h = Math.round(m / 60);
@@ -74,6 +77,8 @@ type Props = {
   onOpenArtist: () => void;
   /** Where the artist link points, e.g. "Toronto". */
   cityLabel: string;
+  /** The top corner: why you're seeing this person. */
+  corner?: string;
 };
 
 export const SongCard = React.memo(function SongCard({
@@ -83,6 +88,7 @@ export const SongCard = React.memo(function SongCard({
   onSend,
   onOpenArtist,
   cityLabel,
+  corner = 'within earshot',
 }: Props) {
   const { person, track } = item;
   const [saved, toggleSave] = useSave(track, item.saved);
@@ -125,7 +131,7 @@ export const SongCard = React.memo(function SongCard({
             </Stamp>
           )}
           <Txt variant="meta" tone="soft">
-            within earshot
+            {corner}
           </Txt>
         </View>
 

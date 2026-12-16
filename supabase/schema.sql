@@ -68,6 +68,7 @@ alter table app.profiles add column if not exists notify_messages boolean not nu
 alter table app.profiles add column if not exists notify_guestbook boolean not null default true;
 alter table app.profiles add column if not exists notify_brackets boolean not null default true;
 alter table app.profiles add column if not exists notify_likes boolean not null default true;
+alter table app.profiles add column if not exists notify_friends boolean not null default true;
 -- Whether earshot.lol/@yourhandle finds your room. Off until you turn it on.
 alter table app.profiles add column if not exists findable boolean not null default false;
 -- Last.fm, followed by the server so your song keeps up while the app is closed: the
@@ -327,6 +328,22 @@ create table if not exists app.blocks (
 );
 create index if not exists blocks_by_blocked on app.blocks (blocked_id);
 
+-- Friends: one asks, the other says yes. One row for each pair, whoever asked. Never counted or listed to anyone else.
+--   declined: the asker isn't told, so to them it still reads as sent.
+--   withdrawn: the asker took it back. The row stays, so asking again can't buzz anyone a second time.
+create table if not exists app.friends (
+  from_id text not null references app.profiles (id) on delete cascade,
+  to_id text not null references app.profiles (id) on delete cascade,
+  status text not null default 'pending' check (status in ('pending', 'accepted', 'declined')),
+  withdrawn boolean not null default false,
+  created_at bigint not null,
+  answered_at bigint,
+  primary key (from_id, to_id),
+  check (from_id <> to_id)
+);
+create unique index if not exists friends_by_pair on app.friends (least(from_id, to_id), greatest(from_id, to_id));
+create index if not exists friends_by_to on app.friends (to_id);
+
 create table if not exists app.reports (
   id bigint generated always as identity primary key,
   reporter_id text references app.profiles (id) on delete set null,
@@ -438,7 +455,7 @@ create index if not exists bracket_talk_by_bracket on app.bracket_talk (bracket_
 do $$
 declare t text;
 begin
-  foreach t in array array['profiles','tracks','plays','saves','requests','messages','chat_reads','rooms','posts','threads','replies','presence','tastes','openers','sim_state','blocks','reports','chat_hides','push_tokens','song_matches','area_moves','waitlist','chat_mutes','config','invites','invite_tries','brackets','bracket_noms','bracket_backers','bracket_entries','bracket_matchups','bracket_votes','bracket_talk','post_likes','message_reactions']
+  foreach t in array array['profiles','tracks','plays','saves','requests','messages','chat_reads','rooms','posts','threads','replies','presence','tastes','openers','sim_state','blocks','reports','chat_hides','push_tokens','song_matches','area_moves','waitlist','chat_mutes','config','invites','invite_tries','brackets','bracket_noms','bracket_backers','bracket_entries','bracket_matchups','bracket_votes','bracket_talk','post_likes','message_reactions','friends']
   loop
     execute format('alter table app.%I enable row level security', t);
   end loop;
@@ -793,7 +810,7 @@ begin
   return jsonb_build_object(
     'me', app.person_json(p), 'sharing', p.sharing, 'areaId', p.area_id, 'areaSource', p.area_source,
     'nowPlaying', np, 'needsProfile', not p.onboarded, 'songMatches', p.song_matches,
-    'notify', jsonb_build_object('songs', p.notify_songs, 'messages', p.notify_messages, 'guestbook', p.notify_guestbook, 'brackets', p.notify_brackets, 'likes', p.notify_likes),
+    'notify', jsonb_build_object('songs', p.notify_songs, 'messages', p.notify_messages, 'guestbook', p.notify_guestbook, 'brackets', p.notify_brackets, 'likes', p.notify_likes, 'friends', p.notify_friends),
     'findable', p.findable,
     'member', app.is_member(p.id));
 end $$;
@@ -829,6 +846,7 @@ begin
   elsif p_kind = 'guestbook' then update app.profiles set notify_guestbook = on_ where id = v;
   elsif p_kind = 'brackets' then update app.profiles set notify_brackets = on_ where id = v;
   elsif p_kind = 'likes' then update app.profiles set notify_likes = on_ where id = v;
+  elsif p_kind = 'friends' then update app.profiles set notify_friends = on_ where id = v;
   else raise exception 'bad-kind';
   end if;
 end $$;
@@ -1943,6 +1961,7 @@ begin
   perform app.unsign(p_person, v);
   delete from app.post_likes l using app.posts p
     where p.id = l.post_id and ((l.user_id = v and p.user_id = p_person) or (l.user_id = p_person and p.user_id = v));
+  delete from app.friends where (from_id = v and to_id = p_person) or (from_id = p_person and to_id = v);
 end $$;
 
 create or replace function public.unblock_person(p_person text) returns void
@@ -3246,6 +3265,172 @@ declare v text := app.need_me();
 begin
   perform app.unsign(p_person, v);
 end $$;
+
+-- ---------------------------------------------------------------------------
+-- friends
+-- ---------------------------------------------------------------------------
+-- A friend sees what you have on from anywhere, but only what you play while sharing, and never where you are.
+
+create or replace function app.friends_of(v text) returns setof text
+language sql stable set search_path = '' as $$
+  select x.id from (
+    select case when f.from_id = v then f.to_id else f.from_id end as id from app.friends f
+    where f.status = 'accepted' and (f.from_id = v or f.to_id = v)) x
+  where not app.blocked(v, x.id)
+$$;
+
+-- Whether someone lets people see what they played lately: their room's "recently played" is there and not hidden.
+create or replace function app.shows_recent(p text) returns boolean
+language sql stable set search_path = '' as $$
+  select not exists (select 1 from app.rooms where user_id = p)
+      or exists (select 1 from app.rooms r, jsonb_array_elements(r.doc -> 'sections') s
+                 where r.user_id = p and s.value ->> 'kind' = 'recent' and s.value ->> 'visibility' is distinct from 'hidden')
+$$;
+
+-- Where you stand with someone: 'none', 'sent', 'asked' (they asked you) or 'friends'. A no reads as 'sent' to whoever asked.
+create or replace function public.get_friendship(p_person text) returns text
+language plpgsql stable security definer set search_path = '' as $$
+declare v text := app.need_me(); f app.friends;
+begin
+  if app.blocked(v, p_person) then return 'none'; end if;
+  select * into f from app.friends where (from_id = v and to_id = p_person) or (from_id = p_person and to_id = v);
+  if not found then return 'none'; end if;
+  if f.status = 'accepted' then return 'friends'; end if;
+  if f.withdrawn then return 'none'; end if;
+  if f.from_id = v then return 'sent'; end if;
+  return case when f.status = 'pending' then 'asked' else 'none' end;
+end $$;
+
+-- Ask to be friends. If they've already asked you, this is the yes. Returns where you stand now.
+create or replace function public.ask_friend(p_person text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); at bigint := app.now_ms(); f app.friends;
+begin
+  perform app.need_member();
+  if p_person = v then raise exception 'self'; end if;
+  if not exists (select 1 from app.profiles where id = p_person and not seeded) or app.blocked(v, p_person) then raise exception 'unknown-person'; end if;
+  -- one at a time: your own asks (for the daily limit), then this pair (you might both be asking right now)
+  perform pg_advisory_xact_lock(hashtextextended('friend-asks:' || v, 0));
+  perform pg_advisory_xact_lock(hashtextextended('friends:' || least(v, p_person) || ' ' || greatest(v, p_person), 0));
+  select * into f from app.friends where (from_id = v and to_id = p_person) or (from_id = p_person and to_id = v);
+  if f.status = 'accepted' then return 'friends'; end if;
+  if f.from_id = p_person and not f.withdrawn then
+    update app.friends set status = 'accepted', answered_at = at where from_id = p_person and to_id = v;
+    return 'friends';
+  end if;
+  if f.from_id = v then
+    -- asked before: it's back if it was still waiting, and if they'd said no it only looks that way
+    update app.friends set withdrawn = false where from_id = v and to_id = p_person and withdrawn;
+    return 'sent';
+  end if;
+  if (select count(*) from app.friends where from_id = v and created_at > at - 86400000) >= 20 then raise exception 'too-many'; end if;
+  if f.from_id is not null then -- they asked once and took it back: now it's you asking
+    update app.friends set from_id = v, to_id = p_person, status = 'pending', withdrawn = false, created_at = at, answered_at = null
+      where from_id = p_person and to_id = v;
+  else
+    insert into app.friends (from_id, to_id, created_at) values (v, p_person, at);
+  end if;
+  return 'sent';
+end $$;
+
+-- Say yes or no to someone who asked. A no is never announced.
+create or replace function public.answer_friend(p_person text, p_yes boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me();
+begin
+  update app.friends set status = case when p_yes then 'accepted' else 'declined' end, answered_at = app.now_ms()
+    where from_id = p_person and to_id = v and status = 'pending' and not withdrawn and not app.blocked(v, p_person);
+  if not found then raise exception 'not-waiting'; end if;
+end $$;
+
+-- Take back your ask, or stop being friends. They aren't told. After you've stopped being friends, them asking again
+-- doesn't reach you (it's kept as a no from you); you asking them does.
+create or replace function public.end_friend(p_person text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me();
+begin
+  update app.friends set from_id = p_person, to_id = v, status = 'declined', withdrawn = true, answered_at = app.now_ms()
+    where status = 'accepted' and ((from_id = v and to_id = p_person) or (from_id = p_person and to_id = v));
+  if not found then
+    update app.friends set withdrawn = true where from_id = v and to_id = p_person and status <> 'accepted';
+  end if;
+end $$;
+
+-- People who've asked to be your friend, latest first.
+create or replace function public.get_friend_asks() returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(app.person_json(p) order by f.created_at desc), '[]'::jsonb)
+  from app.friends f join app.profiles p on p.id = f.from_id
+  where f.to_id = app.me() and f.status = 'pending' and not f.withdrawn and not app.blocked(f.to_id, f.from_id)
+$$;
+
+-- Your friends, whoever has something on first, then by when they last did. The song is what they have on while sharing,
+-- or the last one they played while sharing (unless they hide those). Timed from when it went on, so a song left
+-- running after someone went off air says nothing about when they stopped.
+create or replace function public.get_friends() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare v text := app.me(); at bigint := app.now_ms();
+begin
+  if v is null then return '[]'::jsonb; end if;
+  return (
+    select coalesce(jsonb_agg(
+        jsonb_build_object('person', x.person, 'link', app.link_json(v, x.id), 'song', case when x.track is not null then jsonb_build_object(
+          'track', x.track, 'status', case when x.live then 'playing' when x.kind = 'share' then 'shared' else 'played' end,
+          'minutesAgo', case when x.live then 0 else greatest(0, round((at - x.started_at) / 60000.0))::integer end,
+          'note', x.note, 'saved', x.saved) end)
+        order by coalesce(x.live, false) desc, x.started_at desc nulls last, x.name), '[]'::jsonb)
+    from (
+      select u.id, u.name, app.person_json(u) as person, l.live, l.kind, l.note, l.started_at,
+        case when t.id is not null then app.track_json(t) end as track,
+        exists (select 1 from app.saves s where s.user_id = v and s.track_id = t.id) as saved
+      from app.friends_of(v) fr(id)
+      join app.profiles u on u.id = fr.id
+      left join lateral (
+        select pl.track_id, pl.kind, pl.note, pl.started_at,
+          pl.ended_at is null and pl.area_id is not null and u.sharing and pl.started_at > at - 7200000 as live
+        from app.plays pl
+        where pl.user_id = u.id and (pl.on_air or pl.area_id is not null) and pl.started_at > at - 30 * 86400000::bigint
+        order by pl.started_at desc, pl.id desc limit 1) l on l.live or app.shows_recent(u.id)
+      left join app.tracks t on t.id = l.track_id
+    ) x);
+end $$;
+
+-- Which of your friends have played an artist while sharing in the last 90 days, and the song they played most.
+create or replace function public.get_artist_friends(p_artist text) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('person', app.person_by_id(x.user_id), 'track', app.track_by_id(x.top)) order by x.n desc, x.user_id), '[]'::jsonb)
+  from (
+    select pl.user_id, count(*) as n, mode() within group (order by pl.track_id) as top
+    from app.friends_of(app.me()) fr(id)
+    join app.plays pl on pl.user_id = fr.id
+    join app.tracks t on t.id = pl.track_id
+    where lower(t.artist) = lower(trim(p_artist)) and (pl.on_air or pl.area_id is not null)
+      and pl.started_at > app.now_ms() - 90 * 86400000::bigint and app.shows_recent(pl.user_id)
+    group by pl.user_id) x
+$$;
+
+create or replace function app.on_friend() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform app.tell('person:' || new.to_id, 'inbox');
+  if tg_op = 'UPDATE' and old.status = 'pending' and new.status = 'declined' then return null; end if; -- a no is silent
+  perform app.tell('person:' || new.from_id, 'inbox');
+  return null;
+end $$;
+create or replace trigger tell_friend after insert or update on app.friends for each row execute function app.on_friend();
+
+create or replace function app.push_on_friend() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare sender text;
+begin
+  if new.status <> 'pending' or new.withdrawn then return null; end if;
+  if tg_op = 'UPDATE' and new.from_id = old.from_id then return null; end if; -- taken back and asked again: they've heard
+  if not (select notify_friends from app.profiles where id = new.to_id) then return null; end if;
+  select name into sender from app.profiles where id = new.from_id;
+  perform app.push(new.to_id, coalesce(sender, 'Someone') || ' wants to be friends', 'Yes, or let it pass.', '/inbox');
+  return null;
+end $$;
+create or replace trigger push_friend after insert or update on app.friends for each row execute function app.push_on_friend();
 
 revoke execute on all functions in schema public from public, anon;
 revoke execute on all functions in schema app from public, anon, authenticated;

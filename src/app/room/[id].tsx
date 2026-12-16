@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApi, useLive, useSession, type Link } from '@/data';
 import { tilt } from '@/theme';
 import { BackLink } from '@/ui/Field';
+import { FriendButton } from '@/ui/FriendButton';
 import { Card, houseInks, InkProvider, Paper, PinBadge, PosterButton, Stamp, Txt, useInks } from '@/ui/print';
 import { inksFor, isDark } from '@/ui/roomInks';
 import { RoomLookupProvider, RoomSectionView } from '@/ui/RoomSections';
@@ -200,6 +201,7 @@ export default function RoomScreen() {
                   }}
                 />
               )}
+              {mine ? null : <FriendButton person={who} />}
               {mine ? null : (
                 <Pressable
                   onPress={() => router.push({ pathname: '/safety/[id]', params: { id: who.id, kind: 'room' } })}

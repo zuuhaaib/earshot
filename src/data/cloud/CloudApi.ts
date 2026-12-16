@@ -27,6 +27,9 @@ import type {
   Inbox,
   Link,
   Invite,
+  Friend,
+  Friendship,
+  ArtistFriend,
   MapArea,
   RedeemResult,
   TasteMatch,
@@ -339,6 +342,30 @@ export class CloudApi implements EarshotApi {
     return this.pulsing;
   }
 
+  // ---- friends ------------------------------------------------------------
+
+  getFriends() {
+    return this.read<Friend[]>('get_friends');
+  }
+  getFriendAsks() {
+    return this.read<Person[]>('get_friend_asks');
+  }
+  getFriendship(personId: string) {
+    return this.read<Friendship>('get_friendship', { p_person: personId });
+  }
+  askFriend(personId: string) {
+    return this.write<Friendship>('ask_friend', { p_person: personId }, 'inbox', 'nearby', 'artist');
+  }
+  answerFriend(personId: string, yes: boolean) {
+    return this.write<void>('answer_friend', { p_person: personId, p_yes: yes }, 'inbox', 'nearby', 'artist');
+  }
+  endFriend(personId: string) {
+    return this.write<void>('end_friend', { p_person: personId }, 'inbox', 'nearby', 'artist');
+  }
+  getArtistFriends(artist: string) {
+    return this.read<ArtistFriend[]>('get_artist_friends', { p_artist: artist });
+  }
+
   // ---- songs and chats ----------------------------------------------------
 
   async sendSong(toId: string, track: Track, note?: string | null, reply?: ReplyTo): Promise<SendOutcome> {
@@ -357,8 +384,10 @@ export class CloudApi implements EarshotApi {
   getInbox() {
     return this.read<Inbox>('get_inbox');
   }
-  getInboxCount() {
-    return this.read<number>('get_inbox_count');
+  /** Friend requests are counted here, not by the server: apps from before friends would show a number with nothing behind it. */
+  async getInboxCount() {
+    const [songs, asks] = await Promise.all([this.read<number>('get_inbox_count'), this.getFriendAsks().catch(() => [])]);
+    return songs + asks.length;
   }
   getLink(personId: string) {
     return this.read<Link>('get_link', { p_person: personId });

@@ -37,6 +37,9 @@ import type {
   Inbox,
   Link,
   Invite,
+  Friend,
+  Friendship,
+  ArtistFriend,
   MapArea,
   RedeemResult,
   TasteMatch,
@@ -575,6 +578,24 @@ export class LocalApi implements EarshotApi, SimHost {
   }
   async findByHandle(): Promise<string | null> {
     return null; // room links need the backend
+  }
+  // friends need the backend too
+  async getFriends(): Promise<Friend[]> {
+    return [];
+  }
+  async getFriendAsks(): Promise<Person[]> {
+    return [];
+  }
+  async getFriendship(): Promise<Friendship> {
+    return 'none';
+  }
+  async askFriend(): Promise<Friendship> {
+    return 'none';
+  }
+  async answerFriend(): Promise<void> {}
+  async endFriend(): Promise<void> {}
+  async getArtistFriends(): Promise<ArtistFriend[]> {
+    return [];
   }
 
   async setSharing(on: boolean): Promise<void> {

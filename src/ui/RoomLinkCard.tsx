@@ -45,7 +45,7 @@ export function RoomLinkCard() {
         {link}
       </Txt>
       <Txt variant="body" style={{ marginTop: 8 }}>
-        Anyone on earshot who opens it lands in your room, and can send you a song from there, wherever they are.
+        Anyone on earshot who opens it lands in your room, and can send you a song from there, wherever they are. People can also look you up by your @handle to add you as a friend.
       </Txt>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 14 }}>
         <PosterButton label={busy ? 'one moment…' : on ? 'turn it off' : 'turn it on'} kind={on ? 'plain' : 'primary'} small disabled={busy} onPress={flip} />

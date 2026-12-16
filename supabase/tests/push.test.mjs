@@ -164,10 +164,10 @@ describe('guestbook notifications and notification settings', () => {
   test('each kind can be turned off on its own, and still shows in the app', async () => {
     const { api, anna, ben } = await twoPhones();
     await api.as(anna);
-    assert.deepEqual((await api.rpc('get_session')).notify, { songs: true, messages: true, guestbook: true, brackets: true, likes: true });
+    assert.deepEqual((await api.rpc('get_session')).notify, { songs: true, messages: true, guestbook: true, brackets: true, likes: true, friends: true });
     await api.rpc('set_notify', { p_kind: 'guestbook', p_on: false });
     await api.rpc('set_notify', { p_kind: 'songs', p_on: false });
-    assert.deepEqual((await api.rpc('get_session')).notify, { songs: false, messages: true, guestbook: false, brackets: true, likes: true });
+    assert.deepEqual((await api.rpc('get_session')).notify, { songs: false, messages: true, guestbook: false, brackets: true, likes: true, friends: true });
     assert.equal(await api.fails('set_notify', { p_kind: 'everything', p_on: false }), 'bad-kind');
 
     await api.as(ben);

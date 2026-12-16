@@ -67,6 +67,20 @@ export type Link =
   | { kind: 'incoming'; id: string }
   | { kind: 'chat'; id: string };
 
+/** Where friendship stands. 'asked': they asked you. A no still reads as 'sent' to whoever asked. */
+export type Friendship = 'none' | 'sent' | 'asked' | 'friends';
+
+/** One of your friends, with what they have on or last had on while sharing. Never where they are. */
+export type Friend = {
+  person: Person;
+  link: Link;
+  /** Null when they've played nothing lately while sharing, or hide it. */
+  song: Pick<Sighting, 'track' | 'status' | 'minutesAgo' | 'note' | 'saved'> | null;
+};
+
+/** A friend who plays an artist, and the song of theirs they've played most. */
+export type ArtistFriend = { person: Person; track: Track };
+
 export type ReplyTo = 'post' | 'guestbook';
 
 /** A song sent to someone as a hello. */
@@ -196,8 +210,8 @@ export type MapArea = {
   top: { track: Track; people: number } | null;
 };
 
-export type NotifyKind = 'songs' | 'messages' | 'guestbook' | 'brackets' | 'likes';
-export const NOTIFY_ALL_ON: Record<NotifyKind, boolean> = { songs: true, messages: true, guestbook: true, brackets: true, likes: true };
+export type NotifyKind = 'songs' | 'messages' | 'guestbook' | 'brackets' | 'likes' | 'friends';
+export const NOTIFY_ALL_ON: Record<NotifyKind, boolean> = { songs: true, messages: true, guestbook: true, brackets: true, likes: true, friends: true };
 
 // ---- rooms ----------------------------------------------------------------
 

@@ -104,7 +104,7 @@ export default function SetSong() {
 
             <Txt variant="small" tone="soft" style={{ marginTop: 14 }}>
               {session?.sharing
-                ? 'You’re on air, so people nearby will see this.'
+                ? 'You’re on air, so people nearby and your friends will see this.'
                 : 'You’re off air, so only you will see this until you turn sharing on.'}
             </Txt>
 

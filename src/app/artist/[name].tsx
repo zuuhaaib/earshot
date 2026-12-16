@@ -12,6 +12,7 @@ import { useLive, usePulse, useSession, type ThreadSummary } from '@/data';
 import { cities } from '@/data/areas';
 import { cityOf, countryOf, EVERYWHERE, isWide, scopeName, widerOf } from '@/data/places';
 import { colors, tilt } from '@/theme';
+import { ArtistFriends } from '@/ui/ArtistFriends';
 import { BackLink } from '@/ui/Field';
 import { Card, Heading, InkLink, Paper, PinBadge, PosterButton, Stamp, Tape, Txt } from '@/ui/print';
 import { Sleeve } from '@/ui/Sleeve';
@@ -110,6 +111,8 @@ export default function ArtistRoom() {
           <View style={{ position: 'absolute', left: -4, right: -6, bottom: 1, height: 12, backgroundColor: colors.highlighter }} />
           <Txt variant="titleSm">in {place}</Txt>
         </View>
+
+        <ArtistFriends artist={artist} />
 
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 16 }}>
           {scopes.map((s) => {

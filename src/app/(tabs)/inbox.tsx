@@ -7,6 +7,7 @@ import { useApi, useLive, usePulse, useSession, type ChatSummary, type SongReque
 import { outboxFor, useOutbox } from '@/data/outbox';
 import { colors, tilt } from '@/theme';
 import { Card, Heading, Holdable, Paper, PinBadge, PosterButton, Stamp, Tape, Txt } from '@/ui/print';
+import { FriendAsks } from '@/ui/FriendAsks';
 import { PushCard } from '@/ui/PushCard';
 import { Sheet, type SheetSpec } from '@/ui/Sheet';
 import { Sleeve } from '@/ui/Sleeve';
@@ -177,7 +178,8 @@ export default function InboxScreen() {
   const slip = useSlip();
   const { data: session } = useSession();
   const { data: inbox, reload } = useLive((a) => a.getInbox(), ['inbox', 'session']);
-  const refreshControl = usePull(reload);
+  const { data: asks = [], reload: reloadAsks } = useLive((a) => a.getFriendAsks(), ['inbox', 'session']);
+  const refreshControl = usePull(async () => (await Promise.all([reload(), reloadAsks()]))[0]);
   usePulse(15_000);
   // one sheet for the held chat; "delete" swaps it for the are-you-sure
   const [sheet, setSheet] = useState<SheetSpec | null>(null);
@@ -241,7 +243,7 @@ export default function InboxScreen() {
 
   if (!session?.me || !inbox) return <Paper><SkeletonScreen kind="inbox" back={false} /></Paper>;
   const meId = session.me.id;
-  const empty = !inbox.waiting.length && !inbox.chats.length && !inbox.sent.length;
+  const empty = !asks.length && !inbox.waiting.length && !inbox.chats.length && !inbox.sent.length;
 
   return (
     <Paper>
@@ -273,6 +275,8 @@ export default function InboxScreen() {
             <PosterButton label="see who’s nearby" onPress={() => router.navigate('/')} style={{ marginTop: 16, alignSelf: 'flex-start' }} />
           </Card>
         ) : null}
+
+        <FriendAsks asks={asks} />
 
         {inbox.waiting.length ? (
           <View style={{ marginTop: 24 }}>

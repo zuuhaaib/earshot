@@ -1,0 +1,189 @@
+// Friends: both have to agree, a no is silent, and friends only ever see what was played while sharing.
+//
+//   npm run test:server
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { freshDb, MIN, track } from './harness.mjs';
+
+const PG_NET = `
+  create schema if not exists net;
+  create table net.sent (body jsonb);
+  create function net.http_post(url text, body jsonb default '{}', params jsonb default '{}', headers jsonb default '{}', timeout_milliseconds integer default 5000)
+    returns bigint language plpgsql as $$ begin insert into net.sent values (body); return 1; end $$;
+`;
+
+async function two() {
+  const api = await freshDb({ seed: false });
+  await api.db.exec(PG_NET);
+  const anna = await api.signUp({ handle: 'anna', name: 'Anna Lee' });
+  await api.rpc('register_push_token', { p_token: 'ExponentPushToken[anna]' });
+  const ben = await api.signUp({ handle: 'ben', name: 'Ben Ito' });
+  await api.rpc('register_push_token', { p_token: 'ExponentPushToken[ben]' });
+  const call = async (who, fn, args) => (await api.as(who), api.rpc(fn, args));
+  return {
+    api, anna, ben, call,
+    ask: (a, b) => call(a, 'ask_friend', { p_person: b }),
+    end: (a, b) => call(a, 'end_friend', { p_person: b }),
+    stands: (a, b) => call(a, 'get_friendship', { p_person: b }),
+    asks: async (a) => (await call(a, 'get_friend_asks')).map((p) => p.id),
+    friends: (a) => call(a, 'get_friends'),
+    async pushes() {
+      const rows = (await api.db.query('select body from net.sent')).rows;
+      await api.db.exec('delete from net.sent');
+      return rows.flatMap((r) => r.body.map((m) => `${m.to} ${m.title}`));
+    },
+  };
+}
+const onAir = async (t, who) => {
+  await t.call(who, 'set_area', { p_area: 'to-downtown', p_source: 'gps' });
+  await t.api.rpc('set_sharing', { p_on: true });
+};
+const play = (t, who, song) => t.call(who, 'set_now_playing', { p_track: song, p_note: null });
+
+describe('asking', () => {
+  test('a yes makes you friends both ways, with one notification in all', async () => {
+    const t = await two();
+    assert.equal(await t.ask(t.anna, t.ben), 'sent');
+    assert.deepEqual([await t.stands(t.anna, t.ben), await t.stands(t.ben, t.anna)], ['sent', 'asked']);
+    assert.deepEqual(await t.asks(t.ben), [t.anna]);
+    assert.deepEqual(await t.friends(t.ben), [], 'not before the yes');
+    await t.call(t.ben, 'answer_friend', { p_person: t.anna, p_yes: true });
+    assert.deepEqual([await t.stands(t.anna, t.ben), await t.stands(t.ben, t.anna)], ['friends', 'friends']);
+    assert.deepEqual([(await t.friends(t.anna))[0].person.id, (await t.friends(t.ben))[0].person.id], [t.ben, t.anna]);
+    assert.deepEqual(await t.asks(t.ben), []);
+    assert.deepEqual(await t.pushes(), ['ExponentPushToken[ben] Anna Lee wants to be friends']);
+  });
+
+  test('a no is silent, and asking again never reaches them twice', async () => {
+    const t = await two();
+    await t.ask(t.anna, t.ben);
+    await t.pushes();
+    await t.api.notices();
+    await t.call(t.ben, 'answer_friend', { p_person: t.anna, p_yes: false });
+    assert.deepEqual(await t.api.notices(), [`person:${t.ben} inbox`], 'the asker hears nothing at all');
+    assert.equal(await t.stands(t.anna, t.ben), 'sent');
+    assert.equal(await t.stands(t.ben, t.anna), 'none');
+    await t.end(t.anna, t.ben);
+    assert.equal(await t.stands(t.anna, t.ben), 'none', 'taken back');
+    assert.equal(await t.ask(t.anna, t.ben), 'sent');
+    assert.deepEqual([await t.asks(t.ben), await t.pushes()], [[], []]);
+    // the one who said no can change their mind
+    assert.equal(await t.ask(t.ben, t.anna), 'friends');
+  });
+
+  test('taking it back and asking again brings it back without a second buzz', async () => {
+    const t = await two();
+    await t.ask(t.anna, t.ben);
+    await t.end(t.anna, t.ben);
+    assert.deepEqual(await t.asks(t.ben), []);
+    await t.api.as(t.ben);
+    assert.equal(await t.api.fails('answer_friend', { p_person: t.anna, p_yes: true }), 'not-waiting');
+    await t.ask(t.anna, t.ben);
+    assert.deepEqual(await t.asks(t.ben), [t.anna]);
+    assert.equal((await t.pushes()).length, 1);
+  });
+
+  test('both asking is a yes; nobody can say yes to their own', async () => {
+    const t = await two();
+    await t.ask(t.anna, t.ben);
+    assert.equal(await t.api.fails('answer_friend', { p_person: t.ben, p_yes: true }), 'not-waiting');
+    assert.equal(await t.ask(t.ben, t.anna), 'friends');
+    assert.equal(await t.api.fails('ask_friend', { p_person: t.ben }), 'self');
+    assert.equal(await t.api.fails('ask_friend', { p_person: 'nobody' }), 'unknown-person');
+  });
+
+  test('stopping being friends is quiet, and they can’t buzz you about it', async () => {
+    const t = await two();
+    await t.ask(t.anna, t.ben);
+    await t.ask(t.ben, t.anna);
+    await t.end(t.anna, t.ben);
+    assert.deepEqual([await t.friends(t.anna), await t.friends(t.ben)], [[], []]);
+    await t.pushes();
+    assert.equal(await t.ask(t.ben, t.anna), 'sent');
+    assert.deepEqual([await t.asks(t.anna), await t.pushes()], [[], []]);
+    await t.end(t.ben, t.anna);
+    assert.equal(await t.ask(t.anna, t.ben), 'sent', 'the one who left asks afresh');
+    assert.deepEqual([await t.asks(t.ben), await t.pushes()], [[t.anna], ['ExponentPushToken[ben] Anna Lee wants to be friends']]);
+  });
+
+  test('blocking ends it and stops more asking', async () => {
+    const t = await two();
+    await t.ask(t.anna, t.ben);
+    await t.ask(t.ben, t.anna);
+    await t.call(t.ben, 'block_person', { p_person: t.anna });
+    assert.deepEqual([await t.friends(t.anna), await t.stands(t.anna, t.ben)], [[], 'none']);
+    await t.api.as(t.anna);
+    assert.equal(await t.api.fails('ask_friend', { p_person: t.ben }), 'unknown-person');
+    await t.call(t.ben, 'unblock_person', { p_person: t.anna });
+    assert.equal(await t.stands(t.ben, t.anna), 'none', 'unblocking doesn’t bring it back');
+  });
+
+  test('twenty a day, and the notification can be turned off', async () => {
+    const t = await two();
+    await t.call(t.ben, 'set_notify', { p_kind: 'friends', p_on: false });
+    assert.equal((await t.api.rpc('get_session')).notify.friends, false);
+    await t.ask(t.anna, t.ben);
+    assert.deepEqual(await t.pushes(), []);
+    for (let i = 0; i < 19; i++) await t.ask(t.anna, await t.api.signUp());
+    const last = await t.api.signUp();
+    await t.api.as(t.anna);
+    assert.equal(await t.api.fails('ask_friend', { p_person: last }), 'too-many');
+    await t.api.clock.advance(24 * 60 * MIN + 1);
+    assert.equal(await t.ask(t.anna, last), 'sent');
+  });
+});
+
+describe('what friends see', () => {
+  const friendly = async () => {
+    const t = await two();
+    await t.ask(t.anna, t.ben);
+    await t.ask(t.ben, t.anna);
+    return { ...t, song: async () => (await t.friends(t.anna))[0].song };
+  };
+
+  test('what’s on while sharing, then the last one; never off-air songs, never a place', async () => {
+    const t = await friendly();
+    assert.equal(await t.song(), null);
+    await play(t, t.ben, track('private'));
+    assert.equal(await t.song(), null, 'off air');
+    await onAir(t, t.ben);
+    await play(t, t.ben, track('t1'));
+    const on = await t.song();
+    assert.deepEqual([on.track.id, on.status, on.minutesAgo], ['t1', 'playing', 0]);
+    assert.ok(!JSON.stringify(await t.friends(t.anna)).includes('downtown'));
+
+    await t.call(t.ben, 'set_sharing', { p_on: false });
+    await t.api.clock.advance(30 * MIN);
+    await play(t, t.ben, track('private2'));
+    const off = await t.song();
+    assert.deepEqual([off.track.id, off.status, off.minutesAgo], ['t1', 'played', 30]);
+  });
+
+  test('hiding recently played hides the last song too, but not what’s on air now', async () => {
+    const t = await friendly();
+    await onAir(t, t.ben);
+    await play(t, t.ben, track('t1', 'Big Thief'));
+    const { room } = await t.call(t.ben, 'get_room', { p_person: t.ben });
+    const sections = [...room.sections.filter((s) => s.kind !== 'recent'), { kind: 'recent', title: 'x', visibility: 'hidden', trackIds: [] }];
+    await t.api.rpc('save_room', { p_room: { ...room, sections }, p_tracks: [] });
+    assert.equal((await t.song()).status, 'playing');
+    assert.deepEqual(await t.call(t.anna, 'get_artist_friends', { p_artist: 'Big Thief' }), []);
+    await t.call(t.ben, 'set_now_playing', { p_track: null, p_note: null });
+    assert.equal(await t.song(), null);
+  });
+
+  test('an artist’s page names friends who played them while sharing, with their most played song', async () => {
+    const t = await friendly();
+    await play(t, t.ben, track('secret', 'Big Thief'));
+    assert.deepEqual(await t.call(t.anna, 'get_artist_friends', { p_artist: 'Big Thief' }), []);
+    await onAir(t, t.ben);
+    for (const id of ['a', 'b', 'a', 'other']) {
+      await t.api.clock.advance(MIN);
+      await play(t, t.ben, track(id, id === 'other' ? 'Someone Else' : 'Big Thief'));
+    }
+    const got = await t.call(t.anna, 'get_artist_friends', { p_artist: ' big thief' });
+    assert.deepEqual(got.map((f) => [f.person.id, f.track.id]), [[t.ben, 'a']]);
+    const stranger = await t.api.signUp();
+    assert.deepEqual(await t.call(stranger, 'get_artist_friends', { p_artist: 'Big Thief' }), []);
+  });
+});

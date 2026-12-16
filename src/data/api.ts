@@ -22,6 +22,9 @@ import type {
   Inbox,
   Link,
   Invite,
+  Friend,
+  Friendship,
+  ArtistFriend,
   MapArea,
   NewAccount,
   RedeemResult,
@@ -138,6 +141,21 @@ export interface EarshotApi {
    * Locally, this is what moves the simulation on.
    */
   refreshNearby(): Promise<void>;
+
+  // ---- friends (backend only) ------------------------------------------
+  /** Your friends, whoever has something on first. */
+  getFriends(): Promise<Friend[]>;
+  /** People who've asked to be your friend, latest first. */
+  getFriendAsks(): Promise<Person[]>;
+  getFriendship(personId: string): Promise<Friendship>;
+  /** Ask to be friends, or say yes if they've already asked you. Throws 'too-many' past the daily limit. */
+  askFriend(personId: string): Promise<Friendship>;
+  /** Say yes or no to someone who asked. They're never told about a no. */
+  answerFriend(personId: string, yes: boolean): Promise<void>;
+  /** Take back your ask, or stop being friends. They aren't told. */
+  endFriend(personId: string): Promise<void>;
+  /** Which of your friends have been playing an artist. */
+  getArtistFriends(artist: string): Promise<ArtistFriend[]>;
 
   // ---- sending songs and the chats that follow --------------------------
   /**
