@@ -73,6 +73,13 @@ export default function YouScreen() {
             <Txt variant="meta" tone="soft">
               @{me.handle}
             </Txt>
+            {onServer ? (
+              <InkLink
+                label="friends"
+                onPress={() => router.push('/friends' as Href)} // cast: as for settings, below
+                style={{ alignSelf: 'flex-start', marginTop: 6 }}
+              />
+            ) : null}
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
               <Stamp rotate={-2}>{`Home: ${me.homeCity}`}</Stamp>
               {me.seeded ? (
