@@ -127,7 +127,6 @@ export default function CityScreen() {
   const scopes = scopesFor(home);
   const trending = feed.data?.scope === scope ? feed.data.trending : [];
   const loading = feed.data?.scope !== scope;
-  const postsFirst = scope === EVERYWHERE; // the World board is for seeing people talk, so its chart goes underneath
 
   return (
     <Paper>
@@ -254,7 +253,7 @@ export default function CityScreen() {
               </Card>
             ) : null}
 
-            {postsFirst ? null : <Chart scope={scope} trending={trending} onOpen={openArtist} />}
+            <Chart scope={scope} trending={trending} onOpen={openArtist} />
 
             {posts.length ? <Heading style={{ marginTop: 30, marginBottom: 0 }}>pinned up lately</Heading> : null}
           </View>
@@ -276,14 +275,11 @@ export default function CityScreen() {
           )
         }
         ListFooterComponent={
-          <>
-            {posts.length ? (
-              <Txt variant="hand" tone="soft" center style={{ fontSize: 24, lineHeight: 26, paddingHorizontal: 20 }}>
-                that’s the bottom of the board. the rest got covered by gig posters.
-              </Txt>
-            ) : null}
-            {postsFirst ? <Chart scope={scope} trending={trending} onOpen={openArtist} /> : null}
-          </>
+          posts.length ? (
+            <Txt variant="hand" tone="soft" center style={{ fontSize: 24, lineHeight: 26, paddingHorizontal: 20 }}>
+              that’s the bottom of the board. the rest got covered by gig posters.
+            </Txt>
+          ) : undefined
         }
       />
     </Paper>
