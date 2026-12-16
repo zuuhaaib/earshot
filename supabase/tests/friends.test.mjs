@@ -205,3 +205,91 @@ describe('what friends see', () => {
     assert.deepEqual(await t.call(stranger, 'get_artist_friends', { p_artist: 'Big Thief' }), []);
   });
 });
+
+describe('hand-me-downs', () => {
+  const DAY = 24 * 60 * MIN;
+  const friendly = async () => {
+    const t = await two();
+    await t.ask(t.anna, t.ben);
+    await t.ask(t.ben, t.anna);
+    await onAir(t, t.ben);
+    const plays = async (who, artist, times) => {
+      for (let i = 0; i < times; i++) {
+        await t.api.clock.advance(MIN);
+        await play(t, who, track(`${artist}-${i % 2}`, artist));
+      }
+    };
+    const get = async (who = t.anna) => {
+      const h = await t.call(who, 'get_hand_me_downs');
+      return { pick: h.pick && [h.pick.track.artist, h.pick.person.id, h.pick.because], chart: h.chart.map((c) => [c.track.artist, c.friends, c.people.length]) };
+    };
+    return { ...t, plays, get };
+  };
+
+  test('the pick is something a friend keeps playing that you never have, from someone you share an artist with', async () => {
+    const t = await friendly();
+    await t.plays(t.ben, 'New To Anna', 5);
+    assert.equal((await t.get()).pick, null, 'nothing in common yet');
+    await t.plays(t.anna, 'Big Thief', 1);
+    await t.plays(t.ben, 'Big Thief', 9);
+    await t.plays(t.ben, 'Only Twice', 2);
+    assert.deepEqual((await t.get()).pick, ['New To Anna', t.ben, 'Big Thief']);
+  });
+
+  test('it stays for the week, even once you’ve played it, and never comes back', async () => {
+    const t = await friendly();
+    await t.plays(t.anna, 'Big Thief', 1);
+    await t.plays(t.ben, 'Big Thief', 3);
+    await t.plays(t.ben, 'First', 5);
+    assert.equal((await t.get()).pick[0], 'First');
+    await t.plays(t.anna, 'First', 1);
+    await t.plays(t.ben, 'Second', 12);
+    assert.equal((await t.get()).pick[0], 'First');
+    await t.api.clock.advance(7 * DAY);
+    assert.equal((await t.get()).pick[0], 'Second');
+    await t.api.clock.advance(7 * DAY);
+    assert.equal((await t.get()).pick, null);
+  });
+
+  test('saved artists aren’t picked; off-air songs, strangers and hidden listening never show', async () => {
+    const t = await friendly();
+    await t.plays(t.anna, 'Big Thief', 1);
+    await t.plays(t.ben, 'Big Thief', 1);
+    await t.plays(t.ben, 'Saved', 4);
+    await t.call(t.anna, 'toggle_save', { p_track: track('Saved-9', 'Saved'), p_saved: true });
+    await t.call(t.ben, 'set_sharing', { p_on: false });
+    await t.plays(t.ben, 'Private', 6);
+    assert.deepEqual(await t.get(), { pick: null, chart: [['Saved', 1, 1], ['Big Thief', 1, 1]] });
+    assert.deepEqual(await t.get(await t.api.signUp()), { pick: null, chart: [] });
+    await t.call(t.ben, 'set_sharing', { p_on: true });
+    await t.plays(t.ben, 'Shared', 4);
+    assert.equal((await t.get()).pick[0], 'Shared');
+    await t.api.db.query(`insert into app.rooms (user_id, doc, updated_at) values ($1, '{"sections":[{"kind":"recent","visibility":"hidden"}]}', 0)
+      on conflict (user_id) do update set doc = excluded.doc`, [t.ben]);
+    assert.deepEqual(await t.get(), { pick: null, chart: [] }, 'hidden later takes the pick away too');
+  });
+
+  test('stopping being friends takes the pick and the chart away', async () => {
+    const t = await friendly();
+    await t.plays(t.anna, 'Big Thief', 1);
+    await t.plays(t.ben, 'Big Thief', 1);
+    await t.plays(t.ben, 'New', 4);
+    assert.equal((await t.get()).pick[0], 'New');
+    await t.end(t.ben, t.anna);
+    assert.deepEqual(await t.get(), { pick: null, chart: [] });
+  });
+
+  test('the chart goes by how many friends, not who has something on repeat, and forgets after two weeks', async () => {
+    const t = await friendly();
+    const cat = await t.api.signUp({ handle: 'cat', name: 'Cat Roy' });
+    await t.ask(t.anna, cat);
+    await t.ask(cat, t.anna);
+    await onAir(t, cat);
+    await t.plays(t.ben, 'Looped', 30);
+    await t.plays(t.ben, 'Both', 1);
+    await t.plays(cat, 'Both', 1);
+    assert.deepEqual((await t.get()).chart, [['Both', 2, 2], ['Looped', 1, 1]]);
+    await t.api.clock.advance(15 * DAY);
+    assert.deepEqual((await t.get()).chart, []);
+  });
+});

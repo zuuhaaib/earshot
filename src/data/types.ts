@@ -81,6 +81,14 @@ export type Friend = {
 /** A friend who plays an artist, and the song of theirs they've played most. */
 export type ArtistFriend = { person: Person; track: Track };
 
+/** From your friends' listening: an artist picked for you this week, and the ones most of them have on. */
+export type HandMeDowns = {
+  /** `track` is the friend's most played by them; `because` is an artist you both play. */
+  pick: { track: Track; person: Person; because: string } | null;
+  /** Artists, top first. `people` is up to three of the `friends` who play them. */
+  chart: { track: Track; friends: number; people: Person[] }[];
+};
+
 export type ReplyTo = 'post' | 'guestbook';
 
 /** A song sent to someone as a hello. */

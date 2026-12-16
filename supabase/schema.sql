@@ -346,6 +346,18 @@ create table if not exists app.friends (
 create unique index if not exists friends_by_pair on app.friends (least(from_id, to_id), greatest(from_id, to_id));
 create index if not exists friends_by_to on app.friends (to_id);
 
+-- Hand-me-downs: the artist picked for someone from a friend's listening, one a week. Kept so the pick stays put for the
+-- week, and so the same artist is never handed to them twice.
+create table if not exists app.hand_me_downs (
+  user_id text not null references app.profiles (id) on delete cascade,
+  artist text not null,                                  -- lower case
+  friend_id text not null references app.profiles (id) on delete cascade,
+  track_id text not null references app.tracks (id),
+  because text not null,                                 -- an artist you both play
+  picked_at bigint not null,
+  primary key (user_id, artist)
+);
+
 create table if not exists app.reports (
   id bigint generated always as identity primary key,
   reporter_id text references app.profiles (id) on delete set null,
@@ -457,7 +469,7 @@ create index if not exists bracket_talk_by_bracket on app.bracket_talk (bracket_
 do $$
 declare t text;
 begin
-  foreach t in array array['profiles','tracks','plays','saves','requests','messages','chat_reads','rooms','posts','threads','replies','presence','tastes','openers','sim_state','blocks','reports','chat_hides','push_tokens','song_matches','area_moves','waitlist','chat_mutes','config','invites','invite_tries','brackets','bracket_noms','bracket_backers','bracket_entries','bracket_matchups','bracket_votes','bracket_talk','post_likes','message_reactions','friends']
+  foreach t in array array['profiles','tracks','plays','saves','requests','messages','chat_reads','rooms','posts','threads','replies','presence','tastes','openers','sim_state','blocks','reports','chat_hides','push_tokens','song_matches','area_moves','waitlist','chat_mutes','config','invites','invite_tries','brackets','bracket_noms','bracket_backers','bracket_entries','bracket_matchups','bracket_votes','bracket_talk','post_likes','message_reactions','friends','hand_me_downs']
   loop
     execute format('alter table app.%I enable row level security', t);
   end loop;
@@ -3442,6 +3454,69 @@ begin
   return null;
 end $$;
 create or replace trigger push_friend after insert or update on app.friends for each row execute function app.push_on_friend();
+
+-- ---- hand-me-downs ----------------------------------------------------------
+
+-- What someone's friends have played while sharing since a moment, leaving out anyone who hides their recently played.
+create or replace function app.friend_plays(v text, since bigint) returns table (user_id text, track_id text, artist text)
+language sql stable set search_path = '' as $$
+  select pl.user_id, pl.track_id, lower(t.artist)
+  from (select f.id from app.friends_of(v) f(id) where app.shows_recent(f.id)) fr
+  join app.plays pl on pl.user_id = fr.id
+  join app.tracks t on t.id = pl.track_id
+  where (pl.on_air or pl.area_id is not null) and pl.started_at > since
+$$;
+
+-- For the You page: one artist a week that a friend keeps playing and you never have, and the five artists most of your
+-- friends have had on in the last two weeks.
+--   pick: they've played it 3+ times in two weeks, and you share at least one other artist. Closer taste and more plays win.
+--   chart: by how many friends, then by plays, counting at most 10 from each so nobody's loop takes over.
+create or replace function public.get_hand_me_downs() returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); at bigint := app.now_ms(); fortnight bigint := at - 14 * 86400000::bigint;
+  week bigint := at - 7 * 86400000::bigint; mine text[]; known text[]; pick app.hand_me_downs; chart jsonb;
+begin
+  select coalesce(jsonb_agg(jsonb_build_object('track', app.track_by_id(c.top), 'friends', c.friends,
+      'people', (select jsonb_agg(app.person_by_id(x.id) order by x.i) from unnest(c.who[1:3]) with ordinality x(id, i)))
+      order by c.friends desc, c.n desc, c.artist), '[]'::jsonb)
+    into chart
+  from (
+    select a.artist, count(*)::integer as friends, sum(least(a.n, 10)) as n,
+      array_agg(a.user_id order by a.n desc, a.user_id) as who, (array_agg(a.top order by a.n desc, a.user_id))[1] as top
+    from (select fp.artist, fp.user_id, count(*) as n, mode() within group (order by fp.track_id) as top
+          from app.friend_plays(v, fortnight) fp group by fp.artist, fp.user_id) a
+    group by a.artist order by friends desc, n desc, a.artist limit 5) c;
+
+  -- opening the page twice at once shouldn't make two picks
+  perform pg_advisory_xact_lock(hashtextextended('hand-me-downs:' || v, 0));
+  select h.* into pick from app.hand_me_downs h
+    where h.user_id = v and h.picked_at > week
+      and h.friend_id in (select app.friends_of(v)) and app.shows_recent(h.friend_id) -- still friends, still showing
+    order by h.picked_at desc limit 1;
+  if pick.user_id is null and chart <> '[]'::jsonb then
+    mine := array(select distinct lower(t.artist) from app.plays pl join app.tracks t on t.id = pl.track_id where pl.user_id = v
+      union select lower(x) from app.profiles p, unnest(p.lastfm_top || p.lastfm_top_all) x where p.id = v);
+    known := mine || array(select lower(t.artist) from app.saves s join app.tracks t on t.id = s.track_id where s.user_id = v
+      union select lower(t.artist) from app.shown_tracks(v) s join app.tracks t on t.id = s
+      union select h.artist from app.hand_me_downs h where h.user_id = v);
+    insert into app.hand_me_downs (user_id, artist, friend_id, track_id, because, picked_at)
+    select v, c.artist, c.user_id, c.top, b.because, at
+    from (select fp.user_id, fp.artist, count(*) as n, mode() within group (order by fp.track_id) as top
+          from app.friend_plays(v, fortnight) fp
+          where fp.artist <> '' and fp.artist <> all (known) group by fp.user_id, fp.artist having count(*) >= 3) c
+    join (select a.user_id, count(*) filter (where a.both)::numeric / count(*) as close,
+            (array_agg(a.name order by a.n desc, a.name) filter (where a.both))[1] as because
+          from (select fp.user_id, count(*) as n, max(t.artist) as name, fp.artist = any (mine) as both
+                from app.friend_plays(v, at - 90 * 86400000::bigint) fp join app.tracks t on t.id = fp.track_id
+                where fp.artist <> '' group by fp.user_id, fp.artist) a
+          group by a.user_id) b on b.user_id = c.user_id and b.because is not null
+    order by least(c.n, 20) * sqrt(b.close) desc, c.n desc, c.artist, c.user_id limit 1
+    returning * into pick;
+  end if;
+
+  return jsonb_build_object('chart', chart, 'pick', case when pick.user_id is not null then jsonb_build_object(
+    'track', app.track_by_id(pick.track_id), 'person', app.person_by_id(pick.friend_id), 'because', pick.because) end);
+end $$;
 
 revoke execute on all functions in schema public from public, anon;
 revoke execute on all functions in schema app from public, anon, authenticated;

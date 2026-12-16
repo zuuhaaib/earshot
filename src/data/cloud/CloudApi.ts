@@ -30,6 +30,7 @@ import type {
   Friend,
   Friendship,
   ArtistFriend,
+  HandMeDowns,
   MapArea,
   RedeemResult,
   TasteMatch,
@@ -364,6 +365,9 @@ export class CloudApi implements EarshotApi {
   }
   getArtistFriends(artist: string) {
     return this.read<ArtistFriend[]>('get_artist_friends', { p_artist: artist });
+  }
+  getHandMeDowns() {
+    return this.read<HandMeDowns>('get_hand_me_downs');
   }
 
   // ---- songs and chats ----------------------------------------------------

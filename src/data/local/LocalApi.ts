@@ -40,6 +40,7 @@ import type {
   Friend,
   Friendship,
   ArtistFriend,
+  HandMeDowns,
   MapArea,
   RedeemResult,
   TasteMatch,
@@ -596,6 +597,9 @@ export class LocalApi implements EarshotApi, SimHost {
   async endFriend(): Promise<void> {}
   async getArtistFriends(): Promise<ArtistFriend[]> {
     return [];
+  }
+  async getHandMeDowns(): Promise<HandMeDowns> {
+    return { pick: null, chart: [] };
   }
 
   async setSharing(on: boolean): Promise<void> {

@@ -25,6 +25,7 @@ import type {
   Friend,
   Friendship,
   ArtistFriend,
+  HandMeDowns,
   MapArea,
   NewAccount,
   RedeemResult,
@@ -156,6 +157,8 @@ export interface EarshotApi {
   endFriend(personId: string): Promise<void>;
   /** Which of your friends have been playing an artist. */
   getArtistFriends(artist: string): Promise<ArtistFriend[]>;
+  /** This week's pick from a friend, and what your friends are playing most. */
+  getHandMeDowns(): Promise<HandMeDowns>;
 
   // ---- sending songs and the chats that follow --------------------------
   /**

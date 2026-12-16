@@ -8,6 +8,7 @@ import { useLastfm } from '@/lastfm/sync';
 import type { Track } from '@/music';
 import { colors, tilt } from '@/theme';
 import { TrackRow } from '@/ui/Field';
+import { HandMeDowns } from '@/ui/HandMeDowns';
 import { PhoneImportCard } from '@/ui/PhoneImportCard';
 import { Card, Heading, InkLink, Paper, PinBadge, PosterButton, Stamp, Txt } from '@/ui/print';
 import { useSlip } from '@/ui/Slip';
@@ -147,6 +148,8 @@ export default function YouScreen() {
             />
           </Card>
         ) : null}
+
+        <HandMeDowns scope={me.homeCity} />
 
         <Heading style={{ marginTop: 34 }}>your crate</Heading>
         {crate?.length ? (
