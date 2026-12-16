@@ -9,11 +9,12 @@
  */
 import * as Location from 'expo-location';
 import { areaFromCoords, gtaArea, namedArea } from './areas';
-import { homeKey, placeNames } from './places';
+import { COUNTRIES, homeKey, placeNames } from './places';
+import { placeNamesAt } from './placeNamesAt';
 import type { Area } from './types';
 
 export type LocateResult = { ok: true; area: Area } | { ok: false; reason: 'denied' | 'off' | 'unavailable' };
-export type HomeResult = { ok: true; home: string } | { ok: false; reason: 'denied' | 'off' | 'unavailable' | 'elsewhere' };
+export type HomeResult = { ok: true; home: string } | { ok: false; reason: 'denied' | 'off' | 'unavailable' | 'elsewhere' | 'unnamed' };
 
 const timeout = <T,>(ms: number) => new Promise<T>((_, reject) => setTimeout(() => reject(new Error('timeout')), ms));
 
@@ -35,8 +36,13 @@ async function read(): Promise<Area> {
   const gta = gtaArea(at.latitude, at.longitude);
   if (gta) return gta;
   const p = await placeAt(at);
-  const names = p && placeNames(p);
-  const named = p && names && namedArea(p.isoCountryCode, names.region?.abbr ?? p.region, names.city, p.district);
+  if (!p) return areaFromCoords(at.latitude, at.longitude);
+  // swapped for a city earshot knows, the neighbourhood's name would be in the other language still, so it's left off
+  const said = placeNames(p);
+  const known = placeNamesAt(p, at.latitude, at.longitude);
+  const swapped = !!known.city && known.city !== said.city;
+  const names = swapped ? known : said;
+  const named = namedArea(p.isoCountryCode, names.region?.abbr ?? p.region, names.city, swapped ? null : p.district);
   return named ?? areaFromCoords(at.latitude, at.longitude);
 }
 
@@ -52,9 +58,11 @@ export async function locateHome(): Promise<HomeResult> {
   try {
     const no = await allowed(true);
     if (no) return { ok: false, reason: no };
-    const p = await placeAt(await coords());
+    const at = await coords();
+    const p = await placeAt(at);
     if (!p) return { ok: false, reason: 'unavailable' };
-    const { region, city } = placeNames(p);
+    const { region, city } = placeNamesAt(p, at.latitude, at.longitude);
+    if (!city && placeNames(p).city && COUNTRIES.some((c) => c.code === p.isoCountryCode?.toUpperCase())) return { ok: false, reason: 'unnamed' };
     if (!city || !region) return { ok: false, reason: 'elsewhere' };
     return { ok: true, home: homeKey(city, region.name) };
   } catch {

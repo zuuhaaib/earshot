@@ -66,6 +66,7 @@ export default function RootLayout() {
                 <Stack.Screen name="welcome" options={{ animation: 'fade' }} />
                 <Stack.Screen name="room/[id]" options={{ animation: 'slide_from_right' }} />
                 <Stack.Screen name="add-friend" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="friend-asks" options={{ animation: 'slide_from_right' }} />
                 <Stack.Screen name="settings" options={{ animation: 'slide_from_right' }} />
                 <Stack.Screen name="place" options={{ presentation: 'modal' }} />
                 <Stack.Screen name="link-lastfm" options={{ presentation: 'modal' }} />

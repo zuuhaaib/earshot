@@ -86,7 +86,7 @@ export function areaById(id: string): Area {
   return { id, name: 'Somewhere off our map', city: null };
 }
 
-function km(lat1: number, lng1: number, lat2: number, lng2: number) {
+export function km(lat1: number, lng1: number, lat2: number, lng2: number) {
   const rad = Math.PI / 180;
   const x = (lng2 - lng1) * rad * Math.cos(((lat1 + lat2) / 2) * rad);
   const y = (lat2 - lat1) * rad;

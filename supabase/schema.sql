@@ -69,6 +69,8 @@ alter table app.profiles add column if not exists notify_guestbook boolean not n
 alter table app.profiles add column if not exists notify_brackets boolean not null default true;
 alter table app.profiles add column if not exists notify_likes boolean not null default true;
 alter table app.profiles add column if not exists notify_friends boolean not null default true;
+-- When they were last notified about a friend request, so a popular person isn't buzzed for every one.
+alter table app.profiles add column if not exists friends_told_at bigint not null default 0;
 -- Whether earshot.lol/@yourhandle finds your room. Off until you turn it on.
 alter table app.profiles add column if not exists findable boolean not null default false;
 -- Last.fm, followed by the server so your song keeps up while the app is closed: the
@@ -3357,11 +3359,14 @@ begin
 end $$;
 
 -- People who've asked to be your friend, latest first.
+-- shortcut: the latest 200, and answering some brings up the rest. Page it if anyone ever gets near that.
 create or replace function public.get_friend_asks() returns jsonb
 language sql stable security definer set search_path = '' as $$
-  select coalesce(jsonb_agg(app.person_json(p) order by f.created_at desc), '[]'::jsonb)
-  from app.friends f join app.profiles p on p.id = f.from_id
-  where f.to_id = app.me() and f.status = 'pending' and not f.withdrawn and not app.blocked(f.to_id, f.from_id)
+  select coalesce(jsonb_agg(x.person order by x.created_at desc), '[]'::jsonb) from (
+    select app.person_json(p) as person, f.created_at
+    from app.friends f join app.profiles p on p.id = f.from_id
+    where f.to_id = app.me() and f.status = 'pending' and not f.withdrawn and not app.blocked(f.to_id, f.from_id)
+    order by f.created_at desc limit 200) x
 $$;
 
 -- Your friends, whoever has something on first, then by when they last did. The song is what they have on while sharing,
@@ -3419,15 +3424,21 @@ begin
 end $$;
 create or replace trigger tell_friend after insert or update on app.friends for each row execute function app.on_friend();
 
+-- One notification every three hours at most, however many people ask. It covers everyone who's asked since the last one.
 create or replace function app.push_on_friend() returns trigger
 language plpgsql security definer set search_path = '' as $$
-declare sender text;
+declare sender text; at bigint := app.now_ms(); told bigint; n integer;
 begin
   if new.status <> 'pending' or new.withdrawn then return null; end if;
   if tg_op = 'UPDATE' and new.from_id = old.from_id then return null; end if; -- taken back and asked again: they've heard
-  if not (select notify_friends from app.profiles where id = new.to_id) then return null; end if;
+  select friends_told_at into told from app.profiles where id = new.to_id and notify_friends;
+  update app.profiles set friends_told_at = at where id = new.to_id and notify_friends and friends_told_at <= at - 10800000;
+  if not found then return null; end if; -- turned off, or told lately
+  select count(*)::integer into n from app.friends
+    where to_id = new.to_id and status = 'pending' and not withdrawn and created_at > told;
   select name into sender from app.profiles where id = new.from_id;
-  perform app.push(new.to_id, coalesce(sender, 'Someone') || ' wants to be friends', 'Yes, or let it pass.', '/inbox');
+  perform app.push(new.to_id, case when n > 1 then n || ' people want' else coalesce(sender, 'Someone') || ' wants' end || ' to be friends',
+    'Yes, or let it pass.', '/inbox');
   return null;
 end $$;
 create or replace trigger push_friend after insert or update on app.friends for each row execute function app.push_on_friend();

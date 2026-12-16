@@ -14,6 +14,7 @@ const WHY_NOT: Record<string, string> = {
   denied: 'Location is off for earshot. Pick from the list instead, or allow it in Settings.',
   off: 'Location services are off on this phone. Pick from the list instead.',
   elsewhere: 'Earshot isn’t in this country yet, so pick from the list.',
+  unnamed: 'Your phone names this place in another language, so pick your city from the list.',
   unavailable: 'Couldn’t tell where you are just now. Pick from the list instead.',
 };
 

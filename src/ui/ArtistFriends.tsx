@@ -4,8 +4,8 @@ import { Pressable, View } from 'react-native';
 import { router } from 'expo-router';
 import { useLive } from '@/data';
 import { friendsLine } from '@/data/friendsLine';
-import { tilt } from '@/theme';
-import { Card, PinBadge, Txt } from './print';
+import { BadgeStack } from './BadgeStack';
+import { Card, Txt } from './print';
 import { DashedRule } from './SongCard';
 
 export function ArtistFriends({ artist }: { artist: string }) {
@@ -23,13 +23,7 @@ export function ArtistFriends({ artist }: { artist: string }) {
         accessibilityState={{ expanded: open }}
         style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 }}
       >
-        <View style={{ flexDirection: 'row' }}>
-          {friends.slice(0, 3).map((f, i) => (
-            <View key={f.person.id} style={{ marginLeft: i ? -12 : 0 }}>
-              <PinBadge label={f.person.badge} color={f.person.badgeColor} size={34} rotate={tilt(f.person.id, 9)} />
-            </View>
-          ))}
-        </View>
+        <BadgeStack people={friends.map((f) => f.person)} />
         <Txt variant="titleSm" style={{ flex: 1 }}>
           {line}
         </Txt>

@@ -154,6 +154,8 @@ export const findRegion = (s: string | null | undefined, country?: string | null
 /** A city as the lists spell it, from what a phone said ("Munich" → "München", "cork city" → "Cork"); otherwise as said. */
 export const cityName = (said: string, region: string) => {
   const listed = citiesIn(region);
+  // a city named like its region ('Dubai', 'Berlin') goes by the region's other names too
+  if (listed.includes(region) && ALSO[region]?.some((a) => plain(a) === plain(said))) return region;
   return listed.find((c) => plain(c) === plain(said)) ?? (listed.includes(CITY_ALSO[said]) ? CITY_ALSO[said] : said);
 };
 
@@ -164,7 +166,7 @@ export const cityName = (said: string, region: string) => {
 export function placeNames(p: { isoCountryCode?: string | null; region?: string | null; city?: string | null }) {
   const region = findRegion(p.region, p.isoCountryCode);
   const only = region && regionsIn(region.country).length === 1 ? citiesIn(region.name)[0] : null;
-  const said = p.city?.trim() || only;
+  const said = only ?? p.city?.trim();
   return { region, city: said ? (region ? cityName(said, region.name) : said) : null };
 }
 

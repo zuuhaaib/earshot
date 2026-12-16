@@ -1,19 +1,25 @@
-/** In the inbox: people who want to be friends, waiting for a yes or a quiet no. */
+/** People who want to be friends, waiting for a yes or a quiet no: in the inbox, or on their own page once there are a few. */
 import React, { useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useApi, type Person } from '@/data';
+import { someNames } from '@/data/friendsLine';
 import { tilt } from '@/theme';
+import { BadgeStack } from './BadgeStack';
 import { Card, Heading, PinBadge, PosterButton, Txt } from './print';
 import { useSlip } from './Slip';
 
-export function FriendAsks({ asks }: { asks: Person[] }) {
+export const FRIENDS_MEANS = 'Friends see what each other plays while sharing, wherever they are. Never where. Say no and they’re never told.';
+
+/** This many or more fold into one card, so they can't bury your songs and chats. */
+const FOLD = 3;
+
+/** Answer people one at a time. `busy` is who's being answered. */
+export function useAnswerFriend() {
   const api = useApi();
   const slip = useSlip();
   const [busy, setBusy] = useState<string | null>(null);
-  if (!asks.length) return null;
-
   const answer = async (p: Person, yes: boolean) => {
     const first = p.name.split(' ')[0];
     setBusy(p.id);
@@ -27,6 +33,32 @@ export function FriendAsks({ asks }: { asks: Person[] }) {
       setBusy(null);
     }
   };
+  return { answer, busy };
+}
+
+export function FriendAsks({ asks }: { asks: Person[] }) {
+  const { answer, busy } = useAnswerFriend();
+  if (!asks.length) return null;
+
+  if (asks.length >= FOLD) {
+    const line = `${someNames(asks.map((p) => p.name))} want to be friends`;
+    return (
+      <Pressable
+        onPress={() => router.push('/friend-asks' as Href)} // cast: the typed route list only learns about new screens when the dev server next runs
+        accessibilityRole="button"
+        accessibilityLabel={line}
+        style={{ marginTop: 24 }}
+      >
+        <Card rotate={-0.5} shadow={4} innerStyle={{ padding: 12, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <BadgeStack people={asks} />
+          <Txt variant="titleSm" style={{ flex: 1 }}>
+            {line}
+          </Txt>
+          <Txt variant="title">→</Txt>
+        </Card>
+      </Pressable>
+    );
+  }
 
   return (
     <View style={{ marginTop: 24 }}>
@@ -58,7 +90,7 @@ export function FriendAsks({ asks }: { asks: Person[] }) {
         ))}
       </View>
       <Txt variant="small" tone="soft" style={{ marginTop: 12 }}>
-        Friends see what each other plays while sharing, wherever they are. Never where. Say no and they’re never told.
+        {FRIENDS_MEANS}
       </Txt>
     </View>
   );

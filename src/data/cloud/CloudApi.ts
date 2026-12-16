@@ -384,10 +384,13 @@ export class CloudApi implements EarshotApi {
   getInbox() {
     return this.read<Inbox>('get_inbox');
   }
-  /** Friend requests are counted here, not by the server: apps from before friends would show a number with nothing behind it. */
+  /**
+   * Friend requests count as one however many there are, so new messages still show. Added here, not by the server: apps
+   * from before friends would show a number with nothing behind it.
+   */
   async getInboxCount() {
     const [songs, asks] = await Promise.all([this.read<number>('get_inbox_count'), this.getFriendAsks().catch(() => [])]);
-    return songs + asks.length;
+    return songs + (asks.length ? 1 : 0);
   }
   getLink(personId: string) {
     return this.read<Link>('get_link', { p_person: personId });

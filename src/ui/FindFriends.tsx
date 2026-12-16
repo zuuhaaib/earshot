@@ -2,16 +2,27 @@
 import React, { useState } from 'react';
 import { Share } from 'react-native';
 import { router } from 'expo-router';
-import { useSession } from '@/data';
+import { useApi, useSession } from '@/data';
 import { roomLink } from '@/data/links';
 import { Field } from './Field';
 import { Card, InkLink, PosterButton, Txt } from './print';
+import { useSlip } from './Slip';
 
 export function FindFriends({ none = false }: { none?: boolean }) {
+  const api = useApi();
+  const slip = useSlip();
   const { data: session } = useSession();
   const [typed, setTyped] = useState('');
   const handle = typed.trim().replace(/^@/, '').toLowerCase();
   const find = () => handle && router.push({ pathname: '/u/[handle]', params: { handle } });
+  const turnOn = async () => {
+    try {
+      await api.setFindable(true);
+      slip('On. You can turn it off in settings.');
+    } catch {
+      slip('That didn’t save. Try again.');
+    }
+  };
   if (!session?.me) return null;
   const { findable, me } = session;
 
@@ -45,7 +56,7 @@ export function FindFriends({ none = false }: { none?: boolean }) {
       {findable ? (
         <InkLink label="send a friend your link" onPress={() => Share.share({ message: roomLink(me.handle) }).catch(() => {})} style={{ alignSelf: 'flex-start' }} />
       ) : (
-        <InkLink label="turn mine on" onPress={() => router.push('/settings')} style={{ alignSelf: 'flex-start' }} />
+        <InkLink label="turn mine on" onPress={turnOn} style={{ alignSelf: 'flex-start' }} />
       )}
     </Card>
   );

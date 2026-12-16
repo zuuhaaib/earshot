@@ -300,10 +300,21 @@ export const WORLD: WorldCountry[] = [
 ];
 
 /**
- * What an English-language phone calls a city that the lists above give in the local language. Without these, the
+ * What a phone in another language calls a city on the lists: English names for the ones given in the local language, then
+ * Spanish, French and Portuguese names for English ones. Without these, the
  * same street would get two ids, and someone at home in "Munich" would never see the "München" spots.
  */
 export const CITY_ALSO: Record<string, string> = {
+  'Nueva York': 'New York',
+  'Nova York': 'New York',
+  'Nova Iorque': 'New York',
+  Filadelfia: 'Philadelphia',
+  Philadelphie: 'Philadelphia',
+  'Nueva Orleans': 'New Orleans',
+  'La Nouvelle-Orléans': 'New Orleans',
+  Londres: 'London',
+  Edimburgo: 'Edinburgh',
+  Édimbourg: 'Edinburgh',
   Munich: 'München',
   Nuremberg: 'Nürnberg',
   Cologne: 'Köln',

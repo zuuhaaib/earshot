@@ -102,6 +102,7 @@ describe('asking', () => {
     assert.equal(await t.ask(t.ben, t.anna), 'sent');
     assert.deepEqual([await t.asks(t.anna), await t.pushes()], [[], []]);
     await t.end(t.ben, t.anna);
+    await t.api.clock.advance(180 * MIN);
     assert.equal(await t.ask(t.anna, t.ben), 'sent', 'the one who left asks afresh');
     assert.deepEqual([await t.asks(t.ben), await t.pushes()], [[t.anna], ['ExponentPushToken[ben] Anna Lee wants to be friends']]);
   });
@@ -116,6 +117,23 @@ describe('asking', () => {
     assert.equal(await t.api.fails('ask_friend', { p_person: t.ben }), 'unknown-person');
     await t.call(t.ben, 'unblock_person', { p_person: t.anna });
     assert.equal(await t.stands(t.ben, t.anna), 'none', 'unblocking doesn’t bring it back');
+  });
+
+  test('a popular person hears about the first, then everyone since in one go, at most every three hours', async () => {
+    const t = await two();
+    const crowd = async (n) => {
+      for (let i = 0; i < n; i++) {
+        await t.api.clock.advance(1000);
+        await t.ask(await t.api.signUp(), t.ben);
+      }
+    };
+    await t.ask(t.anna, t.ben);
+    await crowd(5);
+    assert.deepEqual(await t.pushes(), ['ExponentPushToken[ben] Anna Lee wants to be friends']);
+    await t.api.clock.advance(180 * MIN);
+    await crowd(3);
+    assert.deepEqual(await t.pushes(), ['ExponentPushToken[ben] 6 people want to be friends'], 'five that waited, and the one that set it off');
+    assert.equal((await t.asks(t.ben)).length, 9, 'all of them are in the inbox');
   });
 
   test('twenty a day, and the notification can be turned off', async () => {
