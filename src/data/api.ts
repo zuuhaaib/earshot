@@ -11,6 +11,7 @@ import type {
   Bracket,
   Brackets,
   TalkComment,
+  PostTalk,
   NominateResult,
   VoteResult,
   ArtistPick,
@@ -235,7 +236,11 @@ export interface EarshotApi {
   getNominationTalk(bracketId: string): Promise<TalkComment[]>;
   /** Comment on the nominations, or reply to a comment there. Throws 'too-many' past the daily limit, 'closed' once it's drawn. */
   talkOnNominations(bracketId: string, body: string, parentId: string | null): Promise<void>;
-  /** Delete one of your own comments or replies under a matchup. A comment takes its replies with it. */
+  /** A city post and the comments under it, oldest first. Throws 'no-such-post' once it's gone, or either of you blocked the other. */
+  getPostTalk(postId: string): Promise<PostTalk>;
+  /** Comment on a city post, or reply to a comment there. Throws 'too-many' past the daily limit. */
+  talkOnPost(postId: string, body: string, parentId: string | null): Promise<void>;
+  /** Delete one of your own comments or replies under a matchup or a post. A comment takes its replies with it. */
   deleteTalk(id: string): Promise<void>;
 
   // ---- artists' local rooms -------------------------------------------

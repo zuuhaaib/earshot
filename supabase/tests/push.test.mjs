@@ -248,6 +248,55 @@ describe('likes on city posts', () => {
   });
 });
 
+describe('comments on city posts', () => {
+  test('comments and replies (one level), a count on the post, a buzz for the author and for whoever is replied to', async () => {
+    const { api, anna, ben } = await twoPhones();
+    await api.as(anna);
+    const id = await api.rpc('post_to_city', { p_track: track('t1', 'Big Thief', 'Not'), p_note: 'loud' });
+    const other = await api.rpc('post_to_city', { p_track: track('t2'), p_note: 'quiet' });
+    const talk = async () => (await api.rpc('get_post_talk', { p_post: id })).comments.map((c) => [c.body, c.replies.map((r) => r.body)]);
+    const count = async () => (await api.rpc('get_city_feed', { p_scope: 'Toronto' })).posts.find((p) => p.id === String(id)).comments;
+    await pushes(api);
+
+    await api.as(ben);
+    await api.rpc('talk_on_post', { p_post: id, p_body: '  this song  ', p_parent: null });
+    assert.deepEqual(await pushes(api), [[TOKEN_A, 'Ben Ito commented on your post', 'this song', `/comments/${id}`]]);
+    const got = await api.rpc('get_post_talk', { p_post: id });
+    assert.deepEqual([got.post.note, got.post.mine, got.post.track.title], ['loud', false, 'Not']);
+    const c = got.comments[0];
+
+    await api.as(anna);
+    await api.rpc('talk_on_post', { p_post: id, p_body: 'right?', p_parent: c.id });
+    assert.deepEqual(await pushes(api), [[TOKEN_B, 'Anna Lee replied to you', 'right?', `/comments/${id}`]]);
+    const reply = (await api.rpc('get_post_talk', { p_post: id })).comments[0].replies[0];
+    await api.as(ben);
+    await api.rpc('talk_on_post', { p_post: id, p_body: '@Anna yes', p_parent: reply.id });
+    assert.deepEqual(await pushes(api), [], 'his own comment: nobody to tell');
+    assert.deepEqual(await talk(), [['this song', ['right?', '@Anna yes']]], 'a reply to a reply goes under the same comment');
+    assert.equal(await count(), 3);
+    assert.equal(await api.fails('talk_on_post', { p_post: other, p_body: 'wrong place', p_parent: c.id }), 'comment-gone');
+    assert.equal(await api.fails('talk_on_post', { p_post: 999, p_body: 'hi', p_parent: null }), 'no-such-post');
+
+    // taking back your own reply
+    await api.rpc('delete_talk', { p_id: (await api.rpc('get_post_talk', { p_post: id })).comments[0].replies[1].id });
+    assert.deepEqual(await talk(), [['this song', ['right?']]]);
+
+    // blocked: no comments either way, and the post is gone for them
+    await api.as(anna);
+    await api.rpc('block_person', { p_person: ben });
+
+    assert.deepEqual((await api.rpc('get_post_talk', { p_post: id })).comments, []);
+    await api.as(ben);
+    assert.equal(await api.fails('get_post_talk', { p_post: id }), 'no-such-post');
+    assert.equal(await api.fails('talk_on_post', { p_post: id, p_body: 'hi', p_parent: null }), 'no-such-post');
+
+    // taking the post down takes its comments with it
+    await api.as(anna);
+    await api.rpc('remove_post', { p_post: id });
+    assert.equal((await api.db.query('select count(*)::int as n from app.bracket_talk where post_id is not null')).rows[0].n, 0);
+  });
+});
+
 describe('bracket notifications', () => {
   test('your nomination made it, how your pick did, and replies to you; on time, never a pile, and they can be turned off', async () => {
     const { api, anna, ben } = await twoPhones();

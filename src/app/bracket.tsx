@@ -3,216 +3,27 @@
  * next week's nominations (with their own talk), and finished brackets to look back on (and keep talking in). Matchups close on their own; the server settles them.
  */
 import React, { useState } from 'react';
-import { Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useApi, useLive, usePulse, useSession } from '@/data';
-import { hitLimit } from '@/data/api';
+import { useApi, useLive, usePulse } from '@/data';
 import { roundName, shown, timeLeft } from '@/data/brackets';
-import type { Bracket, BracketEntry, BracketKind, Brackets, Matchup, NextBracket, PastBracket, TalkReply } from '@/data/types';
-import { colors, fonts, tilt } from '@/theme';
+import type { Bracket, BracketEntry, BracketKind, Brackets, Matchup, NextBracket, PastBracket } from '@/data/types';
+import { colors } from '@/theme';
 import { BracketTree, ChampionPoster, FaceOff } from '@/ui/BracketArt';
 import { BackLink, TrackRow } from '@/ui/Field';
 import { PushCard } from '@/ui/PushCard';
 import { chooseSong } from '@/ui/roomDraft';
 import { Sleeve } from '@/ui/Sleeve';
-import { Card, Heading, InkLink, Paper, PinBadge, PosterButton, Stamp, Tape, Txt, wash } from '@/ui/print';
-import { Sheet } from '@/ui/Sheet';
+import { Card, Heading, Paper, PosterButton, Stamp, Txt } from '@/ui/print';
 import { useSlip } from '@/ui/Slip';
 import { DashedRule } from '@/ui/SongCard';
-import { ago } from '@/ui/SongPicker';
+import { Composer, keyOf, Talk, type ReplyTo, type Where } from '@/ui/Talk';
 import { SkeletonFaceOff } from '@/ui/Skeleton';
 
 const NOUN: Record<BracketKind, string> = { song: 'song', album: 'album', artist: 'artist' };
-/** What a bit of talk is under: a matchup, or the next bracket's nominations. */
-type Where = { kind: 'matchup' | 'noms'; id: string };
-const keyOf = (w: Where) => `${w.kind}:${w.id}`;
-type ReplyTo = { where: string; id: string; name: string };
-
-/** One comment or reply. */
-function Said({ said, meId, onReply, onDelete }: { said: TalkReply; meId: string; onReply?: () => void; onDelete: () => void }) {
-  const p = said.person;
-  return (
-    <View style={{ paddingVertical: 10 }}>
-      <Pressable
-        onPress={() => router.push({ pathname: '/room/[id]', params: { id: p.id } })}
-        accessibilityRole="button"
-        accessibilityLabel={`Open ${p.name}'s room`}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
-      >
-        <PinBadge label={p.badge} color={p.badgeColor} size={26} rotate={tilt(p.id, 9)} />
-        <Txt variant="titleSm" numberOfLines={1} style={{ flexShrink: 1 }}>
-          {p.name}
-        </Txt>
-        <Txt variant="meta" tone="soft">
-          {ago(said.at)}
-        </Txt>
-      </Pressable>
-      <Txt variant="body" style={{ marginTop: 6 }}>
-        {said.body}
-      </Txt>
-      <View style={{ flexDirection: 'row', gap: 18, marginTop: 6 }}>
-        {onReply ? (
-          <Pressable onPress={onReply} hitSlop={10} accessibilityRole="button" accessibilityLabel={`Reply to ${p.name}`}>
-            <Txt variant="meta" style={{ textDecorationLine: 'underline' }}>
-              reply
-            </Txt>
-          </Pressable>
-        ) : null}
-        {p.id === meId ? (
-          <Pressable onPress={onDelete} hitSlop={10} accessibilityRole="button" accessibilityLabel="Delete your comment">
-            <Txt variant="meta" tone="faint" style={{ textDecorationLine: 'underline' }}>
-              delete
-            </Txt>
-          </Pressable>
-        ) : (
-          <Pressable
-            onPress={() => router.push({ pathname: '/safety/[id]', params: { id: p.id, kind: 'comment', cid: said.id } })}
-            hitSlop={10}
-            accessibilityRole="link"
-            accessibilityLabel="Report this comment"
-          >
-            <Txt variant="meta" tone="faint" style={{ textDecorationLine: 'underline' }}>
-              report
-            </Txt>
-          </Pressable>
-        )}
-      </View>
-    </View>
-  );
-}
-
-/** The talk under a matchup or about the nominations: comments, with replies tucked under each. */
-function Talk({ where, count, empty, onReply, onSay }: { where: Where; count: number; empty: string; onReply?: (to: ReplyTo) => void; onSay?: () => void }) {
-  const { data: session } = useSession();
-  const { data: talk } = useLive((a) => (where.kind === 'noms' ? a.getNominationTalk(where.id) : a.getMatchupTalk(where.id)), ['city'], [keyOf(where)]);
-  const meId = session?.me?.id ?? '';
-  const reply = (to: TalkReply, under: string) => onReply && (() => onReply({ where: keyOf(where), id: under, name: to.person.name }));
-  const api = useApi();
-  const slip = useSlip();
-  const [doomed, setDoomed] = useState<{ id: string; replies: number } | null>(null);
-  return (
-    <View style={{ marginTop: 22 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 }}>
-        <Heading kicker={talk?.length ? `${count} ${count === 1 ? 'comment' : 'comments'}` : undefined}>the talk</Heading>
-        {onSay ? <InkLink label="say something" onPress={onSay} style={{ marginBottom: 12 }} /> : null}
-      </View>
-      {/* its own pinned-up sheet, tinted, so the matchup above stays the loudest thing */}
-      <View>
-        <Card rotate={0.4} shadow={4}>
-          <View style={{ backgroundColor: wash(colors.highlighter, 0.16), paddingHorizontal: 14, paddingVertical: 12 }}>
-            {talk?.length ? (
-              talk.map((c, i) => (
-                <View key={c.id}>
-                  {i > 0 ? <DashedRule /> : null}
-                  <Said said={c} meId={meId} onReply={reply(c, c.id)} onDelete={() => setDoomed({ id: c.id, replies: c.replies.length })} />
-                  {c.replies.length ? (
-                    <View style={{ marginLeft: 14, paddingLeft: 12, borderLeftWidth: 2, borderLeftColor: colors.inkFaint }}>
-                      {c.replies.map((r) => (
-                        <Said key={r.id} said={r} meId={meId} onReply={reply(r, c.id)} onDelete={() => setDoomed({ id: r.id, replies: 0 })} />
-                      ))}
-                    </View>
-                  ) : null}
-                </View>
-              ))
-            ) : (
-              <Txt variant="hand" tone="soft" style={{ fontSize: 22, lineHeight: 25 }}>
-                {empty}
-              </Txt>
-            )}
-          </View>
-        </Card>
-        <Tape rotate={-3} width={60} style={{ top: -9, left: '42%' }} />
-      </View>
-      <Sheet
-        spec={
-          doomed && {
-            title: 'Delete what you said?',
-            note: doomed.replies
-              ? `The ${doomed.replies === 1 ? 'reply' : `${doomed.replies} replies`} under it go too. There’s no undo.`
-              : 'There’s no undo.',
-            actions: [{ label: 'delete it', loud: true, onPress: () => api.deleteTalk(doomed.id).catch(() => slip('That didn’t delete. Try again.')) }],
-          }
-        }
-        onClose={() => setDoomed(null)}
-      />
-    </View>
-  );
-}
-
-function Composer({ where, replyTo, onDone, onBack }: { where: Where; replyTo: ReplyTo | null; onDone: () => void; onBack?: () => void }) {
-  const insets = useSafeAreaInsets();
-  const api = useApi();
-  const slip = useSlip();
-  const [draft, setDraft] = useState('');
-  const [sending, setSending] = useState(false);
-  const send = async () => {
-    const text = draft.trim();
-    if (!text || sending) return;
-    setSending(true);
-    try {
-      const parent = replyTo?.id ?? null;
-      await (where.kind === 'noms' ? api.talkOnNominations(where.id, text, parent) : api.talkOnMatchup(where.id, text, parent));
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-      setDraft('');
-      onDone();
-    } catch (e) {
-      slip(hitLimit(e) ? 'That’s the most comments for one day. Yours is still in the box for tomorrow.' : 'That didn’t post. It’s still in the box.');
-    } finally {
-      setSending(false);
-    }
-  };
-  return (
-    <View style={{ borderTopWidth: 2, borderTopColor: colors.ink, backgroundColor: colors.card, paddingHorizontal: 12, paddingTop: 10, paddingBottom: Math.max(insets.bottom, 10) }}>
-      {replyTo ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-          <Txt variant="small" numberOfLines={1} style={{ flex: 1 }}>
-            {`Replying to ${replyTo.name}`}
-          </Txt>
-          <InkLink label="cancel" onPress={onDone} />
-        </View>
-      ) : onBack ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-          <Txt variant="small" numberOfLines={1} style={{ flex: 1 }}>
-            Talking about the nominations
-          </Txt>
-          <InkLink label="back to the matchup" onPress={onBack} />
-        </View>
-      ) : null}
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
-        <TextInput
-          value={draft}
-          onChangeText={setDraft}
-          placeholder={replyTo ? 'Your reply' : where.kind === 'noms' ? 'Say something about the nominations' : 'Say something about this matchup'}
-          placeholderTextColor={colors.inkFaint}
-          selectionColor={colors.tomato}
-          multiline
-          maxLength={500}
-          accessibilityLabel={replyTo ? `Your reply to ${replyTo.name}` : 'Your comment'}
-          style={{
-            flex: 1,
-            minHeight: 42,
-            maxHeight: 110,
-            borderWidth: 2,
-            borderColor: colors.ink,
-            borderRadius: 3,
-            backgroundColor: colors.paper,
-            paddingHorizontal: 10,
-            paddingTop: 9,
-            paddingBottom: 9,
-            fontFamily: fonts.serif,
-            fontSize: 16,
-            color: colors.ink,
-          }}
-        />
-        <PosterButton label={replyTo ? 'reply' : 'post'} small disabled={!draft.trim() || sending} onPress={send} />
-      </View>
-    </View>
-  );
-}
-
 /** What a matchup's face-off says underneath it. */
 function footnote(b: Bracket, m: Matchup): string {
   if (m.closed) return m.aPct === null ? 'nobody voted, so the higher seed went through' : 'final score';

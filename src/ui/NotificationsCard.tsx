@@ -13,7 +13,7 @@ const KINDS: { kind: NotifyKind; title: string; what: string }[] = [
   { kind: 'messages', title: 'Messages', what: 'New messages in your chats.' },
   { kind: 'friends', title: 'Friends', what: 'When someone asks to be your friend.' },
   { kind: 'guestbook', title: 'Guestbook', what: 'When someone signs your guestbook.' },
-  { kind: 'likes', title: 'Likes', what: 'When someone likes your city post.' },
+  { kind: 'likes', title: 'Likes and comments', what: 'When someone likes or comments on your city post, or replies to your comment there.' },
   { kind: 'brackets', title: 'Brackets', what: 'When your nomination makes the bracket, how your picks do, and replies to what you said.' },
 ];
 

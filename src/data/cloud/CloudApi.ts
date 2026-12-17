@@ -16,6 +16,7 @@ import type {
   Bracket,
   Brackets,
   TalkComment,
+  PostTalk,
   NominateResult,
   VoteResult,
   ArtistPick,
@@ -465,6 +466,12 @@ export class CloudApi implements EarshotApi {
   }
   talkOnNominations(bracketId: string, body: string, parentId: string | null) {
     return this.write<void>('talk_on_nominations', { p_bracket: bracketId, p_body: body, p_parent: parentId }, 'city');
+  }
+  getPostTalk(postId: string) {
+    return this.read<PostTalk>('get_post_talk', { p_post: postId });
+  }
+  talkOnPost(postId: string, body: string, parentId: string | null) {
+    return this.write<void>('talk_on_post', { p_post: postId, p_body: body, p_parent: parentId }, 'city');
   }
 
   // ---- city ---------------------------------------------------------------

@@ -462,9 +462,12 @@ create index if not exists bracket_talk_by_user on app.bracket_talk (user_id, cr
 -- Talk about the nominations for a bracket that hasn't been drawn yet: the same comments, under the bracket instead.
 alter table app.bracket_talk add column if not exists bracket_id bigint references app.brackets (id) on delete cascade;
 alter table app.bracket_talk alter column matchup_id drop not null;
-alter table app.bracket_talk drop constraint if exists bracket_talk_under_one;
-alter table app.bracket_talk add constraint bracket_talk_under_one check (num_nonnulls(matchup_id, bracket_id) = 1);
 create index if not exists bracket_talk_by_bracket on app.bracket_talk (bracket_id, created_at) where bracket_id is not null;
+-- Comments under a city post: the same comments and replies again, under the post. They go when the post does.
+alter table app.bracket_talk add column if not exists post_id bigint references app.posts (id) on delete cascade;
+alter table app.bracket_talk drop constraint if exists bracket_talk_under_one;
+alter table app.bracket_talk add constraint bracket_talk_under_one check (num_nonnulls(matchup_id, bracket_id, post_id) = 1);
+create index if not exists bracket_talk_by_post on app.bracket_talk (post_id, created_at) where post_id is not null;
 
 do $$
 declare t text;
@@ -1736,7 +1739,8 @@ begin
         'postedAt', x.created_at, 'saved', exists (select 1 from app.saves s where s.user_id = v and s.track_id = t.id),
         'link', app.link_json(v, x.user_id), 'mine', x.user_id = v,
         'likes', (select count(*) from app.post_likes l where l.post_id = x.id and l.liked),
-        'liked', exists (select 1 from app.post_likes l where l.post_id = x.id and l.user_id = v and l.liked))
+        'liked', exists (select 1 from app.post_likes l where l.post_id = x.id and l.user_id = v and l.liked),
+        'comments', (select count(*) from app.bracket_talk c where c.post_id = x.id and not app.blocked(v, c.user_id)))
       order by x.created_at desc, x.id desc), '[]'::jsonb)
   into posts
   from (select * from app.posts p where app.in_scope(p.city, p_scope) and p.created_at <= at and not app.blocked(v, p.user_id) order by p.created_at desc, p.id desc limit 80) x
@@ -2031,7 +2035,7 @@ begin
                               from app.replies r join app.threads t on t.id = r.thread_id
                               where r.id = cid::bigint and r.user_id = p_person), '{}'::jsonb);
   elsif kind = 'comment' and cid ~ '^[0-9]+$' then
-    copy := copy || coalesce((select jsonb_build_object('kind', 'comment', 'id', cid, 'matchup', c.matchup_id::text, 'bracket', c.bracket_id::text, 'body', c.body)
+    copy := copy || coalesce((select jsonb_build_object('kind', 'comment', 'id', cid, 'matchup', c.matchup_id::text, 'bracket', c.bracket_id::text, 'post', c.post_id::text, 'body', c.body)
                               from app.bracket_talk c where c.id = cid::bigint and c.user_id = p_person), '{}'::jsonb);
   elsif kind = 'post' and cid ~ '^[0-9]+$' then
     copy := copy || coalesce((select jsonb_build_object('kind', 'post', 'id', cid, 'note', p.note, 'track', p.track_id)
@@ -2389,10 +2393,15 @@ begin
 end $$;
 
 -- Brackets: someone replied to your comment. One buzz per comment an hour, however many replies pile in.
+-- City posts: someone commented on your post, or replied to your comment there (the "likes" switch covers both).
 create or replace function app.push_on_talk() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare author text; sender text;
 begin
+  if new.post_id is not null then
+    perform app.push_on_post_talk(new);
+    return null;
+  end if;
   if new.parent_id is null then return null; end if;
   select user_id into author from app.bracket_talk where id = new.parent_id;
   if author is null or author = new.user_id or app.i_blocked(author, new.user_id) then return null; end if;
@@ -2405,6 +2414,28 @@ begin
   perform app.push(author, coalesce(sender, 'Someone') || ' replied to you',
     case when length(new.body) > 180 then left(new.body, 179) || '…' else new.body end, '/bracket');
   return null;
+end $$;
+
+create or replace function app.push_on_post_talk(c app.bracket_talk) returns void
+language plpgsql security definer set search_path = '' as $$
+declare who text; sender text; said text;
+begin
+  -- a comment buzzes the post's author; a reply buzzes whoever wrote the comment it's under
+  if c.parent_id is null then select user_id into who from app.posts where id = c.post_id;
+  else select user_id into who from app.bracket_talk where id = c.parent_id;
+  end if;
+  if who is null or who = c.user_id or app.i_blocked(who, c.user_id) then return; end if;
+  if not (select notify_likes from app.profiles where id = who) then return; end if;
+  -- one buzz an hour for the same post or comment, however many pile in
+  if exists (select 1 from app.bracket_talk t where t.post_id = c.post_id and t.id <> c.id and t.user_id <> who
+             and t.parent_id is not distinct from c.parent_id
+             and t.created_at > c.created_at - 3600000 and t.created_at <= c.created_at) then
+    return;
+  end if;
+  select name into sender from app.profiles where id = c.user_id;
+  said := case when length(c.body) > 180 then left(c.body, 179) || '…' else c.body end;
+  perform app.push(who, coalesce(sender, 'Someone') || case when c.parent_id is null then ' commented on your post' else ' replied to you' end,
+    said, '/comments/' || c.post_id);
 end $$;
 
 drop trigger if exists push_result on app.bracket_matchups;
@@ -3158,7 +3189,8 @@ end $$;
 
 -- The talk under a matchup, or about a bracket's nominations: comments oldest first, each with its replies.
 -- Nothing from people you've blocked or who blocked you.
-create or replace function app.talk_json(v text, p_matchup bigint, p_bracket bigint) returns jsonb
+drop function if exists app.talk_json(text, bigint, bigint);
+create or replace function app.talk_json(v text, p_matchup bigint, p_bracket bigint, p_post bigint default null) returns jsonb
 language sql stable security definer set search_path = '' as $$
   select coalesce(jsonb_agg(jsonb_build_object(
       'id', c.id::text, 'person', app.person_by_id(c.user_id), 'body', c.body, 'at', c.created_at,
@@ -3167,7 +3199,7 @@ language sql stable security definer set search_path = '' as $$
                   from app.bracket_talk r where r.parent_id = c.id and not app.blocked(v, r.user_id)))
     order by c.created_at, c.id), '[]'::jsonb)
   from (select * from app.bracket_talk
-        where (matchup_id = p_matchup or bracket_id = p_bracket) and parent_id is null and not app.blocked(v, user_id)
+        where (matchup_id = p_matchup or bracket_id = p_bracket or post_id = p_post) and parent_id is null and not app.blocked(v, user_id)
         order by created_at, id limit 300) c
 $$;
 
@@ -3220,6 +3252,38 @@ begin
     if parent is null then raise exception 'comment-gone'; end if;
   end if;
   insert into app.bracket_talk (bracket_id, user_id, parent_id, body, created_at) values (p_bracket, v, parent, left(body, 500), app.now_ms());
+end $$;
+
+-- A city post with the comments under it. Gone if it's been taken down, or either of you blocked the other.
+create or replace function public.get_post_talk(p_post bigint) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare v text := app.need_me(); po app.posts;
+begin
+  select * into po from app.posts where id = p_post;
+  if po.id is null or app.blocked(v, po.user_id) then raise exception 'no-such-post'; end if;
+  return jsonb_build_object(
+    'post', (select jsonb_build_object('id', po.id::text, 'person', app.person_by_id(po.user_id), 'track', app.track_json(t), 'note', po.note,
+                                       'city', po.city, 'postedAt', po.created_at, 'mine', po.user_id = v)
+             from app.tracks t where t.id = po.track_id),
+    'comments', app.talk_json(v, null, null, po.id));
+end $$;
+
+-- Comment on a city post, or reply to a comment there (a reply to a reply goes under the same comment).
+create or replace function public.talk_on_post(p_post bigint, p_body text, p_parent bigint) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); body text := trim(coalesce(p_body, '')); author text; parent bigint;
+begin
+  perform app.need_member();
+  if body = '' then return; end if;
+  if (select count(*) from app.bracket_talk where user_id = v and created_at > app.now_ms() - 86400000) >= 60 then raise exception 'too-many'; end if;
+  select user_id into author from app.posts where id = p_post;
+  if author is null or app.blocked(v, author) then raise exception 'no-such-post'; end if;
+  if p_parent is not null then
+    select coalesce(t.parent_id, t.id) into parent from app.bracket_talk t where t.id = p_parent and t.post_id = p_post;
+    if parent is null then raise exception 'comment-gone'; end if;
+  end if;
+  insert into app.bracket_talk (post_id, user_id, parent_id, body, created_at) values (p_post, v, parent, left(body, 500), app.now_ms());
+  perform app.tell('person:' || author, 'city');
 end $$;
 
 -- For whoever runs earshot: take down a comment, and the replies under it.

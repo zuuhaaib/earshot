@@ -22,6 +22,7 @@ import type {
   Bracket,
   Brackets,
   TalkComment,
+  PostTalk,
   NominateResult,
   VoteResult,
   ArtistHeat,
@@ -1141,6 +1142,14 @@ export class LocalApi implements EarshotApi, SimHost {
     return [];
   }
   async talkOnNominations(): Promise<void> {}
+  /** Phone-only, like brackets: the post is there to read, with nobody talking under it. */
+  async getPostTalk(postId: string): Promise<PostTalk> {
+    const feed = await this.getCityFeed('GTA');
+    const post = feed.posts.find((p) => p.id === postId);
+    if (!post) throw new Error('no-such-post');
+    return { post, comments: [] };
+  }
+  async talkOnPost(): Promise<void> {}
   async deleteTalk(): Promise<void> {}
 
   // ---- SimHost: residents sending you songs -------------------------------
@@ -1239,6 +1248,7 @@ export class LocalApi implements EarshotApi, SimHost {
       mine: r.id === me,
       likes: r.likes,
       liked: !!r.liked,
+      comments: 0, // phone-only has nobody to talk to
     }));
 
     // Who's getting attention: a post counts for three plays. Last seven days, this scope only.

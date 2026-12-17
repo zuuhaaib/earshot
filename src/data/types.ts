@@ -306,6 +306,8 @@ export type CityPost = {
   likes: number;
   /** Whether you like it. */
   liked: boolean;
+  /** Comments and replies under it. Missing from a server that predates them. */
+  comments?: number;
 };
 
 /** One of your own posts, with everyone who likes it, latest first. */
@@ -440,3 +442,5 @@ export type VoteResult = 'ok' | 'already' | 'not-yet' | 'closed';
 /** Under a matchup: a comment, with replies under it (one level deep). */
 export type TalkReply = { id: string; person: Person; body: string; at: number };
 export type TalkComment = TalkReply & { replies: TalkReply[] };
+/** A city post with the comments under it. */
+export type PostTalk = { post: Pick<CityPost, 'id' | 'person' | 'track' | 'note' | 'city' | 'postedAt' | 'mine'>; comments: TalkComment[] };

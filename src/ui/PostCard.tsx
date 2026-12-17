@@ -76,6 +76,32 @@ function LikeHeart({ post }: { post: CityPost }) {
   );
 }
 
+/** The speech bubble on a post: opens the comments. Hidden on a server that doesn't have them yet. */
+function CommentBubble({ post }: { post: CityPost }) {
+  if (post.comments === undefined) return null;
+  const n = post.comments;
+  return (
+    <Pressable
+      onPress={() => router.push({ pathname: '/comments/[id]', params: { id: post.id } })}
+      accessibilityRole="button"
+      accessibilityLabel={n ? `${n} ${n === 1 ? 'comment' : 'comments'}. Open them` : 'Comment on this post'}
+      hitSlop={10}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 38, paddingLeft: 6 }}
+    >
+      <Svg width={26} height={24} viewBox="0 0 26 24">
+        <Path
+          d="M4 3 H22 C23.1 3 24 3.9 24 5 V15 C24 16.1 23.1 17 22 17 H11 L6 21.5 V17 H4 C2.9 17 2 16.1 2 15 V5 C2 3.9 2.9 3 4 3 Z"
+          fill="none"
+          stroke={colors.ink}
+          strokeWidth={2}
+          strokeLinejoin="round"
+        />
+      </Svg>
+      {n ? <Txt variant="titleSm">{String(n)}</Txt> : null}
+    </Pressable>
+  );
+}
+
 export const PostCard = React.memo(function PostCard({
   post,
   showCity,
@@ -113,6 +139,7 @@ export const PostCard = React.memo(function PostCard({
               </Txt>
             </View>
           </Pressable>
+          <CommentBubble post={post} />
           <LikeHeart post={post} />
         </View>
 
