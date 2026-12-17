@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApi, useLive, usePulse, useSession, type ChatSummary, type SongRequest } from '@/data';
+import { newLabel } from '@/data/newLabel';
 import { outboxFor, useOutbox } from '@/data/outbox';
-import { colors, tilt } from '@/theme';
+import { colors, fonts, tilt } from '@/theme';
 import { Card, Heading, Holdable, Paper, PinBadge, PosterButton, Stamp, Tape, Txt } from '@/ui/print';
 import { FriendAsks } from '@/ui/FriendAsks';
 import { PushCard } from '@/ui/PushCard';
@@ -104,6 +105,8 @@ function Waiting({ request }: { request: SongRequest }) {
 
 function ChatRow({ chat, meId, onHold }: { chat: ChatSummary; meId: string; onHold: () => void }) {
   const fresh = chat.unread > 0;
+  const label = fresh ? newLabel(chat) : null;
+  const counted = label !== null && label !== 'New';
   const unsent = useOutbox(outboxFor(useApi(), meId, chat.id)).filter((o) => o.failed).pop();
   return (
     <Holdable
@@ -114,7 +117,7 @@ function ChatRow({ chat, meId, onHold }: { chat: ChatSummary; meId: string; onHo
         onHold();
       }}
       accessibilityRole="button"
-      accessibilityLabel={`Chat with ${chat.other.name}${unsent ? '. A message didn’t send' : ''}`}
+      accessibilityLabel={`Chat with ${chat.other.name}${counted ? `, ${label}` : ''}${unsent ? '. A message didn’t send' : ''}`}
       accessibilityHint="Hold for more: mute, delete, block or report"
     >
       <Card
@@ -123,16 +126,40 @@ function ChatRow({ chat, meId, onHold }: { chat: ChatSummary; meId: string; onHo
         fill={fresh ? colors.highlighter : undefined}
         innerStyle={{ padding: 12, flexDirection: 'row', gap: 12, alignItems: 'center' }}
       >
-        <PinBadge label={chat.other.badge} color={chat.other.badgeColor} size={42} />
+        <View>
+          <PinBadge label={chat.other.badge} color={chat.other.badgeColor} size={42} />
+          {counted ? (
+            <View
+              style={{
+                position: 'absolute',
+                right: -8,
+                top: -8,
+                minWidth: 24,
+                height: 24,
+                paddingHorizontal: 5,
+                borderRadius: 12,
+                backgroundColor: colors.tomato,
+                borderWidth: 2,
+                borderColor: colors.white,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Text style={{ fontFamily: fonts.poster, fontSize: 12, lineHeight: 15, color: colors.white }}>
+                {chat.unread > 4 ? '4+' : chat.unread}
+              </Text>
+            </View>
+          ) : null}
+        </View>
         <View style={{ flex: 1 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Txt variant="titleSm" numberOfLines={1} style={{ flexShrink: 1 }}>
               {chat.other.name}
             </Txt>
-            {fresh ? <Stamp rotate={-3}>New</Stamp> : null}
+            {fresh && !counted ? <Stamp rotate={-3}>New</Stamp> : null}
           </View>
           <Txt variant="small" tone="soft" numberOfLines={1}>
-            {chat.last ? `${chat.last.mine ? 'You: ' : ''}${chat.last.text}` : 'You both said yes. Somebody say something.'}
+            {chat.last ? `${counted ? `${label} · ` : ''}${chat.last.mine ? 'You: ' : ''}${chat.last.text}` : 'You both said yes. Somebody say something.'}
           </Txt>
           <Txt variant="meta" tone={unsent ? 'accent' : 'soft'} numberOfLines={1} style={{ marginTop: 2 }}>
             {unsent ? `didn’t send: ${unsent.body}` : `started with ${chat.opener.title}`}
