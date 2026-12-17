@@ -35,7 +35,7 @@ const ICONS = `<link rel="icon" href="/favicon.ico" sizes="48x48">
 // Tells Google the site is called earshot (not the domain) and that it's an iPhone app.
 const SITE_NAME = `<script type="application/ld+json">
 ${JSON.stringify([
-  { '@context': 'https://schema.org', '@type': 'WebSite', name: 'earshot', alternateName: ['earshot app', 'earshot.lol'], url: 'https://earshot.lol/' },
+  { '@context': 'https://schema.org', '@type': 'WebSite', name: 'earshot', alternateName: ['earshot app', 'within earshot', 'earshot.lol'], url: 'https://earshot.lol/' },
   { '@context': 'https://schema.org', '@type': 'MobileApplication', name: 'earshot', operatingSystem: 'iOS', applicationCategory: 'MusicApplication', url: 'https://earshot.lol/', downloadUrl: APP_STORE, description: ABOUT, offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' } },
 ])}
 </script>`;
@@ -118,7 +118,35 @@ writeFileSync(
     {
       title: 'Find out what everyone around you has on.',
       intro: 'earshot is a social music app. Open it anywhere and see what the people nearby are playing, then say hello by sending them a song. It shows that someone is nearby, never where they are.',
-      sections: [{ heading: 'Questions?', points: ['Android is coming later. Anything else, write to {email}.'] }],
+      // Questions people search for, answered plainly; they also give Google more to go on than the one line above.
+      sections: [
+        { heading: 'Is it free?', points: ['Yes. No ads, no subscription, nothing to unlock.'] },
+        {
+          heading: 'Can people see where I am?',
+          points: [
+            'No. Your phone turns its location into a neighbourhood name, and only that name leaves your phone. People see that you’re nearby, never where you are, and there are no maps or distances anywhere.',
+            'Switch ON AIR off and you’re gone from everyone’s screen at once.',
+          ],
+        },
+        {
+          heading: 'Does it work with Spotify and Apple Music?',
+          points: [
+            'Link Last.fm and earshot keeps your song up to date by itself. Spotify connects to Last.fm in Last.fm’s settings. Apple Music needs an app that sends your plays to Last.fm.',
+            'Or skip all that and set your song by hand.',
+          ],
+        },
+        {
+          heading: 'Is it only in Toronto?',
+          points: ['No. It’s on iPhone in 15 countries, and your home city can be anywhere in them. It started in Toronto, so that’s where it’s busiest right now.'],
+        },
+        {
+          heading: 'How do I say hi to someone?',
+          points: ['Send them a song. If they say yes, a chat opens. If they don’t, nothing happens and nobody is told.'],
+        },
+        { heading: 'Is there an Android version?', points: ['Not yet. It’s coming later.'] },
+        { heading: 'Who can use it?', points: ['Anyone {age} or older.'] },
+        { heading: 'Something else?', points: ['Write to {email} and a person will reply.'] },
+      ],
     },
     all,
     download() + demo() + support(),

@@ -2344,11 +2344,7 @@ begin
   if app.i_blocked(other, new.from_id) then return null; end if; -- blocked people's messages are never shown, so never announced
   if not (select notify_messages from app.profiles where id = other) then return null; end if;
   if exists (select 1 from app.chat_mutes where request_id = new.request_id and user_id = other) then return null; end if;
-  -- every message buzzes, except rapid-fire ones: anything within 10 seconds of their last is part of the same burst
-  if exists (select 1 from app.messages m where m.request_id = new.request_id and m.from_id = new.from_id and m.id <> new.id
-             and m.created_at > new.created_at - 10000 and m.created_at <= new.created_at) then
-    return null;
-  end if;
+  -- every message buzzes, however quickly they come; send_message refuses more than thirty a minute
   select name into sender from app.profiles where id = new.from_id;
   -- the message itself, cut short; iPhone's own "Show Previews" setting decides whether the lock screen shows it
   perform app.push(other, coalesce(sender, 'Someone'),
@@ -3518,6 +3514,61 @@ begin
     'track', app.track_by_id(pick.track_id), 'person', app.person_by_id(pick.friend_id), 'because', pick.because) end);
 end $$;
 
+-- ---- a limit on requests -----------------------------------------------------
+-- Supabase's API runs limit_requests before every request. More than 300 a minute or 20,000 a day from one person is a
+-- script, not a phone, so it's refused until the next minute or day. If the counting itself ever breaks, requests go through.
+-- To switch it off: alter role authenticator reset pgrst.db_pre_request; notify pgrst, 'reload config';
+-- shortcut: doesn't count people who aren't logged in (all they can reach is tiny) or requests that end in an error, and
+-- many accounts each get their own limit; if that's abused, it takes a limit in front of the database.
+
+-- Someone can have a few rows: requests at the same moment each take a free one, so none waits for another.
+create unlogged table if not exists app.request_counts (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  minute bigint not null,
+  this_minute integer not null,
+  day bigint not null,
+  today integer not null
+) with (fillfactor = 50);
+create index if not exists request_counts_by_user on app.request_counts (user_id);
+alter table app.request_counts enable row level security;
+
+create or replace function public.limit_requests() returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  who uuid; mi bigint := app.now_ms() / 60000; da bigint := app.now_ms() / 86400000;
+  lately bigint := 0; so_far bigint := 0; not_post boolean := false;
+begin
+  begin
+    who := auth.uid();
+    if who is null then return; end if; -- nobody logged in, or our own server
+    if current_setting('transaction_read_only') = 'on' then
+      -- can't count here. The app only ever asks with POST, and what it asks for is made countable below
+      not_post := current_setting('request.method', true) in ('GET', 'HEAD') and current_setting('request.path', true) like '%rpc/%';
+    else
+      select coalesce(sum(c.this_minute) filter (where c.minute = mi), 0), coalesce(sum(c.today) filter (where c.day = da), 0)
+        into lately, so_far from app.request_counts c where c.user_id = who;
+      if lately < 300 and so_far < 20000 then
+        update app.request_counts c set
+            this_minute = case when c.minute = mi then c.this_minute + 1 else 1 end, minute = mi,
+            today = case when c.day = da then c.today + 1 else 1 end, day = da
+          where c.id = (select f.id from app.request_counts f where f.user_id = who limit 1 for update skip locked);
+        if not found then
+          insert into app.request_counts (user_id, minute, this_minute, day, today) values (who, mi, 1, da, 1);
+        end if;
+      end if;
+    end if;
+  exception when others then
+    raise warning 'a request could not be counted: %', sqlerrm;
+    return;
+  end;
+  if not_post then
+    raise sqlstate 'PGRST' using message = '{"code":"not-post","message":"not-post"}', detail = '{"status":405,"headers":{}}';
+  elsif lately >= 300 or so_far >= 20000 then
+    raise sqlstate 'PGRST' using message = '{"code":"too-many","message":"too-many"}', detail = '{"status":429,"headers":{}}';
+  end if;
+end $$;
+
 revoke execute on all functions in schema public from public, anon;
 revoke execute on all functions in schema app from public, anon, authenticated;
 grant execute on all functions in schema public to authenticated;
@@ -3533,3 +3584,26 @@ grant execute on function public.lastfm_top_due(integer), public.lastfm_set_top(
 revoke execute on function public.tracks_to_check(integer) from authenticated;
 revoke execute on function public.tracks_checked(jsonb, text[], text[]) from authenticated;
 grant execute on function public.tracks_to_check(integer), public.tracks_checked(jsonb, text[], text[]) to service_role;
+
+grant execute on function public.limit_requests() to anon, authenticated, service_role;
+
+-- The API runs a "stable" function in a read-only transaction, where a request can't be counted. So everything the app can
+-- call is "volatile", except two that answer yes or no. A script that replaces one of them has to run this again after.
+do $$
+declare f regprocedure;
+begin
+  for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.provolatile <> 'v'
+             and p.proname not in ('may_listen', 'handle_available') and has_function_privilege('authenticated', p.oid, 'execute') loop
+    execute format('alter function %s volatile', f);
+  end loop;
+end $$;
+
+-- Switch the limit on (the role is Supabase's own; the tests don't have it).
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'authenticator') then
+    alter role authenticator set pgrst.db_pre_request = 'public.limit_requests';
+  end if;
+end $$;
+notify pgrst, 'reload schema';
+notify pgrst, 'reload config';

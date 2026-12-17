@@ -1,4 +1,4 @@
-// Daily limits, one notification per burst of messages, and the checks on
+// Daily limits, a notification for every message, and the checks on
 // profile details that arrive straight from a sign-up.
 //
 //   npm run test:server
@@ -98,8 +98,8 @@ describe('links in chats', () => {
   });
 });
 
-describe('a burst of messages buzzes the other phone once', () => {
-  test('rapid-fire messages buzz once; a normal back-and-forth buzzes every time', async () => {
+describe('every message buzzes the other phone', () => {
+  test('right after each other too, up to the thirty a minute anyone can send', async () => {
     const api = await freshDb({ seed: false });
     await api.db.exec(PG_NET);
     const { ben, chat } = await talking(api);
@@ -109,17 +109,13 @@ describe('a burst of messages buzzes the other phone once', () => {
     const pushes = async () => (await api.db.query("select count(*)::int as n from net.sent where body::text like '%/chat/%'")).rows[0].n;
 
     await api.as((await api.db.query("select id from app.profiles where handle = 'anna'")).rows[0].id);
-    for (let i = 0; i < 6; i++) {
-      await api.rpc('send_message', { p_chat: chat, p_body: `spam ${i}` });
-      await api.clock.advance(2_000);
-    }
-    assert.equal(await pushes(), 1, 'six messages two seconds apart: one buzz');
-    await api.clock.advance(15_000);
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 30; i++) {
       await api.rpc('send_message', { p_chat: chat, p_body: `hello ${i}` });
-      await api.clock.advance(20_000);
+      await api.clock.advance(500);
     }
-    assert.equal(await pushes(), 4, 'three messages twenty seconds apart: three more buzzes');
+    assert.equal(await pushes(), 30);
+    assert.equal(await api.fails('send_message', { p_chat: chat, p_body: 'one more' }), 'too-many');
+    assert.equal(await pushes(), 30);
   });
 });
 
