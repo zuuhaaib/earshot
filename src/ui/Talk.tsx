@@ -77,7 +77,7 @@ export function Said({ said, meId, onReply, onDelete }: { said: TalkReply; meId:
 }
 
 /** The talk under a matchup or about the nominations: comments, with replies tucked under each. */
-export function Talk({ where, count, empty, onReply, onSay }: { where: Where; count: number; empty: string; onReply?: (to: ReplyTo) => void; onSay?: () => void }) {
+export function Talk({ where, count, empty, onReply }: { where: Where; count: number; empty: string; onReply?: (to: ReplyTo) => void }) {
   const { data: session } = useSession();
   const { data: talk } = useLive((a) => (where.kind === 'post' ? a.getPostTalk(where.id).then((t) => t.comments) : where.kind === 'noms' ? a.getNominationTalk(where.id) : a.getMatchupTalk(where.id)), ['city'], [keyOf(where)]);
   const meId = session?.me?.id ?? '';
@@ -88,8 +88,7 @@ export function Talk({ where, count, empty, onReply, onSay }: { where: Where; co
   return (
     <View style={{ marginTop: 22 }}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 }}>
-        <Heading kicker={talk?.length ? `${count} ${count === 1 ? 'comment' : 'comments'}` : undefined}>the talk</Heading>
-        {onSay ? <InkLink label="say something" onPress={onSay} style={{ marginBottom: 12 }} /> : null}
+        <Heading kicker={talk?.length ? `${count} ${count === 1 ? 'comment' : 'comments'}` : undefined}>the yapping</Heading>
       </View>
       {/* its own pinned-up sheet, tinted, so the matchup above stays the loudest thing */}
       <View>
@@ -134,7 +133,7 @@ export function Talk({ where, count, empty, onReply, onSay }: { where: Where; co
   );
 }
 
-export function Composer({ where, replyTo, onDone, onBack }: { where: Where; replyTo: ReplyTo | null; onDone: () => void; onBack?: () => void }) {
+export function Composer({ where, replyTo, onDone }: { where: Where; replyTo: ReplyTo | null; onDone: () => void }) {
   const insets = useSafeAreaInsets();
   const api = useApi();
   const slip = useSlip();
@@ -171,13 +170,6 @@ export function Composer({ where, replyTo, onDone, onBack }: { where: Where; rep
             {`Replying to ${replyTo.name}`}
           </Txt>
           <InkLink label="cancel" onPress={onDone} />
-        </View>
-      ) : onBack ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-          <Txt variant="small" numberOfLines={1} style={{ flex: 1 }}>
-            Talking about the nominations
-          </Txt>
-          <InkLink label="back to the matchup" onPress={onBack} />
         </View>
       ) : null}
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>

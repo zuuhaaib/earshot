@@ -11,15 +11,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApi, useLive, usePulse } from '@/data';
 import { roundName, shown, timeLeft } from '@/data/brackets';
 import type { Bracket, BracketEntry, BracketKind, Brackets, Matchup, NextBracket, PastBracket } from '@/data/types';
-import { colors } from '@/theme';
+import { colors, fonts, tilt } from '@/theme';
 import { BracketTree, ChampionPoster, FaceOff } from '@/ui/BracketArt';
 import { BackLink, TrackRow } from '@/ui/Field';
 import { PushCard } from '@/ui/PushCard';
 import { chooseSong } from '@/ui/roomDraft';
 import { Sleeve } from '@/ui/Sleeve';
-import { Card, Heading, Paper, PosterButton, Stamp, Txt } from '@/ui/print';
+import { Card, Heading, Paper, PinBadge, PosterButton, Scribble, Stamp, Txt } from '@/ui/print';
 import { useSlip } from '@/ui/Slip';
 import { DashedRule } from '@/ui/SongCard';
+import { ago } from '@/ui/SongPicker';
 import { Composer, keyOf, Talk, type ReplyTo, type Where } from '@/ui/Talk';
 import { SkeletonFaceOff } from '@/ui/Skeleton';
 
@@ -77,7 +78,37 @@ function Current({ b, past, featured, onPick, onReply }: { b: Bracket; past: boo
   );
 }
 
-function Next({ n, onReply, onSay }: { n: NextBracket; onReply: (to: ReplyTo) => void; onSay?: () => void }) {
+/** The talk about the nominations, folded to its newest line: tap for all of it, on its own page. */
+function NomsTalk({ n }: { n: NextBracket }) {
+  const { data: talk } = useLive((a) => a.getNominationTalk(n.id), ['city'], [n.id]);
+  const latest = talk?.flatMap((c) => [c, ...c.replies]).reduce<(typeof talk)[number] | null>((x, y) => (!x || y.at > x.at ? (y as typeof x) : x), null);
+  const open = () => router.push({ pathname: '/nominations/[id]', params: { id: n.id, title: n.title } });
+  return (
+    <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={n.talk ? `The yapping, ${n.talk} comments. Read it all and reply` : 'The yapping. Say something'}>
+      <Card rotate={tilt(n.id + 'talk', 1)} style={{ marginTop: 18 }} innerStyle={{ padding: 12 }}>
+        <Txt variant="label" tone="accent">{n.talk ? `the yapping · ${n.talk}` : 'the yapping'}</Txt>
+        {latest ? (
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+            <PinBadge label={latest.person.badge} color={latest.person.badgeColor} size={26} rotate={tilt(latest.person.id, 9)} />
+            <View style={{ flex: 1 }}>
+              <Txt variant="body" numberOfLines={2}>{latest.body}</Txt>
+              <Txt variant="meta" tone="soft">{`${latest.person.name.split(' ')[0].toLowerCase()} · ${ago(latest.at)}`}</Txt>
+            </View>
+          </View>
+        ) : (
+          <Txt variant="body" tone="soft" style={{ marginTop: 6 }}>nobody’s said anything yet. make the case for yours.</Txt>
+        )}
+        {/* looks like a link; the whole card is the button */}
+        <View style={{ alignSelf: 'flex-start', marginTop: 10 }}>
+          <Txt variant="meta" style={{ fontFamily: fonts.typeBold }}>{`${latest ? 'read it all and reply' : 'say something'} →`}</Txt>
+          <Scribble color={colors.tomato} height={5} />
+        </View>
+      </Card>
+    </Pressable>
+  );
+}
+
+function Next({ n, first }: { n: NextBracket; first: boolean }) {
   const api = useApi();
   const slip = useSlip();
   const noun = NOUN[n.kind];
@@ -99,7 +130,7 @@ function Next({ n, onReply, onSay }: { n: NextBracket; onReply: (to: ReplyTo) =>
   };
 
   return (
-    <View style={{ marginTop: 30 }}>
+    <View style={{ marginTop: first ? 18 : 30 }}>
       <Heading kicker={`next up · nominations close in ${timeLeft(n.startsAt)}`}>{n.title}</Heading>
       <Txt variant="body" tone="soft">
         {`Nominate up to three ${noun}s and back the ones you want in. The top ${n.size} when nominations close make the bracket, seeded by how many people back them.${only ? ` ${only}` : ''}`}
@@ -110,6 +141,7 @@ function Next({ n, onReply, onSay }: { n: NextBracket; onReply: (to: ReplyTo) =>
         onPress={nominate}
         style={{ marginTop: 14 }}
       />
+      <NomsTalk n={n} />
       {n.noms.length ? (
         <Card rotate={-0.4} style={{ marginTop: 18 }} innerStyle={{ paddingHorizontal: 12, paddingVertical: 4 }}>
           {n.noms.map((x, i) => (
@@ -151,7 +183,19 @@ function Next({ n, onReply, onSay }: { n: NextBracket; onReply: (to: ReplyTo) =>
           Nothing nominated yet. Be first.
         </Txt>
       )}
-      <Talk where={{ kind: 'noms', id: n.id }} count={n.talk} empty="nobody’s said anything yet. make the case for yours." onReply={onReply} onSay={onSay} />
+    </View>
+  );
+}
+
+/** This week's, once it's over: just the champion, and a way into the whole bracket and everything said about it. */
+function Wrapped({ b }: { b: Bracket }) {
+  const open = () => router.push({ pathname: '/bracket', params: { id: b.id } });
+  const when = new Date(b.startsAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' });
+  return (
+    <View style={{ marginTop: 30 }}>
+      <Heading kicker={`the week of ${when} · it’s over`}>{b.title}</Heading>
+      <ChampionPoster b={b} />
+      <PosterButton label="see the whole bracket" kind="plain" onPress={open} style={{ marginTop: 12 }} />
     </View>
   );
 }
@@ -204,15 +248,10 @@ export default function BracketScreen() {
   const featured = b ? (b.matchups.find((m) => m.id === picked) ?? b.matchups.find((m) => m.play === b.playing) ?? b.matchups.find((m) => m.play === b.total)) : undefined;
   const over = !!b?.champion; // the talk closes with the bracket; after that it's there to read
   const next = data?.next ?? null;
-  // the box at the bottom talks about the open matchup, or the nominations once you've picked those (or there's no matchup)
-  const [aboutNoms, setAboutNoms] = useState(false);
-  const matchupWhere: Where | null = featured && !over ? { kind: 'matchup', id: featured.id } : null;
-  const where: Where | null = next && (aboutNoms || !matchupWhere) ? { kind: 'noms', id: next.id } : matchupWhere;
+  const wrapped = !id && over;
+  // the box at the bottom talks about the open matchup; the nominations have their own page for that
+  const where: Where | null = featured && !over ? { kind: 'matchup', id: featured.id } : null;
   const replying = replyTo && where && replyTo.where === keyOf(where) ? replyTo : null; // a reply in progress ends with what it's under
-  const replyHere = (to: ReplyTo) => {
-    setAboutNoms(to.where.startsWith('noms:'));
-    setReplyTo(to);
-  };
   const pick = (m: Matchup) => {
     Haptics.selectionAsync();
     setPicked(m.id);
@@ -230,8 +269,10 @@ export default function BracketScreen() {
           >
             <BackLink />
             {loading && !data ? <SkeletonFaceOff /> : null}
-            {b ? <Current b={b} past={!!id} featured={featured} onPick={pick} onReply={over ? undefined : replyHere} /> : null}
-            {next ? <Next n={next} onReply={replyHere} onSay={matchupWhere && !aboutNoms ? () => setAboutNoms(true) : undefined} /> : null}
+            {/* once this week's is over, the nominations are what's on: they go first, and the bracket folds down to its champion */}
+            {b && !(wrapped && next) ? <Current b={b} past={!!id} featured={featured} onPick={pick} onReply={over ? undefined : setReplyTo} /> : null}
+            {next ? <Next n={next} first={wrapped} /> : null}
+            {b && wrapped && next ? <Wrapped b={b} /> : null}
             {data?.past.length ? <Past list={data.past} /> : null}
             {!loading && !b && !data?.next ? (
               <Card rotate={-0.6} style={{ marginTop: 18 }} innerStyle={{ padding: 16 }}>
@@ -243,12 +284,7 @@ export default function BracketScreen() {
             ) : null}
           </ScrollView>
           {where ? (
-            <Composer
-              where={where}
-              replyTo={replying}
-              onDone={() => setReplyTo(null)}
-              onBack={where.kind === 'noms' && matchupWhere ? () => setAboutNoms(false) : undefined}
-            />
+            <Composer where={where} replyTo={replying} onDone={() => setReplyTo(null)} />
           ) : (
             <View style={{ height: insets.bottom }} />
           )}
