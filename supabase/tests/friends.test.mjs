@@ -41,7 +41,7 @@ const onAir = async (t, who) => {
 const play = (t, who, song) => t.call(who, 'set_now_playing', { p_track: song, p_note: null });
 
 describe('asking', () => {
-  test('a yes makes you friends both ways, with one notification in all', async () => {
+  test('a yes makes you friends both ways, and the one who asked hears it', async () => {
     const t = await two();
     assert.equal(await t.ask(t.anna, t.ben), 'sent');
     assert.deepEqual([await t.stands(t.anna, t.ben), await t.stands(t.ben, t.anna)], ['sent', 'asked']);
@@ -51,7 +51,7 @@ describe('asking', () => {
     assert.deepEqual([await t.stands(t.anna, t.ben), await t.stands(t.ben, t.anna)], ['friends', 'friends']);
     assert.deepEqual([(await t.friends(t.anna))[0].person.id, (await t.friends(t.ben))[0].person.id], [t.ben, t.anna]);
     assert.deepEqual(await t.asks(t.ben), []);
-    assert.deepEqual(await t.pushes(), ['ExponentPushToken[ben] Anna Lee wants to be friends']);
+    assert.deepEqual(await t.pushes(), ['ExponentPushToken[ben] Anna Lee wants to be friends', 'ExponentPushToken[anna] Ben Ito said yes']);
   });
 
   test('a no is silent, and asking again never reaches them twice', async () => {
@@ -87,7 +87,9 @@ describe('asking', () => {
     const t = await two();
     await t.ask(t.anna, t.ben);
     assert.equal(await t.api.fails('answer_friend', { p_person: t.ben, p_yes: true }), 'not-waiting');
+    await t.pushes();
     assert.equal(await t.ask(t.ben, t.anna), 'friends');
+    assert.deepEqual(await t.pushes(), ['ExponentPushToken[anna] Ben Ito said yes'], 'asking back is a yes too');
     assert.equal(await t.api.fails('ask_friend', { p_person: t.ben }), 'self');
     assert.equal(await t.api.fails('ask_friend', { p_person: 'nobody' }), 'unknown-person');
   });
@@ -277,6 +279,24 @@ describe('hand-me-downs', () => {
     assert.equal((await t.get()).pick[0], 'New');
     await t.end(t.ben, t.anna);
     assert.deepEqual(await t.get(), { pick: null, chart: [] });
+  });
+
+  test('new to you: further down the chart, without anything you play, saved, or were picked', async () => {
+    const t = await friendly();
+    const fresh = async () => (await t.call(t.anna, 'get_hand_me_downs')).fresh.map((c) => c.track.artist);
+    assert.deepEqual(await fresh(), []);
+    await t.plays(t.anna, 'Big Thief', 1);
+    await t.plays(t.ben, 'Big Thief', 9);
+    await t.plays(t.ben, 'Picked', 5); // becomes this week's pick
+    await t.plays(t.ben, 'Saved', 2);
+    await t.call(t.anna, 'toggle_save', { p_track: track('Saved-9', 'Saved'), p_saved: true });
+    for (let i = 0; i < 6; i++) await t.plays(t.ben, `Band ${i}`, 1);
+    const h = await t.call(t.anna, 'get_hand_me_downs');
+    assert.equal(h.pick.track.artist, 'Picked');
+    assert.equal(h.chart.length, 5);
+    assert.deepEqual(await fresh(), ['Band 0', 'Band 1', 'Band 2', 'Band 3', 'Band 4']);
+    await t.plays(t.anna, 'Band 0', 1); // played it now
+    assert.deepEqual(await fresh(), ['Band 1', 'Band 2', 'Band 3', 'Band 4', 'Band 5']);
   });
 
   test('the chart goes by how many friends, not who has something on repeat, and forgets after two weeks', async () => {

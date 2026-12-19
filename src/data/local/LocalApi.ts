@@ -602,7 +602,7 @@ export class LocalApi implements EarshotApi, SimHost {
     return [];
   }
   async getHandMeDowns(): Promise<HandMeDowns> {
-    return { pick: null, chart: [] };
+    return { pick: null, chart: [], fresh: [] };
   }
 
   async setSharing(on: boolean): Promise<void> {

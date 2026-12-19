@@ -3504,10 +3504,18 @@ end $$;
 create or replace trigger tell_friend after insert or update on app.friends for each row execute function app.on_friend();
 
 -- One notification every three hours at most, however many people ask. It covers everyone who's asked since the last one.
+-- A yes tells the one who asked, every time (a no never does).
 create or replace function app.push_on_friend() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare sender text; at bigint := app.now_ms(); told bigint; n integer;
 begin
+  if tg_op = 'UPDATE' and old.status = 'pending' and new.status = 'accepted' then
+    if (select notify_friends from app.profiles where id = new.from_id) then
+      perform app.push(new.from_id, coalesce((select name from app.profiles where id = new.to_id), 'They') || ' said yes',
+        'You''re friends now.', '/room/' || new.to_id);
+    end if;
+    return null;
+  end if;
   if new.status <> 'pending' or new.withdrawn then return null; end if;
   if tg_op = 'UPDATE' and new.from_id = old.from_id then return null; end if; -- taken back and asked again: they've heard
   select friends_told_at into told from app.profiles where id = new.to_id and notify_friends;
@@ -3534,25 +3542,31 @@ language sql stable set search_path = '' as $$
   where (pl.on_air or pl.area_id is not null) and pl.started_at > since
 $$;
 
--- For the You page: one artist a week that a friend keeps playing and you never have, and the five artists most of your
--- friends have had on in the last two weeks.
---   pick: they've played it 3+ times in two weeks, and you share at least one other artist. Closer taste and more plays win.
---   chart: by how many friends, then by plays, counting at most 10 from each so nobody's loop takes over.
-create or replace function public.get_hand_me_downs() returns jsonb
-language plpgsql security definer set search_path = '' as $$
-declare v text := app.need_me(); at bigint := app.now_ms(); fortnight bigint := at - 14 * 86400000::bigint;
-  week bigint := at - 7 * 86400000::bigint; mine text[]; known text[]; pick app.hand_me_downs; chart jsonb;
-begin
+-- The five artists most of someone's friends have had on since a moment, leaving out the ones in skip (lower case).
+-- By how many friends, then by plays, counting at most 10 from each so nobody's loop takes over.
+create or replace function app.friend_chart(v text, since bigint, skip text[]) returns jsonb
+language sql stable set search_path = '' as $$
   select coalesce(jsonb_agg(jsonb_build_object('track', app.track_by_id(c.top), 'friends', c.friends,
       'people', (select jsonb_agg(app.person_by_id(x.id) order by x.i) from unnest(c.who[1:3]) with ordinality x(id, i)))
       order by c.friends desc, c.n desc, c.artist), '[]'::jsonb)
-    into chart
   from (
     select a.artist, count(*)::integer as friends, sum(least(a.n, 10)) as n,
       array_agg(a.user_id order by a.n desc, a.user_id) as who, (array_agg(a.top order by a.n desc, a.user_id))[1] as top
     from (select fp.artist, fp.user_id, count(*) as n, mode() within group (order by fp.track_id) as top
-          from app.friend_plays(v, fortnight) fp group by fp.artist, fp.user_id) a
-    group by a.artist order by friends desc, n desc, a.artist limit 5) c;
+          from app.friend_plays(v, since) fp where fp.artist <> all (skip) group by fp.artist, fp.user_id) a
+    group by a.artist order by friends desc, n desc, a.artist limit 5) c
+$$;
+
+-- For the You page: one artist a week that a friend keeps playing and you never have, the five artists most of your
+-- friends have had on in the last two weeks, and the five of those (going further down) that are new to you.
+--   pick: they've played it 3+ times in two weeks, and you share at least one other artist. Closer taste and more plays win.
+--   fresh: never played, saved, in your room, in your Last.fm top, or picked for you before (this week's pick included).
+create or replace function public.get_hand_me_downs() returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); at bigint := app.now_ms(); fortnight bigint := at - 14 * 86400000::bigint;
+  week bigint := at - 7 * 86400000::bigint; mine text[]; known text[]; pick app.hand_me_downs; chart jsonb; fresh jsonb := '[]';
+begin
+  chart := app.friend_chart(v, fortnight, '{}');
 
   -- opening the page twice at once shouldn't make two picks
   perform pg_advisory_xact_lock(hashtextextended('hand-me-downs:' || v, 0));
@@ -3560,12 +3574,14 @@ begin
     where h.user_id = v and h.picked_at > week
       and h.friend_id in (select app.friends_of(v)) and app.shows_recent(h.friend_id) -- still friends, still showing
     order by h.picked_at desc limit 1;
-  if pick.user_id is null and chart <> '[]'::jsonb then
+  if chart <> '[]'::jsonb then
     mine := array(select distinct lower(t.artist) from app.plays pl join app.tracks t on t.id = pl.track_id where pl.user_id = v
       union select lower(x) from app.profiles p, unnest(p.lastfm_top || p.lastfm_top_all) x where p.id = v);
     known := mine || array(select lower(t.artist) from app.saves s join app.tracks t on t.id = s.track_id where s.user_id = v
       union select lower(t.artist) from app.shown_tracks(v) s join app.tracks t on t.id = s
       union select h.artist from app.hand_me_downs h where h.user_id = v);
+  end if;
+  if pick.user_id is null and chart <> '[]'::jsonb then
     insert into app.hand_me_downs (user_id, artist, friend_id, track_id, because, picked_at)
     select v, c.artist, c.user_id, c.top, b.because, at
     from (select fp.user_id, fp.artist, count(*) as n, mode() within group (order by fp.track_id) as top
@@ -3580,8 +3596,9 @@ begin
     order by least(c.n, 20) * sqrt(b.close) desc, c.n desc, c.artist, c.user_id limit 1
     returning * into pick;
   end if;
+  if chart <> '[]'::jsonb then fresh := app.friend_chart(v, fortnight, known || array['', coalesce(pick.artist, '')]); end if;
 
-  return jsonb_build_object('chart', chart, 'pick', case when pick.user_id is not null then jsonb_build_object(
+  return jsonb_build_object('chart', chart, 'fresh', fresh, 'pick', case when pick.user_id is not null then jsonb_build_object(
     'track', app.track_by_id(pick.track_id), 'person', app.person_by_id(pick.friend_id), 'because', pick.because) end);
 end $$;
 
@@ -3647,11 +3664,21 @@ language sql stable security definer set search_path = '' as $$
   ) > app.now_ms() - 1800000
 $$;
 
--- Everyone who's had it open in the last ten minutes.
+-- In the jam right now: had it open in the last ten minutes, or is playing what the host has on (app closed, still listening).
+create or replace function app.jam_in(p app.jam_people) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select not p.removed and (p.seen_at > app.now_ms() - 600000 or exists (
+    select 1 from app.jams j
+    join app.plays hp on hp.user_id = j.host_id and hp.ended_at is null and hp.started_at > app.now_ms() - 7200000
+    join app.plays mp on mp.user_id = p.user_id and mp.ended_at is null and mp.started_at > app.now_ms() - 7200000 and mp.track_id = hp.track_id
+    where j.id = p.jam_id))
+$$;
+
+-- Everyone in it (see jam_in), less anyone either of you blocked.
 create or replace function app.jam_here(j bigint, v text) returns setof text
 language sql stable security definer set search_path = '' as $$
   select p.user_id from app.jam_people p
-  where p.jam_id = j and not p.removed and p.seen_at > app.now_ms() - 600000 and not app.blocked(v, p.user_id)
+  where p.jam_id = j and app.jam_in(p) and not app.blocked(v, p.user_id)
 $$;
 
 -- Both in the same jam today (and neither left nor was put out).
@@ -3661,13 +3688,13 @@ language sql stable security definer set search_path = '' as $$
     where x.user_id = a and y.user_id = b and not x.removed and not y.removed and j.created_at > app.now_ms() - 86400000)
 $$;
 
--- A jam holds 30 at a time. The host and anyone already in always get in; a spot frees ten minutes after someone leaves.
+-- A jam holds 30 at a time. The host and anyone already in always get in; a spot frees when someone leaves, or ten minutes after they close it and stop playing along.
 -- shortcut: two people walking in at the same moment can take it to 31. Lock the jam row if that ever matters.
 create or replace function app.jam_full(j app.jams, v text) returns boolean
 language sql stable security definer set search_path = '' as $$
   select v <> j.host_id
-    and not exists (select 1 from app.jam_people p where p.jam_id = j.id and p.user_id = v and p.seen_at > app.now_ms() - 600000)
-    and (select count(*) from app.jam_people p where p.jam_id = j.id and not p.removed and p.seen_at > app.now_ms() - 600000) >= 30
+    and not exists (select 1 from app.jam_people p where p.jam_id = j.id and p.user_id = v and app.jam_in(p))
+    and (select count(*) from app.jam_people p where p.jam_id = j.id and app.jam_in(p)) >= 30
 $$;
 
 -- The jams on now, anywhere in the world: the busiest first.

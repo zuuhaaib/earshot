@@ -129,6 +129,31 @@ describe('jams', () => {
     assert.equal((await api.rpc('get_jam', { p_jam: id })).here.length, 2);
   });
 
+  test('someone with the app closed still counts while they play what the host has on', async () => {
+    const { api, anna, ben, cy } = await three();
+    await api.as(anna);
+    await api.rpc('set_now_playing', { p_track: track('t1', 'Slowdive', 'Alison'), p_note: null });
+    const id = await api.rpc('start_jam', { p_name: 'room', p_link: LINK });
+    for (const u of [ben, cy]) {
+      await api.as(u);
+      await api.rpc('get_jam', { p_jam: id });
+    }
+    await api.as(ben); // playing along
+    await api.rpc('set_now_playing', { p_track: track('t1', 'Slowdive', 'Alison'), p_note: null });
+    await api.as(cy); // something else
+    await api.rpc('set_now_playing', { p_track: track('t2', 'Ride', 'Vapour Trail'), p_note: null });
+
+    await api.clock.advance(15 * MIN); // everyone's closed the app
+    await api.as(cy);
+    const [listed] = await api.rpc('get_jams');
+    assert.equal(listed.here, 2); // anna and ben, both on Alison
+
+    await api.as(ben); // stops playing: gone from the count
+    await api.rpc('set_now_playing', { p_track: null, p_note: null });
+    await api.as(cy);
+    assert.equal((await api.rpc('get_jams'))[0].here, 1);
+  });
+
   test('holds 30: the next person is turned away until a spot frees, but the host and anyone in always get in', async () => {
     const { api, anna, ben, cy } = await three();
     await api.as(anna);

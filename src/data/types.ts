@@ -87,6 +87,8 @@ export type HandMeDowns = {
   pick: { track: Track; person: Person; because: string } | null;
   /** Artists, top first. `people` is up to three of the `friends` who play them. */
   chart: { track: Track; friends: number; people: Person[] }[];
+  /** The same, without artists you already play, saved or were picked. Missing from servers before 18 Dec 2026. */
+  fresh?: { track: Track; friends: number; people: Person[] }[];
 };
 
 export type ReplyTo = 'post' | 'guestbook';
