@@ -20,7 +20,23 @@ describe('jams', () => {
   test('only takes a Spotify Jam link', async () => {
     const { api, anna } = await three();
     await api.as(anna);
-    for (const bad of ['https://open.spotify.com/track/abc123', 'http://spotify.link/AbCdEf1234', 'https://evil.com/spotify.link/AbCdEf', 'spotify.link/AbCdEf1234', ''])
+    for (const bad of [
+      'https://open.spotify.com/track/abc123',
+      'http://spotify.link/AbCdEf1234',
+      'https://evil.com/spotify.link/AbCdEf',
+      'spotify.link/AbCdEf1234',
+      '',
+      // tricks that send you somewhere else
+      'https://spotify.link.evil.com/AbCdEf1234',
+      'https://open.spotify.com@evil.com/socialsession/abcdef',
+      'https://spotify.link/AbCdEf1234#@evil.com',
+      'https://spotify.link/AbCdEf1234?$fallback_url=https://evil.com',
+      'https://spotify.link/AbCdEf1234?%24fallback_url=evil.com',
+      'https://spotify.link/AbCdEf1234\nhttps://evil.com',
+      'javascript:alert(1)//spotify.link/AbCdEf',
+      'https://spotify.link/AbCdEf1234/../../evil',
+      'https://sp\u043etify.link/AbCdEf1234', // a Cyrillic o
+    ])
       assert.equal(await api.fails('start_jam', { p_name: 'late night', p_link: bad }), 'bad-link', bad);
     assert.equal(await api.fails('start_jam', { p_name: '  ', p_link: LINK }), 'no-name');
     assert.ok(await api.rpc('start_jam', { p_name: 'late night', p_link: 'https://open.spotify.com/socialsession/9xYz12AbCd?si=abc' }));
