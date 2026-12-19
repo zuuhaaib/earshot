@@ -256,6 +256,19 @@ privacy page is the safe fix. The app itself staying in English is the lower ris
 | Other law | Online content rules (PECA and its blocking rules) let the PTA ask for posts to come down. Needs a read if earshot grows there |
 | Risk | Medium |
 
+### Philippines (PH), Netherlands (NL), Sweden (SE), Denmark (DK), Finland (FI), Malaysia (MY), added 19 December 2026
+
+| | Regions (picker word) | Phones say | Time zone | Regulator |
+|---|---|---|---|---|
+| PH | The 18 regions, Negros Island Region (2024) included ("Region") | English. Phones often give the province ("Cebu", "Pampanga"), so every province is listed under its region | Asia/Manila | National Privacy Commission. Registration only above sizes earshot isn't near |
+| NL | The 12 provinces, in Dutch ("Province") | Dutch or English ("North Holland"). "The Hague" and "Den Bosch" map to "Den Haag" and "'s-Hertogenbosch" | Europe/Amsterdam | Autoriteit Persoonsgegevens |
+| SE | The 21 counties, in Swedish ("County") | "Stockholms län" or "Stockholm County". "Gothenburg" maps to "Göteborg" | Europe/Stockholm | IMY |
+| DK | The 5 regions, in Danish ("Region") | Danish or English ("Capital Region of Denmark"). "Copenhagen" maps to "København" | Europe/Copenhagen | Datatilsynet |
+| FI | The 19 regions, in Finnish ("Region") | Finnish, Swedish ("Nyland") or English ("Lapland"). Swedish city names map to Finnish ones | Europe/Helsinki | Data Protection Ombudsman |
+| MY | The 13 states and 3 federal territories ("State or territory") | English or Malay ("Pulau Pinang", "Wilayah Persekutuan Kuala Lumpur") | Asia/Kuala_Lumpur | Personal Data Protection Commissioner |
+
+Song search works in all six iTunes stores (checked 19 December 2026). NL, SE, DK and FI share the EU items above (trader status, EU representative). Risk: low for all six.
+
 ## Suggested order
 
 1. **Now, after the build:** New Zealand, Ireland, Portugal, Norway, Singapore. Low risk on top of the shared items.

@@ -37,10 +37,10 @@ describe('home cities', () => {
 
 describe('the rest of the world', () => {
   test('every country and its regions, with names unique across all of them (a name is the key on both sides)', () => {
-    const counts = ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK'].map((c) => regionsIn(c as never).length);
-    expect(counts).toEqual([4, 26, 8, 16, 1, 7, 16, 13, 19, 20, 9, 15, 16, 36, 7]);
+    const counts = ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK', 'PH', 'NL', 'SE', 'DK', 'FI', 'MY'].map((c) => regionsIn(c as never).length);
+    expect(counts).toEqual([4, 26, 8, 16, 1, 7, 16, 13, 19, 20, 9, 15, 16, 36, 7, 18, 12, 21, 5, 19, 16]);
     expect(new Set(REGIONS.map((r) => r.name)).size).toBe(REGIONS.length);
-    for (const c of ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK'])
+    for (const c of ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK', 'PH', 'NL', 'SE', 'DK', 'FI', 'MY'])
       expect(new Set(regionsIn(c as never).map((r) => r.abbr)).size).toBe(regionsIn(c as never).length);
   });
 
@@ -78,6 +78,12 @@ describe('the rest of the world', () => {
     expect([at('Punjab', 'PK'), at('Punjab', 'IN'), at('پنجاب', 'PK'), at('KPK', 'PK'), at('Islamabad', 'PK'), at('Azad Kashmir', 'PK')]).toEqual([
       'Punjab (Pakistan)', 'Punjab', 'Punjab (Pakistan)', 'Khyber Pakhtunkhwa', 'Islamabad Capital Territory', 'Azad Jammu and Kashmir',
     ]);
+    expect([at('Cebu', 'PH'), at('NCR', 'PH'), at('Calabarzon', 'PH'), at('North Holland', 'NL'), at('Stockholms län', 'SE'), at('Skåne County', 'SE')]).toEqual([
+      'Central Visayas', 'Metro Manila', 'Calabarzon', 'Noord-Holland', 'Stockholm', 'Skåne',
+    ]);
+    expect([at('Capital Region of Denmark', 'DK'), at('Region Midtjylland', 'DK'), at('Nyland', 'FI'), at('Lapland', 'FI'), at('Pulau Pinang', 'MY'), at('Federal Territory of Kuala Lumpur', 'MY')]).toEqual([
+      'Hovedstaden', 'Midtjylland', 'Uusimaa', 'Lappi', 'Penang', 'Kuala Lumpur',
+    ]);
     expect([at('دبي', 'AE'), at('Abu Zaby', 'AE'), at('Dubai Emirate', 'AE')]).toEqual(['Dubai', 'Abu Dhabi', 'Dubai']);
   });
 
@@ -86,6 +92,9 @@ describe('the rest of the world', () => {
     expect([cityName('Bangalore', 'Karnataka'), cityName('Gurgaon', 'Haryana'), cityName('Bombay', 'Maharashtra')]).toEqual(['Bengaluru', 'Gurugram', 'Mumbai']);
     expect([cityName('Warsaw', 'Mazowieckie'), cityName('Krakow', 'Małopolskie'), cityName('Cracow', 'Małopolskie'), cityName('Wroclaw', 'Dolnośląskie'), cityName('Lodz', 'Łódzkie')]).toEqual([
       'Warszawa', 'Kraków', 'Kraków', 'Wrocław', 'Łódź',
+    ]);
+    expect([cityName('Copenhagen', 'Hovedstaden'), cityName('Gothenburg', 'Västra Götaland'), cityName('The Hague', 'Zuid-Holland'), cityName('Malacca', 'Melaka'), cityName('Quezon City', 'Metro Manila')]).toEqual([
+      'København', 'Göteborg', 'Den Haag', 'Melaka', 'Quezon City',
     ]);
     expect([cityName('Frankfurt', 'Hessen'), cityName('Frankfurt', 'Brandenburg')]).toEqual(['Frankfurt am Main', 'Frankfurt']);
     expect(placeNames({ isoCountryCode: 'SG', region: null, city: null })).toEqual({ region: expect.objectContaining({ name: 'Singapore' }), city: 'Singapore' });

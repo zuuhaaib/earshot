@@ -677,7 +677,13 @@ language sql immutable as $$
     'Oslo','Akershus','Østfold','Buskerud','Innlandet','Vestfold','Telemark','Agder','Rogaland','Vestland','Møre og Romsdal','Trøndelag','Nordland','Troms','Finnmark',
     'Dolnośląskie','Kujawsko-Pomorskie','Lubelskie','Lubuskie','Łódzkie','Małopolskie','Mazowieckie','Opolskie','Podkarpackie','Podlaskie','Pomorskie','Śląskie','Świętokrzyskie','Warmińsko-Mazurskie','Wielkopolskie','Zachodniopomorskie',
     'Andhra Pradesh','Arunachal Pradesh','Assam','Bihar','Chhattisgarh','Goa','Gujarat','Haryana','Himachal Pradesh','Jharkhand','Karnataka','Kerala','Madhya Pradesh','Maharashtra','Manipur','Meghalaya','Mizoram','Nagaland','Odisha','Punjab','Rajasthan','Sikkim','Tamil Nadu','Telangana','Tripura','Uttar Pradesh','Uttarakhand','West Bengal','Andaman and Nicobar Islands','Chandigarh','Dadra and Nagar Haveli and Daman and Diu','Delhi','Jammu and Kashmir','Ladakh','Lakshadweep','Puducherry',
-    'Punjab (Pakistan)','Sindh','Khyber Pakhtunkhwa','Balochistan','Islamabad Capital Territory','Gilgit-Baltistan','Azad Jammu and Kashmir']
+    'Punjab (Pakistan)','Sindh','Khyber Pakhtunkhwa','Balochistan','Islamabad Capital Territory','Gilgit-Baltistan','Azad Jammu and Kashmir',
+    'Metro Manila','Cordillera Administrative Region','Ilocos Region','Cagayan Valley','Central Luzon','Calabarzon','Mimaropa','Bicol Region','Western Visayas','Negros Island Region','Central Visayas','Eastern Visayas','Zamboanga Peninsula','Northern Mindanao','Davao Region','Soccsksargen','Caraga','Bangsamoro',
+    'Drenthe','Flevoland','Friesland','Gelderland','Groningen','Limburg','Noord-Brabant','Noord-Holland','Overijssel','Utrecht','Zeeland','Zuid-Holland',
+    'Stockholm','Uppsala','Södermanland','Östergötland','Jönköping','Kronoberg','Kalmar','Gotland','Blekinge','Skåne','Halland','Västra Götaland','Värmland','Örebro','Västmanland','Dalarna','Gävleborg','Västernorrland','Jämtland','Västerbotten','Norrbotten',
+    'Hovedstaden','Sjælland','Syddanmark','Midtjylland','Nordjylland',
+    'Uusimaa','Varsinais-Suomi','Satakunta','Kanta-Häme','Pirkanmaa','Päijät-Häme','Kymenlaakso','Etelä-Karjala','Etelä-Savo','Pohjois-Savo','Pohjois-Karjala','Keski-Suomi','Etelä-Pohjanmaa','Pohjanmaa','Keski-Pohjanmaa','Pohjois-Pohjanmaa','Kainuu','Lappi','Ahvenanmaa',
+    'Johor','Kedah','Kelantan','Melaka','Negeri Sembilan','Pahang','Penang','Perak','Perlis','Selangor','Terengganu','Sabah','Sarawak','Kuala Lumpur','Labuan','Putrajaya']
 $$;
 
 -- The country of each region in app.regions(), position for position.
@@ -689,6 +695,7 @@ language sql immutable as $$
     || array_fill('FR'::text, array[13]) || array_fill('ES'::text, array[19]) || array_fill('PT'::text, array[20])
     || array_fill('AT'::text, array[9]) || array_fill('NO'::text, array[15]) || array_fill('PL'::text, array[16]) || array_fill('IN'::text, array[36])
     || array_fill('PK'::text, array[7])
+    || array_fill('PH'::text, array[18]) || array_fill('NL'::text, array[12]) || array_fill('SE'::text, array[21]) || array_fill('DK'::text, array[5]) || array_fill('FI'::text, array[19]) || array_fill('MY'::text, array[16])
 $$;
 
 -- "Texas" from "Austin, Texas"; the GTA cities are in Ontario.
@@ -711,7 +718,8 @@ language sql immutable as $$
   select case scope when 'Canada' then 'CA' when 'United States' then 'US' when 'United Kingdom' then 'GB'
     when 'Ireland' then 'IE' when 'Australia' then 'AU' when 'New Zealand' then 'NZ' when 'United Arab Emirates' then 'AE'
     when 'Germany' then 'DE' when 'France' then 'FR' when 'Spain' then 'ES' when 'Portugal' then 'PT'
-    when 'Austria' then 'AT' when 'Norway' then 'NO' when 'Poland' then 'PL' when 'India' then 'IN' when 'Pakistan' then 'PK' end
+    when 'Austria' then 'AT' when 'Norway' then 'NO' when 'Poland' then 'PL' when 'India' then 'IN' when 'Pakistan' then 'PK'
+    when 'Philippines' then 'PH' when 'Netherlands' then 'NL' when 'Sweden' then 'SE' when 'Denmark' then 'DK' when 'Finland' then 'FI' when 'Malaysia' then 'MY' end
 $$;
 
 -- Whether a city's posts and threads belong on a board: the GTA's, a whole state or province's, a whole country's,
@@ -2522,6 +2530,12 @@ language sql immutable set search_path = '' as $$
     when p_id like 'nb:PL|%' then 'Europe/Warsaw'
     when p_id like 'nb:IN|%' then 'Asia/Kolkata'
     when p_id like 'nb:PK|%' then 'Asia/Karachi'
+    when p_id like 'nb:PH|%' then 'Asia/Manila'
+    when p_id like 'nb:NL|%' then 'Europe/Amsterdam'
+    when p_id like 'nb:SE|%' then 'Europe/Stockholm'
+    when p_id like 'nb:DK|%' then 'Europe/Copenhagen'
+    when p_id like 'nb:FI|%' then 'Europe/Helsinki'
+    when p_id like 'nb:MY|%' then 'Asia/Kuala_Lumpur'
     when p_id like 'nb:NZ|%' then 'Pacific/Auckland'
     when p_id like 'nb:ES|%' then case split_part(p_id, '|', 2) when 'CN' then 'Atlantic/Canary' else 'Europe/Madrid' end
     when p_id like 'nb:PT|%' then case split_part(p_id, '|', 2) when '20' then 'Atlantic/Azores' else 'Europe/Lisbon' end
