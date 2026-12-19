@@ -321,6 +321,22 @@ export const WORLD: WorldCountry[] = [
       { name: 'Puducherry', abbr: 'PY', cities: ['Puducherry'], also: ['Pondicherry'] },
     ],
   },
+  {
+    code: 'PK',
+    name: 'Pakistan',
+    word: 'Province or territory',
+    // in English, as most phones there use it; Urdu names in `also`. "Punjab (Pakistan)": India has a Punjab, and a
+    // region's name is its key on both sides, so the two can't share it (phones saying "Punjab" still match by country)
+    regions: [
+      { name: 'Punjab (Pakistan)', abbr: 'PB', cities: ['Lahore', 'Faisalabad', 'Rawalpindi', 'Multan', 'Gujranwala', 'Sialkot', 'Bahawalpur', 'Sargodha', 'Sahiwal', 'Sheikhupura'], also: ['Punjab', 'پنجاب'] },
+      { name: 'Sindh', abbr: 'SD', cities: ['Karachi', 'Hyderabad', 'Sukkur', 'Larkana', 'Nawabshah', 'Mirpur Khas'], also: ['سندھ'] },
+      { name: 'Khyber Pakhtunkhwa', abbr: 'KP', cities: ['Peshawar', 'Mardan', 'Abbottabad', 'Mingora', 'Kohat', 'Dera Ismail Khan'], also: ['KPK', 'خیبر پختونخوا'] },
+      { name: 'Balochistan', abbr: 'BA', cities: ['Quetta', 'Gwadar', 'Turbat', 'Khuzdar'], also: ['Baluchistan', 'بلوچستان'] },
+      { name: 'Islamabad Capital Territory', abbr: 'IS', cities: ['Islamabad'], also: ['Islamabad', 'اسلام آباد'] },
+      { name: 'Gilgit-Baltistan', abbr: 'GB', cities: ['Gilgit', 'Skardu'], also: ['گلگت بلتستان'] },
+      { name: 'Azad Jammu and Kashmir', abbr: 'JK', cities: ['Muzaffarabad', 'Mirpur', 'Rawalakot'], also: ['Azad Kashmir', 'AJK', 'آزاد کشمیر'] },
+    ],
+  },
 ];
 
 /**
@@ -379,6 +395,8 @@ export const CITY_ALSO: Record<string, string> = {
   Baroda: 'Vadodara',
   Vizag: 'Visakhapatnam',
   Panjim: 'Panaji',
+  Lyallpur: 'Faisalabad',
+  Pindi: 'Rawalpindi',
   'Chhatrapati Sambhajinagar': 'Aurangabad',
   'Sri Vijaya Puram': 'Port Blair',
 };

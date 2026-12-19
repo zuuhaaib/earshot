@@ -244,6 +244,18 @@ privacy page is the safe fix. The app itself staying in English is the lower ris
 | Data law | GDPR. Regulator: the UODO (Urząd Ochrony Danych Osobowych) |
 | Risk | Low on top of the shared EU items (trader status, EU representative). No Impressum-style rule found for an app like this; check before relying on that |
 
+### Pakistan (PK), added 19 December 2026
+
+| | |
+|---|---|
+| Regions | The 4 provinces and 3 territories, in English (picker: "Province or territory"), Gilgit-Baltistan and Azad Jammu and Kashmir included as Pakistan administers them, the way India's list has Jammu and Kashmir and Ladakh |
+| Phones say | English or Urdu ("پنجاب"). Both match. Punjab is listed as "Punjab (Pakistan)", since India has a Punjab and a region's name is its key; a phone in Pakistan saying "Punjab" still matches |
+| Time zone | Asia/Karachi |
+| Song search | Pakistan's iTunes store works (checked 19 December 2026), with somewhat fewer results than Canada's |
+| Data law | No privacy regulator named on the privacy page: I couldn't confirm Pakistan has one in place yet. Check before relying on that |
+| Other law | Online content rules (PECA and its blocking rules) let the PTA ask for posts to come down. Needs a read if earshot grows there |
+| Risk | Medium |
+
 ## Suggested order
 
 1. **Now, after the build:** New Zealand, Ireland, Portugal, Norway, Singapore. Low risk on top of the shared items.

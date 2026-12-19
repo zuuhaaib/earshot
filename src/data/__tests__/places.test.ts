@@ -37,10 +37,10 @@ describe('home cities', () => {
 
 describe('the rest of the world', () => {
   test('every country and its regions, with names unique across all of them (a name is the key on both sides)', () => {
-    const counts = ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN'].map((c) => regionsIn(c as never).length);
-    expect(counts).toEqual([4, 26, 8, 16, 1, 7, 16, 13, 19, 20, 9, 15, 16, 36]);
+    const counts = ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK'].map((c) => regionsIn(c as never).length);
+    expect(counts).toEqual([4, 26, 8, 16, 1, 7, 16, 13, 19, 20, 9, 15, 16, 36, 7]);
     expect(new Set(REGIONS.map((r) => r.name)).size).toBe(REGIONS.length);
-    for (const c of ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN'])
+    for (const c of ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK'])
       expect(new Set(regionsIn(c as never).map((r) => r.abbr)).size).toBe(regionsIn(c as never).length);
   });
 
@@ -74,6 +74,9 @@ describe('the rest of the world', () => {
     ]);
     expect([at('Mazowieckie', 'PL'), at('Masovian Voivodeship', 'PL'), at('województwo łódzkie', 'PL'), at('Lodz Voivodeship', 'PL'), at('Lesser Poland', 'PL')]).toEqual([
       'Mazowieckie', 'Mazowieckie', 'Łódzkie', 'Łódzkie', 'Małopolskie',
+    ]);
+    expect([at('Punjab', 'PK'), at('Punjab', 'IN'), at('پنجاب', 'PK'), at('KPK', 'PK'), at('Islamabad', 'PK'), at('Azad Kashmir', 'PK')]).toEqual([
+      'Punjab (Pakistan)', 'Punjab', 'Punjab (Pakistan)', 'Khyber Pakhtunkhwa', 'Islamabad Capital Territory', 'Azad Jammu and Kashmir',
     ]);
     expect([at('دبي', 'AE'), at('Abu Zaby', 'AE'), at('Dubai Emirate', 'AE')]).toEqual(['Dubai', 'Abu Dhabi', 'Dubai']);
   });
@@ -118,6 +121,8 @@ describe('searching for home', () => {
   const names = (q: string, c?: string) => searchPlaces(q, c as never).map((h) => `${h.kind}:${h.name}`);
   test('countries, regions and cities, by any spelling, starting-with first', () => {
     expect(names('krak')).toEqual(['city:Kraków']);
+    expect(names('lahore')).toEqual(['city:Lahore']);
+    expect(names('karachi')).toEqual(['city:Karachi']);
     expect(names('warsaw')).toEqual(['city:Warszawa']);
     expect(names('bavaria')).toEqual(['region:Bayern']);
     expect(names('pol')[0]).toBe('country:Poland');

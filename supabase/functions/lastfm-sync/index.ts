@@ -117,7 +117,7 @@ async function rpc(fn: string, args: Record<string, unknown>): Promise<unknown> 
 }
 
 // The stores of the countries earshot is in (COUNTRIES in src/data/places.ts); anything else looks in Canada's.
-const STORES = ['CA', 'US', 'GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN'];
+const STORES = ['CA', 'US', 'GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK'];
 type Due = { id: string; user: string; key: string | null; country?: string };
 
 /** The artist names in a user.getTopArtists answer, most-played first. */

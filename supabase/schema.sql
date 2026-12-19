@@ -676,7 +676,8 @@ language sql immutable as $$
     'Burgenland','Kärnten','Niederösterreich','Oberösterreich','Salzburg','Steiermark','Tirol','Vorarlberg','Wien',
     'Oslo','Akershus','Østfold','Buskerud','Innlandet','Vestfold','Telemark','Agder','Rogaland','Vestland','Møre og Romsdal','Trøndelag','Nordland','Troms','Finnmark',
     'Dolnośląskie','Kujawsko-Pomorskie','Lubelskie','Lubuskie','Łódzkie','Małopolskie','Mazowieckie','Opolskie','Podkarpackie','Podlaskie','Pomorskie','Śląskie','Świętokrzyskie','Warmińsko-Mazurskie','Wielkopolskie','Zachodniopomorskie',
-    'Andhra Pradesh','Arunachal Pradesh','Assam','Bihar','Chhattisgarh','Goa','Gujarat','Haryana','Himachal Pradesh','Jharkhand','Karnataka','Kerala','Madhya Pradesh','Maharashtra','Manipur','Meghalaya','Mizoram','Nagaland','Odisha','Punjab','Rajasthan','Sikkim','Tamil Nadu','Telangana','Tripura','Uttar Pradesh','Uttarakhand','West Bengal','Andaman and Nicobar Islands','Chandigarh','Dadra and Nagar Haveli and Daman and Diu','Delhi','Jammu and Kashmir','Ladakh','Lakshadweep','Puducherry']
+    'Andhra Pradesh','Arunachal Pradesh','Assam','Bihar','Chhattisgarh','Goa','Gujarat','Haryana','Himachal Pradesh','Jharkhand','Karnataka','Kerala','Madhya Pradesh','Maharashtra','Manipur','Meghalaya','Mizoram','Nagaland','Odisha','Punjab','Rajasthan','Sikkim','Tamil Nadu','Telangana','Tripura','Uttar Pradesh','Uttarakhand','West Bengal','Andaman and Nicobar Islands','Chandigarh','Dadra and Nagar Haveli and Daman and Diu','Delhi','Jammu and Kashmir','Ladakh','Lakshadweep','Puducherry',
+    'Punjab (Pakistan)','Sindh','Khyber Pakhtunkhwa','Balochistan','Islamabad Capital Territory','Gilgit-Baltistan','Azad Jammu and Kashmir']
 $$;
 
 -- The country of each region in app.regions(), position for position.
@@ -687,6 +688,7 @@ language sql immutable as $$
     || array_fill('SG'::text, array[1]) || array_fill('AE'::text, array[7]) || array_fill('DE'::text, array[16])
     || array_fill('FR'::text, array[13]) || array_fill('ES'::text, array[19]) || array_fill('PT'::text, array[20])
     || array_fill('AT'::text, array[9]) || array_fill('NO'::text, array[15]) || array_fill('PL'::text, array[16]) || array_fill('IN'::text, array[36])
+    || array_fill('PK'::text, array[7])
 $$;
 
 -- "Texas" from "Austin, Texas"; the GTA cities are in Ontario.
@@ -709,7 +711,7 @@ language sql immutable as $$
   select case scope when 'Canada' then 'CA' when 'United States' then 'US' when 'United Kingdom' then 'GB'
     when 'Ireland' then 'IE' when 'Australia' then 'AU' when 'New Zealand' then 'NZ' when 'United Arab Emirates' then 'AE'
     when 'Germany' then 'DE' when 'France' then 'FR' when 'Spain' then 'ES' when 'Portugal' then 'PT'
-    when 'Austria' then 'AT' when 'Norway' then 'NO' when 'Poland' then 'PL' when 'India' then 'IN' end
+    when 'Austria' then 'AT' when 'Norway' then 'NO' when 'Poland' then 'PL' when 'India' then 'IN' when 'Pakistan' then 'PK' end
 $$;
 
 -- Whether a city's posts and threads belong on a board: the GTA's, a whole state or province's, a whole country's,
@@ -2519,6 +2521,7 @@ language sql immutable set search_path = '' as $$
     when p_id like 'nb:NO|%' then 'Europe/Oslo'
     when p_id like 'nb:PL|%' then 'Europe/Warsaw'
     when p_id like 'nb:IN|%' then 'Asia/Kolkata'
+    when p_id like 'nb:PK|%' then 'Asia/Karachi'
     when p_id like 'nb:NZ|%' then 'Pacific/Auckland'
     when p_id like 'nb:ES|%' then case split_part(p_id, '|', 2) when 'CN' then 'Atlantic/Canary' else 'Europe/Madrid' end
     when p_id like 'nb:PT|%' then case split_part(p_id, '|', 2) when '20' then 'Atlantic/Azores' else 'Europe/Lisbon' end
