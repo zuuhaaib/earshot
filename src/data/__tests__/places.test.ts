@@ -1,7 +1,7 @@
 import { areaById, namedArea } from '../areas';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cityName, cityOf, COUNTRIES, countryOf, findRegion, goodHome, homeKey, inScope, isWide, placeNames, regionOf, REGIONS, regionsIn, scopeName, scopesFor, spotPrefix, widerOf } from '../places';
+import { cityName, cityOf, COUNTRIES, countryOf, findRegion, goodHome, homeKey, inScope, isWide, placeNames, regionOf, REGIONS, regionsIn, scopeName, scopesFor, searchPlaces, spotPrefix, widerOf } from '../places';
 import { storeCountry } from '../../music/itunes';
 
 describe('home cities', () => {
@@ -37,10 +37,10 @@ describe('home cities', () => {
 
 describe('the rest of the world', () => {
   test('every country and its regions, with names unique across all of them (a name is the key on both sides)', () => {
-    const counts = ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'IN'].map((c) => regionsIn(c as never).length);
-    expect(counts).toEqual([4, 26, 8, 16, 1, 7, 16, 13, 19, 20, 9, 15, 36]);
+    const counts = ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN'].map((c) => regionsIn(c as never).length);
+    expect(counts).toEqual([4, 26, 8, 16, 1, 7, 16, 13, 19, 20, 9, 15, 16, 36]);
     expect(new Set(REGIONS.map((r) => r.name)).size).toBe(REGIONS.length);
-    for (const c of ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'IN'])
+    for (const c of ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN'])
       expect(new Set(regionsIn(c as never).map((r) => r.abbr)).size).toBe(regionsIn(c as never).length);
   });
 
@@ -72,12 +72,18 @@ describe('the rest of the world', () => {
     expect([at('NCT of Delhi', 'IN'), at('Orissa', 'IN'), at('TG', 'IN'), at('Jammu & Kashmir', 'IN'), at('MH', 'IN'), at('Pondicherry', 'IN')]).toEqual([
       'Delhi', 'Odisha', 'Telangana', 'Jammu and Kashmir', 'Maharashtra', 'Puducherry',
     ]);
+    expect([at('Mazowieckie', 'PL'), at('Masovian Voivodeship', 'PL'), at('województwo łódzkie', 'PL'), at('Lodz Voivodeship', 'PL'), at('Lesser Poland', 'PL')]).toEqual([
+      'Mazowieckie', 'Mazowieckie', 'Łódzkie', 'Łódzkie', 'Małopolskie',
+    ]);
     expect([at('دبي', 'AE'), at('Abu Zaby', 'AE'), at('Dubai Emirate', 'AE')]).toEqual(['Dubai', 'Abu Dhabi', 'Dubai']);
   });
 
   test('cities as the lists spell them, and Singapore with nothing named', () => {
     expect([cityName('Munich', 'Bayern'), cityName('München', 'Bayern'), cityName('Vienna', 'Wien'), cityName('Erding', 'Bayern')]).toEqual(['München', 'München', 'Wien', 'Erding']);
     expect([cityName('Bangalore', 'Karnataka'), cityName('Gurgaon', 'Haryana'), cityName('Bombay', 'Maharashtra')]).toEqual(['Bengaluru', 'Gurugram', 'Mumbai']);
+    expect([cityName('Warsaw', 'Mazowieckie'), cityName('Krakow', 'Małopolskie'), cityName('Cracow', 'Małopolskie'), cityName('Wroclaw', 'Dolnośląskie'), cityName('Lodz', 'Łódzkie')]).toEqual([
+      'Warszawa', 'Kraków', 'Kraków', 'Wrocław', 'Łódź',
+    ]);
     expect([cityName('Frankfurt', 'Hessen'), cityName('Frankfurt', 'Brandenburg')]).toEqual(['Frankfurt am Main', 'Frankfurt']);
     expect(placeNames({ isoCountryCode: 'SG', region: null, city: null })).toEqual({ region: expect.objectContaining({ name: 'Singapore' }), city: 'Singapore' });
     expect(placeNames({ isoCountryCode: 'DE', region: 'Bavaria', city: 'Munich' }).city).toBe('München');
@@ -106,4 +112,25 @@ describe('neighbourhoods the phone names', () => {
 
 test('music search uses the phone’s store country', () => {
   expect([storeCountry('en-US'), storeCountry('fr-CA'), storeCountry('en')]).toEqual(['US', 'CA', 'CA']);
+});
+
+describe('searching for home', () => {
+  const names = (q: string, c?: string) => searchPlaces(q, c as never).map((h) => `${h.kind}:${h.name}`);
+  test('countries, regions and cities, by any spelling, starting-with first', () => {
+    expect(names('krak')).toEqual(['city:Kraków']);
+    expect(names('warsaw')).toEqual(['city:Warszawa']);
+    expect(names('bavaria')).toEqual(['region:Bayern']);
+    expect(names('pol')[0]).toBe('country:Poland');
+    expect(names('lesser pol')).toEqual(['region:Małopolskie']);
+    expect(names('munich')).toEqual(['city:München']);
+    expect(names('ontario')[0]).toBe('region:Ontario');
+    expect(names('a')).toEqual([]);
+    expect(searchPlaces('o').length).toBe(0);
+    expect(searchPlaces('on').length).toBeLessThanOrEqual(8);
+  });
+  test('kept to one country when moving home by hand', () => {
+    expect(names('perth', 'AU')).toEqual(['city:Perth']);
+    expect(searchPlaces('perth', 'AU')[0]).toMatchObject({ region: 'Western Australia' });
+    expect(names('perth').length).toBeGreaterThan(1);
+  });
 });

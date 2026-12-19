@@ -234,6 +234,16 @@ privacy page is the safe fix. The app itself staying in English is the lower ris
 | Data law | GDPR through the EEA. Regulator: Datatilsynet |
 | Risk | Low. GDPR applies; the Digital Services Act is EU law, and I found nothing saying Apple's trader rule covers Norway's store, so check App Store Connect when you get there |
 
+### Poland (PL), added 19 December 2026
+
+| | |
+|---|---|
+| Regions | The 16 voivodeships, in Polish ("Mazowieckie", "Małopolskie"; picker: "Voivodeship") |
+| Phones say | The bare Polish name, "województwo mazowieckie", or English ("Masovian Voivodeship", "Lesser Poland"). All match; "Wroclaw" and "Lodz" match "Wrocław" and "Łódź", and "Warsaw" and "Cracow" map to "Warszawa" and "Kraków" |
+| Time zone | Europe/Warsaw |
+| Data law | GDPR. Regulator: the UODO (Urząd Ochrony Danych Osobowych) |
+| Risk | Low on top of the shared EU items (trader status, EU representative). No Impressum-style rule found for an app like this; check before relying on that |
+
 ## Suggested order
 
 1. **Now, after the build:** New Zealand, Ireland, Portugal, Norway, Singapore. Low risk on top of the shared items.

@@ -9,7 +9,7 @@
 import { cities as GTA, REGION } from './areas';
 import { CITY_ALSO, WORLD } from './world';
 
-export type Country = 'CA' | 'US' | 'GB' | 'IE' | 'AU' | 'NZ' | 'SG' | 'AE' | 'DE' | 'FR' | 'ES' | 'PT' | 'AT' | 'NO' | 'IN';
+export type Country = 'CA' | 'US' | 'GB' | 'IE' | 'AU' | 'NZ' | 'SG' | 'AE' | 'DE' | 'FR' | 'ES' | 'PT' | 'AT' | 'NO' | 'PL' | 'IN';
 export type Region = { name: string; abbr: string; country: Country };
 
 export const COUNTRIES: { code: Country; name: string }[] = [
@@ -127,9 +127,10 @@ export const citiesIn = (region: string) => CITIES[region] ?? [];
 const plain = (s: string) =>
   s
     .toLowerCase()
-    .replace(/^(county|co\.)\s+/, '')
-    .replace(/\s+(region|emirate|city|city and county|county)$/, '')
+    .replace(/^(county|co\.|województwo)\s+/, '')
+    .replace(/\s+(region|emirate|city|city and county|county|voivodeship)$/, '')
     .replace(/ø/g, 'o')
+    .replace(/ł/g, 'l')
     .replace(/æ/g, 'ae')
     .replace(/ß/g, 'ss')
     .normalize('NFD')
@@ -168,6 +169,42 @@ export function placeNames(p: { isoCountryCode?: string | null; region?: string 
   const only = region && regionsIn(region.country).length === 1 ? citiesIn(region.name)[0] : null;
   const said = only ?? p.city?.trim();
   return { region, city: said ? (region ? cityName(said, region.name) : said) : null };
+}
+
+export type PlaceHit =
+  | { kind: 'country'; country: Country; name: string }
+  | { kind: 'region'; country: Country; name: string }
+  | { kind: 'city'; country: Country; region: string; name: string };
+
+/**
+ * The home picker's search: countries, regions and listed cities whose name (or another spelling: "Bavaria", "Munich")
+ * has what was typed in it, the ones starting with it first, up to `max`. `country` keeps it to one country.
+ */
+export function searchPlaces(typed: string, country?: Country | null, max = 8): PlaceHit[] {
+  const q = plain(typed);
+  if (q.length < 2) return [];
+  const otherCities = Object.entries(CITY_ALSO);
+  const score = (names: string[]) => {
+    const p = names.map(plain);
+    return p.some((n) => n.startsWith(q)) ? 0 : p.some((n) => n.includes(q)) ? 1 : null;
+  };
+  const hits: { hit: PlaceHit; s: number }[] = [];
+  for (const c of COUNTRIES) {
+    if (country && c.code !== country) continue;
+    const s = score([c.name]);
+    if (s !== null && regionsIn(c.code).length > 1) hits.push({ hit: { kind: 'country', country: c.code, name: c.name }, s });
+  }
+  for (const r of REGIONS) {
+    if (country && r.country !== country) continue;
+    const s = score([r.name, ...(ALSO[r.name] ?? [])]);
+    if (s !== null && regionsIn(r.country).length > 1) hits.push({ hit: { kind: 'region', country: r.country, name: r.name }, s: s + 0.5 });
+    for (const city of citiesIn(r.name)) {
+      const cs = score([city, ...otherCities.filter(([, to]) => to === city).map(([from]) => from)]);
+      if (cs !== null) hits.push({ hit: { kind: 'city', country: r.country, region: r.name, name: city }, s: cs + 0.2 });
+    }
+  }
+  // stable sort keeps the lists' own order (biggest places first) within a score
+  return hits.sort((a, b) => a.s - b.s).slice(0, max).map((h) => h.hit);
 }
 
 const isGta = (s: string) => (GTA as readonly string[]).includes(s);
