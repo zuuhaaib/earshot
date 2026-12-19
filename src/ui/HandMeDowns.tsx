@@ -68,24 +68,27 @@ export function HandMeDowns({ scope }: { scope: string }) {
         </Card>
       ) : null}
       <Card rotate={-0.4} innerStyle={{ paddingTop: 14, paddingBottom: pages.length > 1 ? 12 : 4 }}>
+        {/* pages wait for the card's width: unsized, a long name lays out on one line and pushes the badges onto the next page */}
         <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-          <ScrollView
-            horizontal
-            pagingEnabled
-            showsHorizontalScrollIndicator={false}
-            scrollEnabled={pages.length > 1}
-            scrollEventThrottle={50}
-            onScroll={(e) => width && setPage(Math.round(e.nativeEvent.contentOffset.x / width))}
-          >
-            {pages.map((pg) => (
-              <View key={pg.label} style={{ width: width || undefined, paddingHorizontal: 12 }}>
-                <Txt variant="label" tone="soft" style={{ marginBottom: 4 }}>
-                  {pg.label}
-                </Txt>
-                <Rows list={pg.list} open={open} />
-              </View>
-            ))}
-          </ScrollView>
+          {width ? (
+            <ScrollView
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              scrollEnabled={pages.length > 1}
+              scrollEventThrottle={50}
+              onScroll={(e) => setPage(Math.round(e.nativeEvent.contentOffset.x / width))}
+            >
+              {pages.map((pg) => (
+                <View key={pg.label} style={{ width, paddingHorizontal: 12, overflow: 'hidden' }}>
+                  <Txt variant="label" tone="soft" style={{ marginBottom: 4 }}>
+                    {pg.label}
+                  </Txt>
+                  <Rows list={pg.list} open={open} />
+                </View>
+              ))}
+            </ScrollView>
+          ) : null}
         </View>
         {pages.length > 1 ? (
           <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 8, marginTop: 6 }} accessible accessibilityLabel={`Page ${page + 1} of ${pages.length}. Swipe for ${page ? 'what your friends are playing' : 'artists new to you'}`}>
@@ -114,9 +117,9 @@ function Rows({ list, open }: { list: Chart; open: (artist: string) => void }) {
           onPress={() => open(c.track.artist)}
           accessibilityRole="button"
           accessibilityLabel={`${i + 1}, ${c.track.artist}${only ? '' : `, ${c.friends === 1 ? first(c.people[0].name) : `${c.friends} friends`}`}. Open their page`}
-          style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 }}
+          style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 }}
         >
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <Txt variant="titleSm" numberOfLines={2}>
               {c.track.artist}
             </Txt>
@@ -126,7 +129,7 @@ function Rows({ list, open }: { list: Chart; open: (artist: string) => void }) {
               </Txt>
             )}
           </View>
-          {only ? null : <BadgeStack people={c.people} />}
+          {only ? null : <View style={{ flexShrink: 0 }}><BadgeStack people={c.people} /></View>}
         </Pressable>
       </View>
     </View>
