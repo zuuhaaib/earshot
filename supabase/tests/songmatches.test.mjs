@@ -102,6 +102,24 @@ describe('songs that found each other', () => {
     ]);
   });
 
+  test('two people in the same jam are not told, until one of them leaves it', async () => {
+    const { api, anna, ben } = await neighbours();
+    await api.as(anna);
+    const jam = await api.rpc('start_jam', { p_name: 'room', p_link: 'https://spotify.link/AbCdEf1234' });
+    await api.as(ben);
+    await api.rpc('get_jam', { p_jam: jam });
+    await play(api, ben);
+    await play(api, anna);
+    assert.deepEqual(await matches(api), []);
+
+    await api.as(ben);
+    await api.rpc('leave_jam', { p_jam: jam });
+    await api.clock.advance(MIN);
+    await play(api, anna, track('other', 'Someone', 'Another Song'));
+    await play(api, anna);
+    assert.equal((await matches(api)).length, 2);
+  });
+
   test('a different song, too long ago, a different area, or someone blocked: no match', async () => {
     let n = await neighbours();
     await play(n.api, n.ben, track('other', 'Someone', 'Another Song'));

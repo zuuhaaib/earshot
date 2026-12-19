@@ -491,6 +491,9 @@ export class CloudApi implements EarshotApi {
   endJam(id: string) {
     return this.write<void>('end_jam', { p_jam: id }, 'jam');
   }
+  leaveJam(id: string) {
+    return this.write<void>('leave_jam', { p_jam: id }, 'jam');
+  }
   sayInJam(id: string, body: string) {
     return this.write<void>('say_in_jam', { p_jam: id, p_body: body }, 'jam');
   }

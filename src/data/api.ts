@@ -253,6 +253,8 @@ export interface EarshotApi {
   /** Start a jam around a Spotify Jam link; any you had going ends. Answers its id. Throws 'bad-link', 'no-name' or 'too-many'. */
   startJam(name: string, link: string): Promise<string>;
   endJam(id: string): Promise<void>;
+  /** Leave a jam you're in, so you're off the list of who's here. */
+  leaveJam(id: string): Promise<void>;
   /** Say something in a jam. Throws 'too-many' (20 a minute), 'removed' or 'jam-over'. */
   sayInJam(id: string, body: string): Promise<void>;
   /** The host puts someone out of their jam. */

@@ -1165,6 +1165,7 @@ export class LocalApi implements EarshotApi, SimHost {
     throw new Error('server-only');
   }
   async endJam(): Promise<void> {}
+  async leaveJam(): Promise<void> {}
   async sayInJam(): Promise<void> {}
   async removeFromJam(): Promise<void> {}
 

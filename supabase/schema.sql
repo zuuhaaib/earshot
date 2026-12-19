@@ -2589,6 +2589,7 @@ begin
           and u.sharing and u.song_matches
           and pl.started_at > new.started_at - 43200000 and pl.started_at <= new.started_at
           and not app.blocked(new.user_id, pl.user_id)
+          and not app.jammed_together(new.user_id, pl.user_id) -- in a jam, the same song is the point
         order by pl.user_id, pl.started_at desc
       ) x order by x.started_at desc
     loop
@@ -3653,6 +3654,13 @@ language sql stable security definer set search_path = '' as $$
   where p.jam_id = j and not p.removed and p.seen_at > app.now_ms() - 600000 and not app.blocked(v, p.user_id)
 $$;
 
+-- Both in the same jam today (and neither left nor was put out).
+create or replace function app.jammed_together(a text, b text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from app.jam_people x join app.jam_people y on y.jam_id = x.jam_id join app.jams j on j.id = x.jam_id
+    where x.user_id = a and y.user_id = b and not x.removed and not y.removed and j.created_at > app.now_ms() - 86400000)
+$$;
+
 -- A jam holds 30 at a time. The host and anyone already in always get in; a spot frees ten minutes after someone leaves.
 -- shortcut: two people walking in at the same moment can take it to 31. Lock the jam row if that ever matters.
 create or replace function app.jam_full(j app.jams, v text) returns boolean
@@ -3724,6 +3732,15 @@ language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me();
 begin
   update app.jams set ended_at = app.now_ms() where id = p_jam and host_id = v and ended_at is null;
+  if found then perform app.tell_jam(p_jam); end if;
+end $$;
+
+-- Leave a jam: off the list of who's here straight away, and a spot frees for someone else.
+create or replace function public.leave_jam(p_jam bigint) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me();
+begin
+  delete from app.jam_people where jam_id = p_jam and user_id = v and not removed;
   if found then perform app.tell_jam(p_jam); end if;
 end $$;
 

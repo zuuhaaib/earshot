@@ -33,7 +33,8 @@ export default function JamRoom() {
   const insets = useSafeAreaInsets();
   const api = useApi();
   const slip = useSlip();
-  const { data: jam, error, reload } = useLive((a) => a.getJam(id), ['jam'], [id]);
+  const left = useRef(false); // after leaving, don't walk back in while the screen slides away
+  const { data: jam, error, reload } = useLive((a) => (left.current ? new Promise<never>(() => {}) : a.getJam(id)), ['jam'], [id]);
   // asking again now and then keeps you counted as here, and catches anything a missed notice didn't
   useFocusEffect(
     useCallback(() => {
@@ -80,6 +81,12 @@ export default function JamRoom() {
       note: 'The room closes for everyone. Your Spotify Jam keeps going until you end it there.',
       actions: [{ label: 'end it', loud: true, onPress: () => api.endJam(id).then(() => router.back(), () => slip('That didn’t work. Try again.')) }],
     });
+
+  const leave = () => {
+    left.current = true;
+    api.leaveJam(id).catch(() => {});
+    router.back();
+  };
 
   const gone = !jam && error ? (GONE[error.message] ?? ['Couldn’t open this jam.', 'Pull back and try again.']) : null;
   const playing = jam?.playing;
@@ -164,13 +171,11 @@ export default function JamRoom() {
                     <Txt variant="meta" tone="soft" style={{ marginLeft: 8, textDecorationLine: 'underline' }}>{`${jam.here.length} here`}</Txt>
                   </Pressable>
                   <View style={{ flex: 1 }} />
-                  {jam.mine ? (
-                    <Pressable onPress={end} hitSlop={10} accessibilityRole="button">
-                      <Txt variant="meta" style={{ textDecorationLine: 'underline' }}>
-                        end the jam
-                      </Txt>
-                    </Pressable>
-                  ) : null}
+                  <Pressable onPress={jam.mine ? end : leave} hitSlop={10} accessibilityRole="button">
+                    <Txt variant="meta" style={{ textDecorationLine: 'underline' }}>
+                      {jam.mine ? 'end the jam' : 'leave the jam'}
+                    </Txt>
+                  </Pressable>
                 </View>
 
                 <View style={{ marginTop: 14 }}>

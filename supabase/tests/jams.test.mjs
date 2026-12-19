@@ -115,6 +115,20 @@ describe('jams', () => {
     assert.equal(await api.fails('get_jam', { p_jam: id }), 'no-such-jam');
   });
 
+  test('leaving takes you off the list straight away; the host ends it instead', async () => {
+    const { api, anna, ben } = await three();
+    await api.as(anna);
+    const id = await api.rpc('start_jam', { p_name: 'room', p_link: LINK });
+    await api.as(ben);
+    await api.rpc('get_jam', { p_jam: id });
+    await api.rpc('leave_jam', { p_jam: id });
+    await api.as(anna);
+    assert.deepEqual((await api.rpc('get_jam', { p_jam: id })).here.map((p) => p.id), [anna]);
+    assert.equal((await api.rpc('get_jams'))[0].here, 1);
+    await api.as(ben); // can walk back in
+    assert.equal((await api.rpc('get_jam', { p_jam: id })).here.length, 2);
+  });
+
   test('holds 30: the next person is turned away until a spot frees, but the host and anyone in always get in', async () => {
     const { api, anna, ben, cy } = await three();
     await api.as(anna);
