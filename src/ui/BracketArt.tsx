@@ -79,28 +79,43 @@ const GAP_X = 24;
 const GAP_Y = 14;
 
 /**
- * The whole bracket, inked on paper: winners carry on to the right, losers fade, the matchup you're looking at
- * is highlighted, the one open now says so, and slots still waiting on a result are pencilled in. Tap a matchup to open it.
+ * The whole bracket, inked on paper, from both sides: the top half of the draw comes in from the left, the bottom half
+ * from the right, and they meet in the final in the middle, with the champion under it. Winners carry on inwards,
+ * losers fade, the matchup you're looking at is highlighted, the one open now says so, and slots still waiting on a
+ * result are pencilled in. Tap a matchup to open it.
  */
 export function BracketTree({ b, selected, onPick }: { b: Bracket; selected: string | null; onPick: (m: Matchup) => void }) {
-  const firsts = 1 << (b.rounds - 1);
-  const height = firsts * BOX_H + (firsts - 1) * GAP_Y;
-  const width = b.rounds * BOX_W + (b.rounds - 1) * GAP_X + GAP_X + BOX_W; // the columns, then the champion
+  const R = b.rounds;
+  const side = Math.max(1, 1 << (R - 2)); // first-round matchups down each side
+  const treeH = side * BOX_H + (side - 1) * GAP_Y;
   const at = new Map(b.matchups.map((m) => [`${m.round}:${m.slot}`, m]));
-  // where each matchup's box sits: round 1 stacked, each later one centred on the two it comes from
+  // round 1 stacked down each side, each later one centred on the two it comes from (the final, on the two semis)
   const centre = (round: number, slot: number): number =>
-    round === 1 ? (slot - 1) * (BOX_H + GAP_Y) + BOX_H / 2 : (centre(round - 1, slot * 2 - 1) + centre(round - 1, slot * 2)) / 2;
-  const x = (round: number) => (round - 1) * (BOX_W + GAP_X);
+    round === 1 ? ((slot - 1) % side) * (BOX_H + GAP_Y) + BOX_H / 2 : (centre(round - 1, slot * 2 - 1) + centre(round - 1, slot * 2)) / 2;
+  const onLeft = (round: number, slot: number) => round < R && slot <= 1 << (R - round - 1);
+  // columns: the left side's rounds, the final in the middle, then the right side's rounds back out
+  const col = (round: number, slot: number) => (round === R ? R - 1 : onLeft(round, slot) ? round - 1 : 2 * R - 1 - round);
+  const x = (round: number, slot: number) => col(round, slot) * (BOX_W + GAP_X);
+  const width = (2 * R - 1) * BOX_W + (2 * R - 2) * GAP_X;
+  const finalY = centre(R, 1);
+  const champTop = finalY + BOX_H / 2 + 26;
+  const height = Math.max(treeH, champTop + 40) + 14;
 
   const lines: string[] = [];
   const boxes: React.ReactNode[] = [];
-  for (let r = 1; r <= b.rounds; r++) {
-    for (let s = 1; s <= 1 << (b.rounds - r); s++) {
+  for (let r = 1; r <= R; r++) {
+    for (let s = 1; s <= 1 << (R - r); s++) {
       const y = centre(r, s);
-      const right = x(r) + BOX_W;
-      // an elbow from this box to the one it feeds (the champion's box, after the final)
-      const ny = r === b.rounds ? y : centre(r + 1, Math.ceil(s / 2));
-      lines.push(`M${right} ${y} H${right + GAP_X / 2} V${ny} H${right + GAP_X}`);
+      if (r === R) {
+        // the final drops to the champion's box under it
+        lines.push(`M${x(r, s) + BOX_W / 2} ${y + BOX_H / 2} V${champTop}`);
+      } else {
+        // an elbow from this box inwards to the one it feeds
+        const ny = r + 1 === R ? finalY : centre(r + 1, Math.ceil(s / 2));
+        const edge = onLeft(r, s) ? x(r, s) + BOX_W : x(r, s);
+        const step = onLeft(r, s) ? GAP_X : -GAP_X;
+        lines.push(`M${edge} ${y} H${edge + step / 2} V${ny} H${edge + step}`);
+      }
       const m = at.get(`${r}:${s}`);
       const live = !!m && m.play === b.playing && !m.closed;
       const on = !!m && m.id === selected;
@@ -113,7 +128,7 @@ export function BracketTree({ b, selected, onPick }: { b: Bracket; selected: str
           accessibilityLabel={m ? `${roundName(r, b.rounds)}: ${shown(b.kind, m.a.track).title} versus ${shown(b.kind, m.b.track).title}${live ? ', voting now' : ''}` : `${roundName(r, b.rounds)}: still to be decided`}
           style={{
             position: 'absolute',
-            left: x(r) - 3,
+            left: x(r, s) - 3,
             top: y - BOX_H / 2 - 3,
             width: BOX_W + 6,
             height: BOX_H + 6,
@@ -159,19 +174,18 @@ export function BracketTree({ b, selected, onPick }: { b: Bracket; selected: str
       );
       if (live) {
         boxes.push(
-          <Txt key={`now${r}:${s}`} variant="label" color={colors.tomato} style={{ position: 'absolute', left: x(r) + 4, top: y + BOX_H / 2 + 3, fontSize: 10 }}>
+          <Txt key={`now${r}:${s}`} variant="label" color={colors.tomato} style={{ position: 'absolute', left: x(r, s) + 4, top: y + BOX_H / 2 + 3, fontSize: 10 }}>
             voting now
           </Txt>,
         );
       }
     }
   }
-  const finalY = centre(b.rounds, 1);
   const champ = b.champion;
 
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 22 }}>
-      <View style={{ width, height: height + 16 }}>
+      <View style={{ width, height }}>
         <Svg width={width} height={height} style={{ position: 'absolute' }}>
           {lines.map((d, i) => (
             <Path key={i} d={d} stroke={colors.ink} strokeWidth={2} fill="none" />
@@ -181,8 +195,8 @@ export function BracketTree({ b, selected, onPick }: { b: Bracket; selected: str
         <View
           style={{
             position: 'absolute',
-            left: x(b.rounds) + BOX_W + GAP_X,
-            top: finalY - 20,
+            left: x(R, 1),
+            top: champTop,
             width: BOX_W,
             height: 40,
             borderWidth: 2,
