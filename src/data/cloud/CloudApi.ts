@@ -17,6 +17,8 @@ import type {
   Brackets,
   TalkComment,
   PostTalk,
+  Jam,
+  JamSummary,
   NominateResult,
   VoteResult,
   ArtistPick,
@@ -63,7 +65,7 @@ export type ServerCall = (fn: string, args?: Record<string, unknown>) => Promise
 export type Listen = (topics: string[], onNotice: (what: string) => void, onState: (live: boolean) => void) => () => void;
 
 const SEND_CODES = ['self', 'already-sent', 'they-sent-first', 'unknown-person'] as const;
-const ALL: Topic[] = ['session', 'nearby', 'crate', 'inbox', 'room', 'city', 'artist'];
+const ALL: Topic[] = ['session', 'nearby', 'crate', 'inbox', 'room', 'city', 'artist', 'jam'];
 /** How long an answer may be reused when several screens ask the same thing at once. */
 const REUSE_MS = 800;
 /** Notices that land together (a busy street) become one reload. */
@@ -77,8 +79,9 @@ const STALE: Record<string, Topic[]> = {
   nearby: ['nearby'],
   city: ['city'],
   artist: ['artist'],
+  jam: ['jam'],
   room: ['room'],
-  all: ['nearby', 'inbox', 'city', 'artist', 'room'],
+  all: ['nearby', 'inbox', 'city', 'artist', 'room', 'jam'],
 };
 
 /** Must match app.slug in supabase/schema.sql. */
@@ -472,6 +475,27 @@ export class CloudApi implements EarshotApi {
   }
   talkOnPost(postId: string, body: string, parentId: string | null) {
     return this.write<void>('talk_on_post', { p_post: postId, p_body: body, p_parent: parentId }, 'city');
+  }
+
+  // ---- jams ---------------------------------------------------------------
+
+  getJams() {
+    return this.read<JamSummary[]>('get_jams');
+  }
+  getJam(id: string) {
+    return this.call('get_jam', { p_jam: id }) as Promise<Jam>; // not shared: each one counts you as still in it
+  }
+  startJam(name: string, link: string) {
+    return this.write<string>('start_jam', { p_name: name, p_link: link }, 'jam');
+  }
+  endJam(id: string) {
+    return this.write<void>('end_jam', { p_jam: id }, 'jam');
+  }
+  sayInJam(id: string, body: string) {
+    return this.write<void>('say_in_jam', { p_jam: id, p_body: body }, 'jam');
+  }
+  removeFromJam(id: string, personId: string) {
+    return this.write<void>('remove_from_jam', { p_jam: id, p_person: personId }, 'jam');
   }
 
   // ---- city ---------------------------------------------------------------

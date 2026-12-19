@@ -90,6 +90,9 @@ export default function RootLayout() {
                 <Stack.Screen name="likes/[id]" options={{ animation: 'slide_from_right' }} />
                 <Stack.Screen name="comments/[id]" options={{ animation: 'slide_from_right' }} />
                 <Stack.Screen name="nominations/[id]" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="jams" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="jam/[id]" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="start-jam" options={{ presentation: 'modal' }} />
                 <Stack.Screen name="new-thread" options={{ presentation: 'modal' }} />
                 <Stack.Screen name="login" options={{ presentation: 'modal' }} />
                 <Stack.Screen name="password" options={{ presentation: 'modal' }} />

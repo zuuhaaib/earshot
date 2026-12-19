@@ -2037,6 +2037,12 @@ begin
   elsif kind = 'comment' and cid ~ '^[0-9]+$' then
     copy := copy || coalesce((select jsonb_build_object('kind', 'comment', 'id', cid, 'matchup', c.matchup_id::text, 'bracket', c.bracket_id::text, 'post', c.post_id::text, 'body', c.body)
                               from app.bracket_talk c where c.id = cid::bigint and c.user_id = p_person), '{}'::jsonb);
+  elsif kind = 'jam' and cid ~ '^[0-9]+$' then
+    -- one message of theirs in a jam, with what was said around it
+    copy := copy || coalesce((select jsonb_build_object('kind', 'jam', 'id', cid, 'jam', m.jam_id::text, 'name', j.name, 'body', m.body,
+                                'messages', (select coalesce(jsonb_agg(jsonb_build_object('from', x.user_id, 'body', x.body, 'at', x.created_at) order by x.created_at, x.id), '[]'::jsonb)
+                                             from (select * from app.jam_messages where jam_id = m.jam_id and id <= m.id order by id desc limit 20) x))
+                              from app.jam_messages m join app.jams j on j.id = m.jam_id where m.id = cid::bigint and m.user_id = p_person), '{}'::jsonb);
   elsif kind = 'post' and cid ~ '^[0-9]+$' then
     copy := copy || coalesce((select jsonb_build_object('kind', 'post', 'id', cid, 'note', p.note, 'track', p.track_id)
                               from app.posts p where p.id = cid::bigint and p.user_id = p_person), '{}'::jsonb);
@@ -3576,6 +3582,181 @@ begin
 
   return jsonb_build_object('chart', chart, 'pick', case when pick.user_id is not null then jsonb_build_object(
     'track', app.track_by_id(pick.track_id), 'person', app.person_by_id(pick.friend_id), 'because', pick.because) end);
+end $$;
+
+-- ---- jams ---------------------------------------------------------------------
+-- A jam: a room anyone in the world can walk into, around a host's Spotify Jam. Spotify plays the music in sync for those
+-- who join the Jam through its link; earshot is the room: the link, what the host has on (if they're on air) and a chat.
+-- A jam is over when the host ends it, or after 30 minutes with nobody opening it, nobody saying anything and the host
+-- playing nothing. Earshot can't see the Spotify Jam itself, so it can't tell when that ends.
+create table if not exists app.jams (
+  id bigint generated always as identity primary key,
+  host_id text not null references app.profiles (id) on delete cascade,
+  name text not null,
+  link text not null,
+  created_at bigint not null,
+  ended_at bigint
+);
+create index if not exists jams_open on app.jams (created_at) where ended_at is null;
+create index if not exists jams_by_host on app.jams (host_id, created_at);
+-- Who's been in, when they last had it open, and whether the host put them out.
+create table if not exists app.jam_people (
+  jam_id bigint not null references app.jams (id) on delete cascade,
+  user_id text not null references app.profiles (id) on delete cascade,
+  seen_at bigint not null,
+  removed boolean not null default false,
+  primary key (jam_id, user_id)
+);
+create table if not exists app.jam_messages (
+  id bigint generated always as identity primary key,
+  jam_id bigint not null references app.jams (id) on delete cascade,
+  user_id text not null references app.profiles (id) on delete cascade,
+  body text not null,
+  created_at bigint not null
+);
+create index if not exists jam_messages_by_jam on app.jam_messages (jam_id, created_at);
+create index if not exists jam_messages_by_user on app.jam_messages (user_id, created_at);
+alter table app.jams enable row level security;
+alter table app.jam_people enable row level security;
+alter table app.jam_messages enable row level security;
+revoke all on app.jams, app.jam_people, app.jam_messages from public, anon, authenticated;
+
+-- A Spotify Jam invite: the short link Spotify's Share button gives, or the long one it opens.
+-- shortcut: checks the shape only; a spotify.link short link could be any Spotify share. Resolve it on the server if people paste the wrong thing.
+create or replace function app.jam_link_ok(l text) returns boolean
+language sql immutable set search_path = '' as $$
+  select coalesce(length(l) <= 200 and l ~ '^https://(open\.spotify\.com/socialsession/[A-Za-z0-9]{6,64}|spotify\.link/[A-Za-z0-9]{6,32})/?(\?[A-Za-z0-9=&_.-]*)?$', false)
+$$;
+
+-- What the host has on, only while they're on air.
+create or replace function app.jam_playing(host text) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select app.track_json(t) from app.plays pl join app.tracks t on t.id = pl.track_id join app.profiles u on u.id = pl.user_id
+  where pl.user_id = host and u.sharing and pl.ended_at is null and pl.started_at > app.now_ms() - 7200000
+  order by pl.started_at desc, pl.id desc limit 1
+$$;
+
+create or replace function app.jam_live(j app.jams) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select j.ended_at is null and greatest(
+    j.created_at,
+    (select max(p.seen_at) from app.jam_people p where p.jam_id = j.id and not p.removed),
+    (select max(m.created_at) from app.jam_messages m where m.jam_id = j.id),
+    (select max(pl.started_at) from app.plays pl where pl.user_id = j.host_id)
+  ) > app.now_ms() - 1800000
+$$;
+
+-- Everyone who's had it open in the last ten minutes.
+create or replace function app.jam_here(j bigint, v text) returns setof text
+language sql stable security definer set search_path = '' as $$
+  select p.user_id from app.jam_people p
+  where p.jam_id = j and not p.removed and p.seen_at > app.now_ms() - 600000 and not app.blocked(v, p.user_id)
+$$;
+
+-- A jam holds 30 at a time. The host and anyone already in always get in; a spot frees ten minutes after someone leaves.
+-- shortcut: two people walking in at the same moment can take it to 31. Lock the jam row if that ever matters.
+create or replace function app.jam_full(j app.jams, v text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select v <> j.host_id
+    and not exists (select 1 from app.jam_people p where p.jam_id = j.id and p.user_id = v and p.seen_at > app.now_ms() - 600000)
+    and (select count(*) from app.jam_people p where p.jam_id = j.id and not p.removed and p.seen_at > app.now_ms() - 600000) >= 30
+$$;
+
+-- The jams on now, anywhere in the world: the busiest first.
+create or replace function public.get_jams() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare v text := app.need_me();
+begin
+  return (select coalesce(jsonb_agg(x.j order by x.here desc, x.at desc), '[]'::jsonb) from (
+    select jsonb_build_object('id', j.id::text, 'name', j.name, 'host', app.person_by_id(j.host_id), 'startedAt', j.created_at,
+             'here', (select count(*) from app.jam_here(j.id, v)), 'playing', app.jam_playing(j.host_id)) as j,
+           (select count(*) from app.jam_here(j.id, v)) as here, j.created_at as at
+    from app.jams j
+    where j.ended_at is null and j.created_at > app.now_ms() - 86400000 * 2 and app.jam_live(j) and not app.blocked(v, j.host_id)
+      and not exists (select 1 from app.jam_people p where p.jam_id = j.id and p.user_id = v and p.removed)
+    order by 2 desc, 3 desc limit 50) x);
+end $$;
+
+-- A jam, with you counted as in it. Its chat leaves out people either of you blocked.
+create or replace function public.get_jam(p_jam bigint) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); j app.jams; at bigint := app.now_ms();
+begin
+  select * into j from app.jams where id = p_jam;
+  if j.id is null or app.blocked(v, j.host_id) then raise exception 'no-such-jam'; end if;
+  if exists (select 1 from app.jam_people p where p.jam_id = j.id and p.user_id = v and p.removed) then raise exception 'removed'; end if;
+  if not app.jam_live(j) then raise exception 'jam-over'; end if;
+  if app.jam_full(j, v) then raise exception 'jam-full'; end if;
+  insert into app.jam_people (jam_id, user_id, seen_at) values (j.id, v, at)
+    on conflict (jam_id, user_id) do update set seen_at = excluded.seen_at;
+  return jsonb_build_object('id', j.id::text, 'name', j.name, 'link', j.link, 'host', app.person_by_id(j.host_id), 'mine', j.host_id = v,
+    'startedAt', j.created_at, 'playing', app.jam_playing(j.host_id),
+    'here', (select coalesce(jsonb_agg(app.person_by_id(h)), '[]'::jsonb) from (select h from app.jam_here(j.id, v) h limit 30) x),
+    'messages', (select coalesce(jsonb_agg(jsonb_build_object('id', m.id::text, 'person', app.person_by_id(m.user_id), 'body', m.body, 'at', m.created_at, 'mine', m.user_id = v)
+                   order by m.created_at, m.id), '[]'::jsonb)
+                 from (select * from app.jam_messages where jam_id = j.id and not app.blocked(v, user_id) order by created_at desc, id desc limit 200) m));
+end $$;
+
+-- Start a jam around your Spotify Jam link. Any jam you had going ends. Answers its id.
+create or replace function public.start_jam(p_name text, p_link text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); nm text := trim(coalesce(p_name, '')); lk text := trim(coalesce(p_link, '')); at bigint := app.now_ms(); jid bigint;
+begin
+  perform app.need_member();
+  if nm = '' then raise exception 'no-name'; end if;
+  if not app.jam_link_ok(lk) then raise exception 'bad-link'; end if;
+  if (select count(*) from app.jams where host_id = v and created_at > at - 86400000) >= 10 then raise exception 'too-many'; end if;
+  update app.jams set ended_at = at where host_id = v and ended_at is null;
+  insert into app.jams (host_id, name, link, created_at) values (v, left(nm, 60), lk, at) returning jams.id into jid;
+  insert into app.jam_people (jam_id, user_id, seen_at) values (jid, v, at);
+  return jid::text;
+end $$;
+
+-- Tell everyone who's in it that something changed.
+create or replace function app.tell_jam(j bigint) returns void
+language sql security definer set search_path = '' as $$
+  select app.tell('person:' || p.user_id, 'jam') from app.jam_people p
+  where p.jam_id = j and not p.removed and p.seen_at > app.now_ms() - 600000
+$$;
+
+create or replace function public.end_jam(p_jam bigint) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me();
+begin
+  update app.jams set ended_at = app.now_ms() where id = p_jam and host_id = v and ended_at is null;
+  if found then perform app.tell_jam(p_jam); end if;
+end $$;
+
+-- Say something in a jam. Up to 20 a minute and 1,000 a day.
+create or replace function public.say_in_jam(p_jam bigint, p_body text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); said text := trim(coalesce(p_body, '')); j app.jams; at bigint := app.now_ms();
+begin
+  perform app.need_member();
+  if said = '' then return; end if;
+  select * into j from app.jams where id = p_jam;
+  if j.id is null or app.blocked(v, j.host_id) then raise exception 'no-such-jam'; end if;
+  if exists (select 1 from app.jam_people p where p.jam_id = j.id and p.user_id = v and p.removed) then raise exception 'removed'; end if;
+  if not app.jam_live(j) then raise exception 'jam-over'; end if;
+  if app.jam_full(j, v) then raise exception 'jam-full'; end if;
+  if (select count(*) from app.jam_messages where user_id = v and created_at > at - 60000) >= 20
+     or (select count(*) from app.jam_messages where user_id = v and created_at > at - 86400000) >= 1000 then raise exception 'too-many'; end if;
+  insert into app.jam_messages (jam_id, user_id, body, created_at) values (j.id, v, left(said, 500), at);
+  insert into app.jam_people (jam_id, user_id, seen_at) values (j.id, v, at)
+    on conflict (jam_id, user_id) do update set seen_at = excluded.seen_at;
+  perform app.tell_jam(j.id);
+end $$;
+
+-- The host puts someone out. They can't see it, find it or talk in it again.
+create or replace function public.remove_from_jam(p_jam bigint, p_person text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me();
+begin
+  if p_person = v or not exists (select 1 from app.jams where id = p_jam and host_id = v) then raise exception 'not-yours'; end if;
+  insert into app.jam_people (jam_id, user_id, seen_at, removed) values (p_jam, p_person, app.now_ms(), true)
+    on conflict (jam_id, user_id) do update set removed = true;
+  perform app.tell('person:' || p_person, 'jam');
+  perform app.tell_jam(p_jam);
 end $$;
 
 -- ---- a limit on requests -----------------------------------------------------

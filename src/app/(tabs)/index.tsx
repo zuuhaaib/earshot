@@ -12,6 +12,7 @@ import { findRegion, widerOf } from '@/data/places';
 import { colors, fonts, tilt, type } from '@/theme';
 import { Card, InkLink, Paper, PinBadge, PosterButton, Stamp, Txt } from '@/ui/print';
 import { BracketStrip } from '@/ui/BracketStrip';
+import { JamStrip } from '@/ui/JamStrip';
 import { FindFriends } from '@/ui/FindFriends';
 import { PushCard } from '@/ui/PushCard';
 import { Sleeve } from '@/ui/Sleeve';
@@ -458,6 +459,7 @@ export default function NearbyScreen() {
             )}
             <OnAir on={session.sharing} onFlick={flick} />
             <NowPlayingStrip session={session} />
+            {onFriends ? null : <JamStrip note />}
             {onFriends ? null : <BracketStrip onVoted={() => setVoted(true)} />}
             {!onFriends && (session.nowPlaying || voted) ? <PushCard once /> : null}
           </View>

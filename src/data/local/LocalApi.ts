@@ -23,6 +23,8 @@ import type {
   Brackets,
   TalkComment,
   PostTalk,
+  Jam,
+  JamSummary,
   NominateResult,
   VoteResult,
   ArtistHeat,
@@ -1151,6 +1153,20 @@ export class LocalApi implements EarshotApi, SimHost {
   }
   async talkOnPost(): Promise<void> {}
   async deleteTalk(): Promise<void> {}
+
+  // ---- jams: need the server; nobody else is on this phone ------------------
+  async getJams(): Promise<JamSummary[]> {
+    return [];
+  }
+  async getJam(): Promise<Jam> {
+    throw new Error('no-such-jam');
+  }
+  async startJam(): Promise<string> {
+    throw new Error('server-only');
+  }
+  async endJam(): Promise<void> {}
+  async sayInJam(): Promise<void> {}
+  async removeFromJam(): Promise<void> {}
 
   // ---- SimHost: residents sending you songs -------------------------------
 

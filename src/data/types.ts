@@ -377,7 +377,7 @@ export type ReportReason = 'harassment' | 'hate' | 'sexual' | 'spam' | 'imperson
  * What a report is about, beyond the person: a chat with them or one message in
  * it, one of their city posts, a thread they started or one reply, or their room.
  */
-export type ReportContext = { kind: 'chat' | 'message' | 'post' | 'thread' | 'reply' | 'room' | 'comment'; id: string } | null;
+export type ReportContext = { kind: 'chat' | 'message' | 'post' | 'thread' | 'reply' | 'room' | 'comment' | 'jam'; id: string } | null;
 
 // ---- community brackets -----------------------------------------------------
 
@@ -443,4 +443,9 @@ export type VoteResult = 'ok' | 'already' | 'not-yet' | 'closed';
 export type TalkReply = { id: string; person: Person; body: string; at: number };
 export type TalkComment = TalkReply & { replies: TalkReply[] };
 /** A city post with the comments under it. */
+/** A jam on now, as listed. `playing` only while the host is on air. */
+export type JamSummary = { id: string; name: string; host: Person; startedAt: number; here: number; playing: Track | null };
+export type JamMessage = { id: string; person: Person; body: string; at: number; mine: boolean };
+/** A jam, opened: its Spotify Jam link, who's had it open in the last ten minutes, and its chat, oldest first. */
+export type Jam = Omit<JamSummary, 'here'> & { link: string; mine: boolean; here: Person[]; messages: JamMessage[] };
 export type PostTalk = { post: Pick<CityPost, 'id' | 'person' | 'track' | 'note' | 'city' | 'postedAt' | 'mine'>; comments: TalkComment[] };

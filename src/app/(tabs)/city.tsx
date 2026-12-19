@@ -14,6 +14,7 @@ import { cities } from '@/data/areas';
 import { cityOf, countryOf, EVERYWHERE, isWide, scopeName, scopesFor } from '@/data/places';
 import { ArtistSearch } from '@/ui/ArtistSearch';
 import { BracketStrip } from '@/ui/BracketStrip';
+import { JamStrip } from '@/ui/JamStrip';
 import { HomePicker } from '@/ui/HomePicker';
 import { colors } from '@/theme';
 import { Card, Heading, InkLink, Paper, PosterButton, Stamp, Tape, Txt } from '@/ui/print';
@@ -158,6 +159,9 @@ export default function CityScreen() {
           <View style={{ marginBottom: 22 }}>
             <View style={{ marginTop: -8, marginBottom: 22 }}>
               <BracketStrip always />
+              <View style={{ marginTop: 16 }}>
+                <JamStrip />
+              </View>
             </View>
             <Txt variant="label" tone="soft">
               The notice board for

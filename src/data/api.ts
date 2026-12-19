@@ -12,6 +12,8 @@ import type {
   Brackets,
   TalkComment,
   PostTalk,
+  Jam,
+  JamSummary,
   NominateResult,
   VoteResult,
   ArtistPick,
@@ -46,7 +48,7 @@ import type {
 } from './types';
 
 /** What changed, so screens showing it can reload. */
-export type Topic = 'session' | 'nearby' | 'crate' | 'inbox' | 'room' | 'city' | 'artist';
+export type Topic = 'session' | 'nearby' | 'crate' | 'inbox' | 'room' | 'city' | 'artist' | 'jam';
 
 /** Thrown by sign-up, log-in and password changes. `code` says what went wrong. */
 export class AuthError extends Error {
@@ -242,6 +244,19 @@ export interface EarshotApi {
   talkOnPost(postId: string, body: string, parentId: string | null): Promise<void>;
   /** Delete one of your own comments or replies under a matchup or a post. A comment takes its replies with it. */
   deleteTalk(id: string): Promise<void>;
+
+  // ---- jams ------------------------------------------------------------
+  /** The jams on now, anywhere: the busiest first. */
+  getJams(): Promise<JamSummary[]>;
+  /** A jam, counting you as in it. Throws 'no-such-jam', 'removed' (the host put you out) or 'jam-over'. */
+  getJam(id: string): Promise<Jam>;
+  /** Start a jam around a Spotify Jam link; any you had going ends. Answers its id. Throws 'bad-link', 'no-name' or 'too-many'. */
+  startJam(name: string, link: string): Promise<string>;
+  endJam(id: string): Promise<void>;
+  /** Say something in a jam. Throws 'too-many' (20 a minute), 'removed' or 'jam-over'. */
+  sayInJam(id: string, body: string): Promise<void>;
+  /** The host puts someone out of their jam. */
+  removeFromJam(id: string, personId: string): Promise<void>;
 
   // ---- artists' local rooms -------------------------------------------
   /**
