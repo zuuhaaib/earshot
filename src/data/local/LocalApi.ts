@@ -23,6 +23,7 @@ import type {
   Brackets,
   TalkComment,
   PostTalk,
+  GuestbookTalk,
   Jam,
   JamSummary,
   NominateResult,
@@ -1152,6 +1153,11 @@ export class LocalApi implements EarshotApi, SimHost {
     return { post, comments: [] };
   }
   async talkOnPost(): Promise<void> {}
+  /** Phone-only: residents' guestbooks are there to read, with no talk under them. */
+  async getGuestbookTalk(): Promise<GuestbookTalk> {
+    throw new Error('no-such-entry');
+  }
+  async talkOnGuestbook(): Promise<void> {}
   async deleteTalk(): Promise<void> {}
 
   // ---- jams: need the server; nobody else is on this phone ------------------

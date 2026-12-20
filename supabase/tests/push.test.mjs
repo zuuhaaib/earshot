@@ -161,6 +161,37 @@ describe('guestbook notifications and notification settings', () => {
     assert.equal((await pushes(api)).length, 1);
   });
 
+  test('under a guestbook note only the owner and the signer talk; everyone can read; signing again starts fresh', async () => {
+    const { api, anna, ben } = await twoPhones();
+    await api.as(ben);
+    await api.rpc('sign_guestbook', { p_person: anna, p_track: track('t1'), p_why: 'your wall is unreal' });
+    await pushes(api);
+
+    await api.as(anna);
+    await api.rpc('talk_on_guestbook', { p_person: anna, p_signer: ben, p_body: 'ok you were right about this one', p_parent: null });
+    assert.deepEqual(await pushes(api), [[TOKEN_B, 'Anna Lee replied to your guestbook note', 'ok you were right about this one', `/guestbook/${anna}?from=${ben}`]]);
+    const first = (await api.rpc('get_guestbook_talk', { p_person: anna, p_signer: ben })).comments[0];
+    await api.as(ben);
+    await api.rpc('talk_on_guestbook', { p_person: anna, p_signer: ben, p_body: 'told you', p_parent: first.id });
+    assert.deepEqual((await pushes(api)).map((p) => p.slice(0, 2)), [[TOKEN_A, 'Ben Ito replied about their guestbook note']]);
+    await api.rpc('talk_on_guestbook', { p_person: anna, p_signer: ben, p_body: 'also', p_parent: null });
+    assert.deepEqual(await pushes(api), [], 'one buzz every ten minutes from the same person');
+
+    // a third person reads it, and the room counts it, but can't join in
+    await api.signUp({ handle: 'cy', name: 'Cy Park' });
+    const seen = await api.rpc('get_guestbook_talk', { p_person: anna, p_signer: ben });
+    assert.deepEqual([seen.canTalk, seen.entry.person.name, seen.entry.why, seen.comments.length, seen.comments[0].replies[0].body], [false, 'Ben Ito', 'your wall is unreal', 2, 'told you']);
+    const book = (await api.rpc('get_room', { p_person: anna })).room.sections.find((x) => x.kind === 'guestbook');
+    assert.equal(book.entries[0].talk, 3);
+    assert.equal(await api.fails('talk_on_guestbook', { p_person: anna, p_signer: ben, p_body: 'me too', p_parent: null }), 'not-yours');
+
+    await api.as(ben);
+    await api.rpc('sign_guestbook', { p_person: anna, p_track: track('t2'), p_why: 'new pick' });
+    assert.equal((await api.rpc('get_guestbook_talk', { p_person: anna, p_signer: ben })).comments.length, 0);
+    await api.rpc('unsign_guestbook', { p_person: anna });
+    assert.equal(await api.fails('get_guestbook_talk', { p_person: anna, p_signer: ben }), 'no-such-entry');
+  });
+
   test('each kind can be turned off on its own, and still shows in the app', async () => {
     const { api, anna, ben } = await twoPhones();
     await api.as(anna);

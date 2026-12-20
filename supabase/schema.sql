@@ -466,9 +466,16 @@ alter table app.bracket_talk alter column matchup_id drop not null;
 create index if not exists bracket_talk_by_bracket on app.bracket_talk (bracket_id, created_at) where bracket_id is not null;
 -- Comments under a city post: the same comments and replies again, under the post. They go when the post does.
 alter table app.bracket_talk add column if not exists post_id bigint references app.posts (id) on delete cascade;
-alter table app.bracket_talk drop constraint if exists bracket_talk_under_one;
-alter table app.bracket_talk add constraint bracket_talk_under_one check (num_nonnulls(matchup_id, bracket_id, post_id) = 1);
 create index if not exists bracket_talk_by_post on app.bracket_talk (post_id, created_at) where post_id is not null;
+-- Talk under a guestbook entry: the room's owner and whoever signed it, for anyone who can see the room to read.
+-- An entry is one signer in one room, so it's those two. Signing again, or taking it back, clears it.
+alter table app.bracket_talk add column if not exists guest_room text references app.profiles (id) on delete cascade;
+alter table app.bracket_talk add column if not exists guest_signer text references app.profiles (id) on delete cascade;
+alter table app.bracket_talk drop constraint if exists bracket_talk_under_one;
+alter table app.bracket_talk add constraint bracket_talk_under_one check (num_nonnulls(matchup_id, bracket_id, post_id, guest_room) = 1);
+alter table app.bracket_talk drop constraint if exists bracket_talk_guest_pair;
+alter table app.bracket_talk add constraint bracket_talk_guest_pair check ((guest_room is null) = (guest_signer is null));
+create index if not exists bracket_talk_by_guest on app.bracket_talk (guest_room, guest_signer, created_at) where guest_room is not null;
 
 do $$
 declare t text;
@@ -1632,7 +1639,10 @@ begin
   for s in select value from jsonb_array_elements(doc -> 'sections') loop
     if s ->> 'kind' = 'guestbook' then
       -- not from anyone you've blocked, or who blocked you, in someone else's room either
-      s := jsonb_set(s, '{entries}', (select coalesce(jsonb_agg(e.value order by e.ord), '[]'::jsonb)
+      -- each with how much has been said under it (shown, never stored: save_room keeps the stored entries)
+      s := jsonb_set(s, '{entries}', (select coalesce(jsonb_agg(e.value || jsonb_build_object('talk',
+            (select count(*) from app.bracket_talk t where t.guest_room = p_person and t.guest_signer = e.value ->> 'fromId' and not app.blocked(v, t.user_id)))
+          order by e.ord), '[]'::jsonb)
         from jsonb_array_elements(coalesce(s -> 'entries', '[]'::jsonb)) with ordinality e(value, ord) where not app.blocked(v, e.value ->> 'fromId')));
     end if;
     if s ->> 'kind' = 'recent' then
@@ -1726,6 +1736,7 @@ begin
   end loop;
   if not done then raise exception 'no-guestbook'; end if;
   update app.rooms as r set doc = jsonb_set(r.doc, '{sections}', sections), updated_at = app.now_ms() where r.user_id = p_person;
+  delete from app.bracket_talk where guest_room = p_person and guest_signer = v; -- a new note starts fresh
   -- tell the owner, unless they've turned it off; re-signing within the hour doesn't buzz again
   if (last_signed is null or last_signed < app.now_ms() - 3600000)
      and (select notify_guestbook from app.profiles where id = p_person) then
@@ -2421,6 +2432,19 @@ declare author text; sender text;
 begin
   if new.post_id is not null then
     perform app.push_on_post_talk(new);
+    return null;
+  end if;
+  if new.guest_room is not null then
+    -- the other one of the two, under the Guestbook switch; one buzz every ten minutes for the same entry
+    author := case when new.user_id = new.guest_room then new.guest_signer else new.guest_room end;
+    if not (select notify_guestbook from app.profiles where id = author) then return null; end if;
+    if exists (select 1 from app.bracket_talk t where t.guest_room = new.guest_room and t.guest_signer = new.guest_signer and t.id <> new.id
+               and t.user_id = new.user_id and t.created_at > new.created_at - 600000 and t.created_at <= new.created_at) then
+      return null;
+    end if;
+    select name into sender from app.profiles where id = new.user_id;
+    perform app.push(author, coalesce(sender, 'Someone') || case when new.user_id = new.guest_room then ' replied to your guestbook note' else ' replied about their guestbook note' end,
+      case when length(new.body) > 180 then left(new.body, 179) || '…' else new.body end, '/guestbook/' || new.guest_room || '?from=' || new.guest_signer);
     return null;
   end if;
   if new.parent_id is null then return null; end if;
@@ -3220,7 +3244,8 @@ end $$;
 -- The talk under a matchup, or about a bracket's nominations: comments oldest first, each with its replies.
 -- Nothing from people you've blocked or who blocked you.
 drop function if exists app.talk_json(text, bigint, bigint);
-create or replace function app.talk_json(v text, p_matchup bigint, p_bracket bigint, p_post bigint default null) returns jsonb
+drop function if exists app.talk_json(text, bigint, bigint, bigint);
+create or replace function app.talk_json(v text, p_matchup bigint, p_bracket bigint, p_post bigint default null, p_room text default null, p_signer text default null) returns jsonb
 language sql stable security definer set search_path = '' as $$
   select coalesce(jsonb_agg(jsonb_build_object(
       'id', c.id::text, 'person', app.person_by_id(c.user_id), 'body', c.body, 'at', c.created_at,
@@ -3229,7 +3254,8 @@ language sql stable security definer set search_path = '' as $$
                   from app.bracket_talk r where r.parent_id = c.id and not app.blocked(v, r.user_id)))
     order by c.created_at, c.id), '[]'::jsonb)
   from (select * from app.bracket_talk
-        where (matchup_id = p_matchup or bracket_id = p_bracket or post_id = p_post) and parent_id is null and not app.blocked(v, user_id)
+        where (matchup_id = p_matchup or bracket_id = p_bracket or post_id = p_post or (guest_room = p_room and guest_signer = p_signer))
+          and parent_id is null and not app.blocked(v, user_id)
         order by created_at, id limit 300) c
 $$;
 
@@ -3368,6 +3394,44 @@ language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me();
 begin
   perform app.unsign(p_person, v);
+  delete from app.bracket_talk where guest_room = p_person and guest_signer = v;
+end $$;
+
+-- One guestbook entry and the talk under it. Anyone who can see the room can read it; only its two people can talk.
+-- shortcut: an entry the owner tears out keeps its talk in the table, unreachable; clear it in save_room if that grows.
+create or replace function public.get_guestbook_talk(p_person text, p_signer text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); e jsonb;
+begin
+  select x.value into e
+    from app.rooms r, jsonb_array_elements(r.doc -> 'sections') sec, jsonb_array_elements(coalesce(sec.value -> 'entries', '[]'::jsonb)) x
+    where r.user_id = p_person and sec.value ->> 'kind' = 'guestbook' and x.value ->> 'fromId' = p_signer limit 1;
+  if e is null or app.blocked(v, p_person) or app.blocked(v, p_signer) then raise exception 'no-such-entry'; end if;
+  return jsonb_build_object(
+    'entry', jsonb_build_object('owner', app.person_by_id(p_person), 'person', app.person_by_id(p_signer),
+                                'track', (select app.track_json(t) from app.tracks t where t.id = e ->> 'trackId'), 'why', e ->> 'why', 'at', (e ->> 'at')::bigint),
+    'canTalk', v in (p_person, p_signer),
+    'comments', app.talk_json(v, null, null, null, p_person, p_signer));
+end $$;
+
+-- Say something under a guestbook entry, or reply there: the room's owner and the signer only.
+create or replace function public.talk_on_guestbook(p_person text, p_signer text, p_body text, p_parent bigint) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); body text := trim(coalesce(p_body, '')); parent bigint;
+begin
+  perform app.need_member();
+  if body = '' then return; end if;
+  if v not in (p_person, p_signer) then raise exception 'not-yours'; end if;
+  if app.blocked(p_person, p_signer) or not exists (
+    select 1 from app.rooms r, jsonb_array_elements(r.doc -> 'sections') sec, jsonb_array_elements(coalesce(sec.value -> 'entries', '[]'::jsonb)) x
+    where r.user_id = p_person and sec.value ->> 'kind' = 'guestbook' and x.value ->> 'fromId' = p_signer) then raise exception 'no-such-entry'; end if;
+  if (select count(*) from app.bracket_talk where user_id = v and created_at > app.now_ms() - 86400000) >= 60 then raise exception 'too-many'; end if;
+  if p_parent is not null then
+    select coalesce(t.parent_id, t.id) into parent from app.bracket_talk t where t.id = p_parent and t.guest_room = p_person and t.guest_signer = p_signer;
+    if parent is null then raise exception 'comment-gone'; end if;
+  end if;
+  insert into app.bracket_talk (guest_room, guest_signer, user_id, parent_id, body, created_at) values (p_person, p_signer, v, parent, left(body, 500), app.now_ms());
+  perform app.tell('person:' || case when v = p_person then p_signer else p_person end, 'room');
 end $$;
 
 -- ---------------------------------------------------------------------------

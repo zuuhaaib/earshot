@@ -6,6 +6,7 @@
 import React, { createContext, useContext } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
+import { useApi } from '@/data';
 import type { Person, Room, RoomSection, RoomTheme, SectionKind } from '@/data/types';
 import type { Track } from '@/music';
 import { fonts, tilt } from '@/theme';
@@ -23,6 +24,8 @@ export type RoomLookup = {
   meId?: string;
   /** Open someone's room. Left out in the editor, so a tap there can't lose unsaved changes. */
   openPerson?: (id: string) => void;
+  /** Whose room it is, for opening the talk under a guestbook note. Left out in the editor too. */
+  ownerId?: string;
 };
 const LookupContext = createContext<RoomLookup>({ tracks: {}, people: {}, mine: false });
 export const RoomLookupProvider = LookupContext.Provider;
@@ -244,7 +247,8 @@ function Liner({ section }: SectionProps<'liner'>) {
 const ungodly = (at?: number) => at !== undefined && new Date(at).getHours() >= 2 && new Date(at).getHours() < 5;
 
 function Guestbook({ section, onUnsign }: SectionProps<'guestbook'>) {
-  const { tracks, people, mine, meId, openPerson } = useLookup();
+  const { tracks, people, mine, meId, openPerson, ownerId } = useLookup();
+  const server = useApi().kind === 'server'; // residents' guestbooks have no talk under them
   const entries = section.entries.filter((e) => tracks[e.trackId] && people[e.fromId]);
   return (
     <View style={{ gap: 14 }}>
@@ -290,6 +294,13 @@ function Guestbook({ section, onUnsign }: SectionProps<'guestbook'>) {
               <Txt variant="hand" style={{ marginTop: 10 }}>
                 {e.why}
               </Txt>
+              {ownerId && server && ((e.talk ?? 0) > 0 || mine || e.fromId === meId) ? (
+                <InkLink
+                  label={e.talk ? `${e.talk} ${e.talk === 1 ? 'reply' : 'replies'}` : 'reply'}
+                  onPress={() => router.push({ pathname: '/guestbook/[id]', params: { id: ownerId, from: e.fromId } })}
+                  style={{ alignSelf: 'flex-start', marginTop: 8 }}
+                />
+              ) : null}
               {onUnsign && e.fromId === meId ? (
                 <InkLink label="take it back" onPress={onUnsign} style={{ alignSelf: 'flex-start', marginTop: 8 }} />
               ) : null}

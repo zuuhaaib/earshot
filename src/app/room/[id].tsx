@@ -86,6 +86,7 @@ export default function RoomScreen() {
       openPerson: (who: string) => {
         if (who !== id) router.push({ pathname: '/room/[id]', params: { id: who } });
       },
+      ownerId: id,
     }),
     [view, meId, id],
   );

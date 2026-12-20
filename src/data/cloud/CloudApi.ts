@@ -17,6 +17,7 @@ import type {
   Brackets,
   TalkComment,
   PostTalk,
+  GuestbookTalk,
   Jam,
   JamSummary,
   NominateResult,
@@ -475,6 +476,12 @@ export class CloudApi implements EarshotApi {
   }
   talkOnPost(postId: string, body: string, parentId: string | null) {
     return this.write<void>('talk_on_post', { p_post: postId, p_body: body, p_parent: parentId }, 'city');
+  }
+  getGuestbookTalk(ownerId: string, signerId: string) {
+    return this.read<GuestbookTalk>('get_guestbook_talk', { p_person: ownerId, p_signer: signerId });
+  }
+  talkOnGuestbook(ownerId: string, signerId: string, body: string, parentId: string | null) {
+    return this.write<void>('talk_on_guestbook', { p_person: ownerId, p_signer: signerId, p_body: body, p_parent: parentId }, 'room');
   }
 
   // ---- jams ---------------------------------------------------------------

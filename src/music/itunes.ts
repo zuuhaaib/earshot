@@ -60,6 +60,32 @@ export const albumToTrack = (r: ItunesAlbum): Track => ({
 export const storeCountry = (locale = Intl.DateTimeFormat().resolvedOptions().locale) => /[-_]([A-Z]{2})(?![A-Za-z])/.exec(locale)?.[1] ?? 'CA';
 const COUNTRY = storeCountry();
 
+const albumSongs = new Map<string, Promise<Track | null>>();
+/**
+ * A song to play for an album, which has no preview of its own: the top song from it in a search for the artist and
+ * album (Apple ranks by popularity), or failing that its first song with a preview. Asked once per album; null if none.
+ */
+export function albumPreview(album: Pick<Track, 'sourceId' | 'title' | 'artist'>): Promise<Track | null> {
+  const known = albumSongs.get(album.sourceId);
+  if (known) return known;
+  const id = Number(album.sourceId);
+  const songs = async (url: string) => {
+    const res = await fetch(url);
+    return res.ok ? (((await res.json()) as { results?: ItunesSong[] }).results ?? []) : [];
+  };
+  const pick = (list: ItunesSong[]) => list.find((r) => r.collectionId === id && r.trackId && r.trackName && r.previewUrl);
+  const found = (async () => {
+    const top = pick(await songs(`https://itunes.apple.com/search?media=music&entity=song&country=${COUNTRY}&limit=50&term=${encodeURIComponent(`${album.artist} ${album.title}`)}`));
+    const hit = top ?? pick(await songs(`https://itunes.apple.com/lookup?id=${id}&entity=song&country=${COUNTRY}&limit=50`));
+    return hit ? toTrack(hit) : null;
+  })().catch(() => {
+    albumSongs.delete(album.sourceId); // offline, say: ask again next tap
+    return null;
+  });
+  albumSongs.set(album.sourceId, found);
+  return found;
+}
+
 /** iTunes Search API: no key, no account. Search, artwork and 30-second previews. */
 export const itunes: MusicSource = {
   name: 'iTunes',

@@ -269,7 +269,8 @@ export type RoomSection =
       stickers?: Sticker[];
     };
 
-export type GuestbookEntry = { fromId: string; trackId: string; why: string; at?: number };
+/** `talk`: how much the owner and the signer have said under it. Only from the server, and never saved. */
+export type GuestbookEntry = { fromId: string; trackId: string; why: string; at?: number; talk?: number };
 
 export type SectionKind = RoomSection['kind'];
 
@@ -451,4 +452,10 @@ export type JamSummary = { id: string; name: string; host: Person; startedAt: nu
 export type JamMessage = { id: string; person: Person; body: string; at: number; mine: boolean; replyTo?: { id: string; person: Person; body: string; mine: boolean } | null };
 /** A jam, opened: its Spotify Jam link, who's had it open in the last ten minutes, and its chat, oldest first. */
 export type Jam = Omit<JamSummary, 'here'> & { link: string; mine: boolean; here: Person[]; messages: JamMessage[] };
+/** One guestbook note and the talk under it. Only the room's owner and the signer can talk (`canTalk`). */
+export type GuestbookTalk = {
+  entry: { owner: Person; person: Person; track: Track; why: string; at: number };
+  canTalk: boolean;
+  comments: TalkComment[];
+};
 export type PostTalk = { post: Pick<CityPost, 'id' | 'person' | 'track' | 'note' | 'city' | 'postedAt' | 'mine'>; comments: TalkComment[] };

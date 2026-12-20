@@ -1,4 +1,4 @@
-import { albumToTrack, itunes, titleHas, titleWords } from '../itunes';
+import { albumPreview, albumToTrack, itunes, titleHas, titleWords } from '../itunes';
 
 it('an album becomes a wall record: its own id, the album as the title, a big cover, no preview', () => {
   expect(
@@ -133,4 +133,21 @@ it('matches a title on the starts of its words, with stars for hidden letters', 
   expect(titleHas('Fuck My Computer', ['f*ck'])).toBe(true);
   expect(titleHas('Fork My Computer', ['fuck'])).toBe(false);
   expect(titleHas('iPod Touch', ['fuck', 'my'])).toBe(false);
+});
+
+it('an album plays its top song from a search, else its first song with a clip, and asks once', async () => {
+  const art = 'https://is1-ssl.mzstatic.com/image/thumb/Music/x/100x100bb.jpg';
+  const song = (trackId: number, collectionId: number, previewUrl?: string) => ({ trackId, trackName: `song ${trackId}`, artistName: 'Big Thief', collectionId, artworkUrl100: art, previewUrl });
+  const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+    const results = String(url).includes('/search')
+      ? String(url).includes('Dragon') ? [song(1, 99, 'https://x/other.m4a'), song(2, 7), song(3, 7, 'https://x/top.m4a')] : [] // another album's song, one with no clip, then the one
+      : [song(10, 8), song(11, 8, 'https://x/first.m4a')];
+    return { ok: true, json: async () => ({ results }) } as Response;
+  });
+  const top = await albumPreview({ sourceId: '7', title: 'Dragon', artist: 'Big Thief' });
+  expect([top?.id, top?.previewUrl]).toEqual(['itunes:3', 'https://x/top.m4a']);
+  await albumPreview({ sourceId: '7', title: 'Dragon', artist: 'Big Thief' });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect((await albumPreview({ sourceId: '8', title: 'Masterpiece', artist: 'Big Thief' }))?.previewUrl).toBe('https://x/first.m4a');
+  fetchMock.mockRestore();
 });

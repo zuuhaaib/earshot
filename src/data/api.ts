@@ -12,6 +12,7 @@ import type {
   Brackets,
   TalkComment,
   PostTalk,
+  GuestbookTalk,
   Jam,
   JamSummary,
   NominateResult,
@@ -242,6 +243,10 @@ export interface EarshotApi {
   getPostTalk(postId: string): Promise<PostTalk>;
   /** Comment on a city post, or reply to a comment there. Throws 'too-many' past the daily limit. */
   talkOnPost(postId: string, body: string, parentId: string | null): Promise<void>;
+  /** A guestbook note and what its room's owner and signer have said under it. Throws 'no-such-entry' once it's gone. */
+  getGuestbookTalk(ownerId: string, signerId: string): Promise<GuestbookTalk>;
+  /** Say something under a guestbook note, or reply there. Only its owner and signer: else 'not-yours'. */
+  talkOnGuestbook(ownerId: string, signerId: string, body: string, parentId: string | null): Promise<void>;
   /** Delete one of your own comments or replies under a matchup or a post. A comment takes its replies with it. */
   deleteTalk(id: string): Promise<void>;
 

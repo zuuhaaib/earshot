@@ -18,8 +18,10 @@ import { DashedRule } from '@/ui/SongCard';
 import { ago } from '@/ui/SongPicker';
 
 /** What a bit of talk is under: a matchup, or the next bracket's nominations. */
-export type Where = { kind: 'matchup' | 'noms' | 'post'; id: string };
+/** For a guestbook note, `id` is the room owner's id and the signer's, with a space between. */
+export type Where = { kind: 'matchup' | 'noms' | 'post' | 'guestbook'; id: string };
 export const keyOf = (w: Where) => `${w.kind}:${w.id}`;
+const pair = (w: Where) => w.id.split(' ') as [string, string];
 /** `at` when it answers a reply: the box starts with @their name. */
 export type ReplyTo = { where: string; id: string; name: string; at?: boolean };
 
@@ -79,7 +81,18 @@ export function Said({ said, meId, onReply, onDelete }: { said: TalkReply; meId:
 /** The talk under a matchup or about the nominations: comments, with replies tucked under each. */
 export function Talk({ where, count, empty, onReply }: { where: Where; count: number; empty: string; onReply?: (to: ReplyTo) => void }) {
   const { data: session } = useSession();
-  const { data: talk } = useLive((a) => (where.kind === 'post' ? a.getPostTalk(where.id).then((t) => t.comments) : where.kind === 'noms' ? a.getNominationTalk(where.id) : a.getMatchupTalk(where.id)), ['city'], [keyOf(where)]);
+  const { data: talk } = useLive(
+    (a) =>
+      where.kind === 'post'
+        ? a.getPostTalk(where.id).then((t) => t.comments)
+        : where.kind === 'guestbook'
+          ? a.getGuestbookTalk(...pair(where)).then((t) => t.comments)
+          : where.kind === 'noms'
+            ? a.getNominationTalk(where.id)
+            : a.getMatchupTalk(where.id),
+    ['city', 'room'],
+    [keyOf(where)],
+  );
   const meId = session?.me?.id ?? '';
   const reply = (to: TalkReply, under: string) => onReply && (() => onReply({ where: keyOf(where), id: under, name: to.person.name, at: to.id !== under }));
   const api = useApi();
@@ -152,7 +165,13 @@ export function Composer({ where, replyTo, onDone }: { where: Where; replyTo: Re
     setSending(true);
     try {
       const parent = replyTo?.id ?? null;
-      await (where.kind === 'post' ? api.talkOnPost(where.id, text, parent) : where.kind === 'noms' ? api.talkOnNominations(where.id, text, parent) : api.talkOnMatchup(where.id, text, parent));
+      await (where.kind === 'post'
+        ? api.talkOnPost(where.id, text, parent)
+        : where.kind === 'guestbook'
+          ? api.talkOnGuestbook(...pair(where), text, parent)
+          : where.kind === 'noms'
+            ? api.talkOnNominations(where.id, text, parent)
+            : api.talkOnMatchup(where.id, text, parent));
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       setDraft('');
       onDone();
@@ -176,7 +195,17 @@ export function Composer({ where, replyTo, onDone }: { where: Where; replyTo: Re
         <TextInput
           value={draft}
           onChangeText={setDraft}
-          placeholder={replyTo ? 'Your reply' : where.kind === 'post' ? 'Say something about this post' : where.kind === 'noms' ? 'Say something about the nominations' : 'Say something about this matchup'}
+          placeholder={
+            replyTo
+              ? 'Your reply'
+              : where.kind === 'post'
+                ? 'Say something about this post'
+                : where.kind === 'guestbook'
+                  ? 'Say something about this note'
+                  : where.kind === 'noms'
+                    ? 'Say something about the nominations'
+                    : 'Say something about this matchup'
+          }
           placeholderTextColor={colors.inkFaint}
           selectionColor={colors.tomato}
           multiline

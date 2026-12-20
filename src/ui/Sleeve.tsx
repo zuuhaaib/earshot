@@ -17,7 +17,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
-import { togglePreview, useIsPlaying, type Track } from '@/music';
+import { albumPreview, togglePreview, useIsPlaying, type Track } from '@/music';
 import { colors } from '@/theme';
 import { useInks, wash } from './print';
 
@@ -65,7 +65,8 @@ export function Sleeve({
     transform: [{ translateX: rest + out.value * (pulled - rest) }, { rotate: `${spin.value}deg` }],
   }));
 
-  const canPlay = playable && !!track.previewUrl;
+  const album = track.id.startsWith('itunes-album:'); // no clip of its own: plays its top song, looked up on the first tap
+  const canPlay = playable && (!!track.previewUrl || album);
   const badgeSize = Math.max(26, size * 0.28);
   const showBadge = canPlay && (badge === 'always' || playing);
   // Only a button when there's something to play, so it can sit inside other tappable rows.
@@ -77,7 +78,9 @@ export function Sleeve({
         ? {
             onPress: () => {
               Haptics.selectionAsync().catch(() => {});
-              togglePreview(track);
+              if (!album || track.previewUrl) return togglePreview(track);
+              // keyed by the album's id, so its own cover spins; the song's id and title are for "hear the whole song"
+              albumPreview(track).then((song) => togglePreview({ id: track.id, previewUrl: song?.previewUrl ?? null, sourceId: song?.sourceId, title: song?.title }));
             },
             accessibilityRole: 'button' as const,
             accessibilityLabel: `${playing ? 'Pause' : 'Play'} preview of ${track.title} by ${track.artist}`,
