@@ -61,6 +61,12 @@ describe('jams', () => {
     const seen = await api.rpc('get_jam', { p_jam: id });
     assert.equal(seen.mine, true);
     assert.deepEqual(seen.messages.map((m) => [m.person.name, m.body, m.mine]), [['Ben Ito', 'this bridge', false]]);
+    // answering a message; an id that isn't one of this jam's is dropped, not an error
+    await api.rpc('say_in_jam', { p_jam: id, p_body: 'right??', p_reply_to: seen.messages[0].id });
+    await api.rpc('say_in_jam', { p_jam: id, p_body: 'hm', p_reply_to: '999999' });
+    const [, answer, stray] = (await api.rpc('get_jam', { p_jam: id })).messages;
+    assert.deepEqual([answer.replyTo.id, answer.replyTo.person.name, answer.replyTo.body, answer.replyTo.mine], [seen.messages[0].id, 'Ben Ito', 'this bridge', false]);
+    assert.equal(stray.replyTo, null);
 
     // off air, the song isn't shown
     await api.rpc('set_sharing', { p_on: false });

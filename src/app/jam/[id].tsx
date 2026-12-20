@@ -18,6 +18,7 @@ import { Sheet, type SheetSpec } from '@/ui/Sheet';
 import { SkeletonRows } from '@/ui/Skeleton';
 import { Sleeve } from '@/ui/Sleeve';
 import { useSlip } from '@/ui/Slip';
+import { Swipeable } from '@/ui/Swipeable';
 import { ago } from '@/ui/SongPicker';
 
 const GONE: Record<string, [string, string]> = {
@@ -46,16 +47,24 @@ export default function JamRoom() {
   const [sending, setSending] = useState(false);
   const [sheet, setSheet] = useState<SheetSpec | null>(null);
   const [showHere, setShowHere] = useState(false);
+  const [replyingTo, setReplyingTo] = useState<JamMessage | null>(null);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  // once the join card is scrolled out of sight (the chat opens at the bottom), a copy of the button sits over the box
+  const linkEnd = useRef(0);
+  const viewH = useRef(0);
+  const [linkGone, setLinkGone] = useState(false);
+  const firstName = (m: { mine: boolean; person: { name: string } }) => (m.mine ? 'you' : m.person.name.split(' ')[0].toLowerCase());
+  const openRoom = (personId: string) => router.push({ pathname: '/room/[id]', params: { id: personId } });
 
   const send = async () => {
     const text = draft.trim();
     if (!text || sending) return;
     setSending(true);
     try {
-      await api.sayInJam(id, text);
+      await api.sayInJam(id, text, replyingTo?.id);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       setDraft('');
+      setReplyingTo(null);
     } catch (e) {
       slip(hitLimit(e) ? 'Slow down a little. It’s still in the box.' : 'That didn’t send. It’s still in the box.');
     } finally {
@@ -63,11 +72,14 @@ export default function JamRoom() {
     }
   };
   const hold = (m: JamMessage) => {
-    if (m.mine) return;
+    Haptics.selectionAsync().catch(() => {});
     const first = m.person.name.split(' ')[0];
+    const reply = { label: 'reply', onPress: () => setReplyingTo(m) };
+    if (m.mine) return setSheet({ title: 'Your message', actions: [reply] });
     setSheet({
       title: m.person.name,
       actions: [
+        reply,
         { label: 'report', onPress: () => router.push({ pathname: '/safety/[id]', params: { id: m.person.id, kind: 'jam', cid: m.id } }) },
         ...(jam?.mine
           ? [{ label: `take ${first} out of the jam`, loud: true, onPress: () => api.removeFromJam(id, m.person.id).then(() => slip(`${first}’s out.`), () => slip('That didn’t work. Try again.')) }]
@@ -97,7 +109,13 @@ export default function JamRoom() {
         <View style={{ flex: 1, width: '100%', maxWidth: 560, alignSelf: 'center' }}>
           <ScrollView
             ref={scroll}
-            onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
+            onLayout={(e) => (viewH.current = e.nativeEvent.layout.height)}
+            onContentSizeChange={(_, h) => {
+              scroll.current?.scrollToEnd({ animated: false });
+              setLinkGone(h - viewH.current > linkEnd.current);
+            }}
+            onScroll={(e) => setLinkGone(e.nativeEvent.contentOffset.y > linkEnd.current)}
+            scrollEventThrottle={100}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="interactive"
             showsVerticalScrollIndicator={false}
@@ -122,12 +140,14 @@ export default function JamRoom() {
                   {jam.name}
                 </Heading>
 
-                <Card rotate={-0.8} fill={colors.tomato} innerStyle={{ padding: 14 }}>
-                  <PosterButton label="join the jam on Spotify" kind="plain" onPress={() => open(jam.link)} />
-                  <Txt variant="small" color={colors.card} style={{ marginTop: 8 }}>
-                    Spotify Premium lets you hear it in sync with everyone. Anyone can talk here.
-                  </Txt>
-                </Card>
+                <View onLayout={(e) => (linkEnd.current = e.nativeEvent.layout.y + e.nativeEvent.layout.height)}>
+                  <Card rotate={-0.8} fill={colors.tomato} innerStyle={{ padding: 14 }}>
+                    <PosterButton label="join the jam on Spotify" kind="plain" onPress={() => open(jam.link)} />
+                    <Txt variant="small" color={colors.card} style={{ marginTop: 8 }}>
+                      Spotify Premium lets you hear it in sync with everyone. Anyone can talk here.
+                    </Txt>
+                  </Card>
+                </View>
 
                 {playing ? (
                   <Card rotate={0.6} style={{ marginTop: 16 }} innerStyle={{ padding: 12 }}>
@@ -181,20 +201,33 @@ export default function JamRoom() {
                 <View style={{ marginTop: 14 }}>
                   {jam.messages.length ? (
                     jam.messages.map((m) => (
-                      <Pressable
-                        key={m.id}
-                        onLongPress={() => hold(m)}
-                        accessibilityHint={m.mine ? undefined : 'Hold to report'}
-                        style={{ flexDirection: 'row', gap: 8, paddingVertical: 7 }}
-                      >
-                        <PinBadge label={m.person.badge} color={m.person.badgeColor} size={26} rotate={tilt(m.person.id, 9)} />
-                        <View style={{ flex: 1 }}>
-                          <Txt variant="meta" tone="soft">
-                            {`${m.mine ? 'you' : m.person.name.split(' ')[0].toLowerCase()}${m.person.id === jam.host.id ? ' · host' : ''} · ${ago(m.at)}`}
-                          </Txt>
-                          <Txt variant="body">{m.body}</Txt>
-                        </View>
-                      </Pressable>
+                      <Swipeable key={m.id} mine={false} enabled stretch onReply={() => setReplyingTo(m)}>
+                        <Pressable
+                          onLongPress={() => hold(m)}
+                          accessibilityHint={m.mine ? 'Swipe right or hold to reply' : 'Swipe right or hold to reply or report'}
+                          style={{ flexDirection: 'row', gap: 8, paddingVertical: 7 }}
+                        >
+                          <Pressable onPress={() => openRoom(m.person.id)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${m.person.name}. Open their room`}>
+                            <PinBadge label={m.person.badge} color={m.person.badgeColor} size={26} rotate={tilt(m.person.id, 9)} />
+                          </Pressable>
+                          <View style={{ flex: 1 }}>
+                            <Txt variant="meta" tone="soft">
+                              {`${firstName(m)}${m.person.id === jam.host.id ? ' · host' : ''} · ${ago(m.at)}`}
+                            </Txt>
+                            {m.replyTo ? (
+                              <View style={{ borderLeftWidth: 3, borderLeftColor: colors.tomato, paddingLeft: 8, marginVertical: 3 }}>
+                                <Txt variant="meta" tone="soft" numberOfLines={1}>
+                                  {firstName(m.replyTo)}
+                                </Txt>
+                                <Txt variant="small" tone="soft" numberOfLines={2}>
+                                  {m.replyTo.body}
+                                </Txt>
+                              </View>
+                            ) : null}
+                            <Txt variant="body">{m.body}</Txt>
+                          </View>
+                        </Pressable>
+                      </Swipeable>
                     ))
                   ) : (
                     <Txt variant="hand" tone="soft" style={{ marginTop: 6 }}>
@@ -207,6 +240,24 @@ export default function JamRoom() {
           </ScrollView>
           {jam ? (
             <View style={{ borderTopWidth: 2, borderTopColor: colors.ink, backgroundColor: colors.card, paddingHorizontal: 12, paddingTop: 10, paddingBottom: Math.max(insets.bottom, 10) }}>
+              {linkGone ? <PosterButton label="join the jam on Spotify" small onPress={() => open(jam.link)} style={{ marginBottom: 10 }} /> : null}
+              {replyingTo ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 8 }}>
+                  <View style={{ flex: 1, borderLeftWidth: 3, borderLeftColor: colors.tomato, paddingLeft: 8 }}>
+                    <Txt variant="meta" tone="soft" numberOfLines={1}>
+                      {replyingTo.mine ? 'replying to yourself' : `replying to ${firstName(replyingTo)}`}
+                    </Txt>
+                    <Txt variant="small" numberOfLines={1}>
+                      {replyingTo.body}
+                    </Txt>
+                  </View>
+                  <Pressable onPress={() => setReplyingTo(null)} accessibilityRole="button" accessibilityLabel="Stop replying" hitSlop={12}>
+                    <Txt variant="small" tone="soft" style={{ textDecorationLine: 'underline' }}>
+                      cancel
+                    </Txt>
+                  </Pressable>
+                </View>
+              ) : null}
               <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
                 <TextInput
                   value={draft}
@@ -253,7 +304,7 @@ export default function JamRoom() {
                   key={p.id}
                   onPress={() => {
                     setShowHere(false);
-                    router.push({ pathname: '/room/[id]', params: { id: p.id } });
+                    openRoom(p.id);
                   }}
                   accessibilityRole="button"
                   accessibilityLabel={`${p.name}${p.id === jam.host.id ? ', host' : ''}. Open their room`}

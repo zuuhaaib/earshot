@@ -11,6 +11,7 @@ import { useSlip } from './Slip';
 const KINDS: { kind: NotifyKind; title: string; what: string }[] = [
   { kind: 'songs', title: 'Songs', what: 'When someone sends you a song, or says yes to yours.' },
   { kind: 'messages', title: 'Messages', what: 'New messages in your chats.' },
+  { kind: 'jams', title: 'Jams', what: 'What people say in a jam you’re in, at most once every five minutes.' },
   { kind: 'friends', title: 'Friends', what: 'When someone asks to be your friend.' },
   { kind: 'guestbook', title: 'Guestbook', what: 'When someone signs your guestbook.' },
   { kind: 'likes', title: 'Likes and comments', what: 'When someone likes or comments on your city post, or replies to your comment there.' },

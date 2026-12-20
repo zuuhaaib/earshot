@@ -220,8 +220,8 @@ export type MapArea = {
   top: { track: Track; people: number } | null;
 };
 
-export type NotifyKind = 'songs' | 'messages' | 'guestbook' | 'brackets' | 'likes' | 'friends';
-export const NOTIFY_ALL_ON: Record<NotifyKind, boolean> = { songs: true, messages: true, guestbook: true, brackets: true, likes: true, friends: true };
+export type NotifyKind = 'songs' | 'messages' | 'guestbook' | 'brackets' | 'likes' | 'friends' | 'jams';
+export const NOTIFY_ALL_ON: Record<NotifyKind, boolean> = { songs: true, messages: true, guestbook: true, brackets: true, likes: true, friends: true, jams: true };
 
 // ---- rooms ----------------------------------------------------------------
 
@@ -447,7 +447,8 @@ export type TalkComment = TalkReply & { replies: TalkReply[] };
 /** A city post with the comments under it. */
 /** A jam on now, as listed. `playing` only while the host is on air. */
 export type JamSummary = { id: string; name: string; host: Person; startedAt: number; here: number; playing: Track | null };
-export type JamMessage = { id: string; person: Person; body: string; at: number; mine: boolean };
+/** `replyTo`: the message it answers, cut short. Missing from servers before 20 December 2026. */
+export type JamMessage = { id: string; person: Person; body: string; at: number; mine: boolean; replyTo?: { id: string; person: Person; body: string; mine: boolean } | null };
 /** A jam, opened: its Spotify Jam link, who's had it open in the last ten minutes, and its chat, oldest first. */
 export type Jam = Omit<JamSummary, 'here'> & { link: string; mine: boolean; here: Person[]; messages: JamMessage[] };
 export type PostTalk = { post: Pick<CityPost, 'id' | 'person' | 'track' | 'note' | 'city' | 'postedAt' | 'mine'>; comments: TalkComment[] };

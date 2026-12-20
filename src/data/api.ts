@@ -256,7 +256,8 @@ export interface EarshotApi {
   /** Leave a jam you're in, so you're off the list of who's here. */
   leaveJam(id: string): Promise<void>;
   /** Say something in a jam. Throws 'too-many' (20 a minute), 'removed' or 'jam-over'. */
-  sayInJam(id: string, body: string): Promise<void>;
+  /** `replyTo`: the id of the jam message this one answers. */
+  sayInJam(id: string, body: string, replyTo?: string): Promise<void>;
   /** The host puts someone out of their jam. */
   removeFromJam(id: string, personId: string): Promise<void>;
 

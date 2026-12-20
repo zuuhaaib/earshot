@@ -164,10 +164,10 @@ describe('guestbook notifications and notification settings', () => {
   test('each kind can be turned off on its own, and still shows in the app', async () => {
     const { api, anna, ben } = await twoPhones();
     await api.as(anna);
-    assert.deepEqual((await api.rpc('get_session')).notify, { songs: true, messages: true, guestbook: true, brackets: true, likes: true, friends: true });
+    assert.deepEqual((await api.rpc('get_session')).notify, { songs: true, messages: true, guestbook: true, brackets: true, likes: true, friends: true, jams: true });
     await api.rpc('set_notify', { p_kind: 'guestbook', p_on: false });
     await api.rpc('set_notify', { p_kind: 'songs', p_on: false });
-    assert.deepEqual((await api.rpc('get_session')).notify, { songs: false, messages: true, guestbook: false, brackets: true, likes: true, friends: true });
+    assert.deepEqual((await api.rpc('get_session')).notify, { songs: false, messages: true, guestbook: false, brackets: true, likes: true, friends: true, jams: true });
     assert.equal(await api.fails('set_notify', { p_kind: 'everything', p_on: false }), 'bad-kind');
 
     await api.as(ben);
@@ -524,5 +524,41 @@ describe('muting a chat', () => {
 
     await api.signUp({ handle: 'stranger' });
     assert.equal(await api.fails('set_chat_muted', { p_chat: chat.id, p_on: true }), 'not-your-chat');
+  });
+
+  test('a jam buzzes the people in it who are not looking, once every five minutes at most', async () => {
+    const { api, anna, ben } = await twoPhones();
+    await api.as(anna);
+    const id = await api.rpc('start_jam', { p_name: 'shoegaze hours', p_link: 'https://spotify.link/AbCdEf1234' });
+    await api.as(ben);
+    await api.rpc('get_jam', { p_jam: id });
+    await api.as(anna);
+    await api.rpc('say_in_jam', { p_jam: id, p_body: 'ben is right here' });
+    assert.deepEqual(await pushes(api), []); // he's on the screen: no buzz, and none for the one talking
+
+    await api.clock.advance(MIN);
+    await api.rpc('say_in_jam', { p_jam: id, p_body: 'this bridge' });
+    await api.rpc('say_in_jam', { p_jam: id, p_body: 'and this one' });
+    assert.deepEqual(await pushes(api), [[TOKEN_B, 'shoegaze hours', 'Anna Lee: this bridge', `/jam/${id}`]]);
+
+    await api.clock.advance(5 * MIN);
+    await api.as(ben);
+    await api.rpc('set_notify', { p_kind: 'jams', p_on: false });
+    await api.as(anna);
+    await api.rpc('say_in_jam', { p_jam: id, p_body: 'hello?' });
+    assert.deepEqual(await pushes(api), []);
+
+    await api.as(ben);
+    await api.rpc('set_notify', { p_kind: 'jams', p_on: true });
+    await api.as(anna);
+    await api.rpc('say_in_jam', { p_jam: id, p_body: 'back on' });
+    assert.equal((await pushes(api)).length, 1);
+
+    await api.as(ben);
+    await api.rpc('leave_jam', { p_jam: id });
+    await api.clock.advance(5 * MIN);
+    await api.as(anna);
+    await api.rpc('say_in_jam', { p_jam: id, p_body: 'gone?' });
+    assert.deepEqual(await pushes(api), []);
   });
 });

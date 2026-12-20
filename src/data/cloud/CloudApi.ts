@@ -494,8 +494,9 @@ export class CloudApi implements EarshotApi {
   leaveJam(id: string) {
     return this.write<void>('leave_jam', { p_jam: id }, 'jam');
   }
-  sayInJam(id: string, body: string) {
-    return this.write<void>('say_in_jam', { p_jam: id, p_body: body }, 'jam');
+  sayInJam(id: string, body: string, replyTo?: string) {
+    // only sent when set, so the app still works against a server without p_reply_to
+    return this.write<void>('say_in_jam', { p_jam: id, p_body: body, ...(replyTo ? { p_reply_to: replyTo } : {}) }, 'jam');
   }
   removeFromJam(id: string, personId: string) {
     return this.write<void>('remove_from_jam', { p_jam: id, p_person: personId }, 'jam');

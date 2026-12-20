@@ -69,6 +69,7 @@ alter table app.profiles add column if not exists notify_guestbook boolean not n
 alter table app.profiles add column if not exists notify_brackets boolean not null default true;
 alter table app.profiles add column if not exists notify_likes boolean not null default true;
 alter table app.profiles add column if not exists notify_friends boolean not null default true;
+alter table app.profiles add column if not exists notify_jams boolean not null default true;
 -- When they were last notified about a friend request, so a popular person isn't buzzed for every one.
 alter table app.profiles add column if not exists friends_told_at bigint not null default 0;
 -- Whether earshot.lol/@yourhandle finds your room. Off until you turn it on.
@@ -838,7 +839,7 @@ begin
   return jsonb_build_object(
     'me', app.person_json(p), 'sharing', p.sharing, 'areaId', p.area_id, 'areaSource', p.area_source,
     'nowPlaying', np, 'needsProfile', not p.onboarded, 'songMatches', p.song_matches,
-    'notify', jsonb_build_object('songs', p.notify_songs, 'messages', p.notify_messages, 'guestbook', p.notify_guestbook, 'brackets', p.notify_brackets, 'likes', p.notify_likes, 'friends', p.notify_friends),
+    'notify', jsonb_build_object('songs', p.notify_songs, 'messages', p.notify_messages, 'guestbook', p.notify_guestbook, 'brackets', p.notify_brackets, 'likes', p.notify_likes, 'friends', p.notify_friends, 'jams', p.notify_jams),
     'findable', p.findable,
     'member', app.is_member(p.id));
 end $$;
@@ -864,7 +865,7 @@ begin
   return found;
 end $$;
 
--- Turn one kind of notification on or off: 'songs', 'messages', 'guestbook' or 'brackets'.
+-- Turn one kind of notification on or off: 'songs', 'messages', 'guestbook', 'brackets', 'likes', 'friends' or 'jams'.
 create or replace function public.set_notify(p_kind text, p_on boolean) returns void
 language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); on_ boolean := coalesce(p_on, true);
@@ -875,6 +876,7 @@ begin
   elsif p_kind = 'brackets' then update app.profiles set notify_brackets = on_ where id = v;
   elsif p_kind = 'likes' then update app.profiles set notify_likes = on_ where id = v;
   elsif p_kind = 'friends' then update app.profiles set notify_friends = on_ where id = v;
+  elsif p_kind = 'jams' then update app.profiles set notify_jams = on_ where id = v;
   else raise exception 'bad-kind';
   end if;
 end $$;
@@ -3653,6 +3655,10 @@ create table if not exists app.jam_messages (
 );
 create index if not exists jam_messages_by_jam on app.jam_messages (jam_id, created_at);
 create index if not exists jam_messages_by_user on app.jam_messages (user_id, created_at);
+-- the message this one answers, in the same jam
+alter table app.jam_messages add column if not exists reply_to bigint references app.jam_messages (id) on delete set null;
+-- when they were last buzzed about this jam's chat
+alter table app.jam_people add column if not exists told_at bigint not null default 0;
 alter table app.jams enable row level security;
 alter table app.jam_people enable row level security;
 alter table app.jam_messages enable row level security;
@@ -3746,7 +3752,10 @@ begin
   return jsonb_build_object('id', j.id::text, 'name', j.name, 'link', j.link, 'host', app.person_by_id(j.host_id), 'mine', j.host_id = v,
     'startedAt', j.created_at, 'playing', app.jam_playing(j.host_id),
     'here', (select coalesce(jsonb_agg(app.person_by_id(h)), '[]'::jsonb) from (select h from app.jam_here(j.id, v) h limit 30) x),
-    'messages', (select coalesce(jsonb_agg(jsonb_build_object('id', m.id::text, 'person', app.person_by_id(m.user_id), 'body', m.body, 'at', m.created_at, 'mine', m.user_id = v)
+    'messages', (select coalesce(jsonb_agg(jsonb_build_object('id', m.id::text, 'person', app.person_by_id(m.user_id), 'body', m.body, 'at', m.created_at, 'mine', m.user_id = v,
+                     -- what it answers, unless that was someone you've blocked
+                     'replyTo', (select jsonb_build_object('id', r.id::text, 'person', app.person_by_id(r.user_id), 'body', left(r.body, 140), 'mine', r.user_id = v)
+                                 from app.jam_messages r where r.id = m.reply_to and not app.blocked(v, r.user_id)))
                    order by m.created_at, m.id), '[]'::jsonb)
                  from (select * from app.jam_messages where jam_id = j.id and not app.blocked(v, user_id) order by created_at desc, id desc limit 200) m));
 end $$;
@@ -3790,8 +3799,27 @@ begin
   if found then perform app.tell_jam(p_jam); end if;
 end $$;
 
--- Say something in a jam. Up to 20 a minute and 1,000 a day.
-create or replace function public.say_in_jam(p_jam bigint, p_body text) returns void
+-- Buzz everyone in a jam who isn't looking at it about something said there: at most once every five minutes each,
+-- and not if they've turned jam notifications off or either has blocked the other. In until they leave, or the jam ends.
+create or replace function app.push_jam(j app.jams, v text, said text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare at bigint := app.now_ms(); who text := coalesce((select name from app.profiles where id = v), 'Someone'); r record;
+begin
+  for r in
+    update app.jam_people p set told_at = at
+    from app.profiles pr
+    where p.jam_id = j.id and pr.id = p.user_id and p.user_id <> v and not p.removed and pr.notify_jams
+      and p.seen_at < at - 45000  -- on the screen, it asks every 20 seconds: they've seen it
+      and p.told_at <= at - 300000 and not app.blocked(p.user_id, v)
+    returning p.user_id
+  loop
+    perform app.push(r.user_id, j.name, who || ': ' || left(said, 120), '/jam/' || j.id);
+  end loop;
+end $$;
+
+-- Say something in a jam, maybe in answer to one of its messages. Up to 20 a minute and 1,000 a day.
+drop function if exists public.say_in_jam(bigint, text);
+create or replace function public.say_in_jam(p_jam bigint, p_body text, p_reply_to text default null) returns void
 language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); said text := trim(coalesce(p_body, '')); j app.jams; at bigint := app.now_ms();
 begin
@@ -3804,10 +3832,12 @@ begin
   if app.jam_full(j, v) then raise exception 'jam-full'; end if;
   if (select count(*) from app.jam_messages where user_id = v and created_at > at - 60000) >= 20
      or (select count(*) from app.jam_messages where user_id = v and created_at > at - 86400000) >= 1000 then raise exception 'too-many'; end if;
-  insert into app.jam_messages (jam_id, user_id, body, created_at) values (j.id, v, left(said, 500), at);
+  insert into app.jam_messages (jam_id, user_id, body, created_at, reply_to) values (j.id, v, left(said, 500), at,
+    (select r.id from app.jam_messages r where p_reply_to ~ '^\d{1,18}$' and r.id = case when p_reply_to ~ '^\d{1,18}$' then p_reply_to::bigint end and r.jam_id = j.id));
   insert into app.jam_people (jam_id, user_id, seen_at) values (j.id, v, at)
     on conflict (jam_id, user_id) do update set seen_at = excluded.seen_at;
   perform app.tell_jam(j.id);
+  perform app.push_jam(j, v, left(said, 500));
 end $$;
 
 -- The host puts someone out. They can't see it, find it or talk in it again.
