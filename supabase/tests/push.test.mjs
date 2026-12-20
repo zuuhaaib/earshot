@@ -526,37 +526,41 @@ describe('muting a chat', () => {
     assert.equal(await api.fails('set_chat_muted', { p_chat: chat.id, p_on: true }), 'not-your-chat');
   });
 
-  test('a jam buzzes the people in it who are not looking, once every five minutes at most', async () => {
+  test('a jam tells the people in it who are not looking about every message; after three in a row, quietly', async () => {
     const { api, anna, ben } = await twoPhones();
+    const sounds = async () => {
+      const rows = (await api.db.query("select body from net.sent where url = 'https://exp.host/--/api/v2/push/send'")).rows;
+      await api.db.exec('delete from net.sent');
+      return rows.flatMap((r) => r.body.map((m) => `${m.to} ${m.body} ${m.sound ?? 'quiet'}`));
+    };
     await api.as(anna);
     const id = await api.rpc('start_jam', { p_name: 'shoegaze hours', p_link: 'https://spotify.link/AbCdEf1234' });
     await api.as(ben);
     await api.rpc('get_jam', { p_jam: id });
     await api.as(anna);
     await api.rpc('say_in_jam', { p_jam: id, p_body: 'ben is right here' });
-    assert.deepEqual(await pushes(api), []); // he's on the screen: no buzz, and none for the one talking
+    assert.deepEqual(await pushes(api), []); // he's on the screen: nothing, and nothing for the one talking
 
     await api.clock.advance(MIN);
-    await api.rpc('say_in_jam', { p_jam: id, p_body: 'this bridge' });
-    await api.rpc('say_in_jam', { p_jam: id, p_body: 'and this one' });
-    assert.deepEqual(await pushes(api), [[TOKEN_B, 'shoegaze hours', 'Anna Lee: this bridge', `/jam/${id}`]]);
+    for (const said of ['one', 'two', 'three', 'four']) await api.rpc('say_in_jam', { p_jam: id, p_body: said });
+    assert.deepEqual(await sounds(), [`${TOKEN_B} Anna Lee: one default`, `${TOKEN_B} Anna Lee: two default`, `${TOKEN_B} Anna Lee: three default`, `${TOKEN_B} Anna Lee: four quiet`]);
+    const [[, title, , url]] = (await api.rpc('say_in_jam', { p_jam: id, p_body: 'five' }), await pushes(api));
+    assert.deepEqual([title, url], ['shoegaze hours', `/jam/${id}`]);
 
+    // five quiet minutes: it buzzes again
     await api.clock.advance(5 * MIN);
+    await api.rpc('say_in_jam', { p_jam: id, p_body: 'hello?' });
+    assert.deepEqual(await sounds(), [`${TOKEN_B} Anna Lee: hello? default`]);
+
     await api.as(ben);
     await api.rpc('set_notify', { p_kind: 'jams', p_on: false });
     await api.as(anna);
-    await api.rpc('say_in_jam', { p_jam: id, p_body: 'hello?' });
+    await api.rpc('say_in_jam', { p_jam: id, p_body: 'off' });
     assert.deepEqual(await pushes(api), []);
 
     await api.as(ben);
     await api.rpc('set_notify', { p_kind: 'jams', p_on: true });
-    await api.as(anna);
-    await api.rpc('say_in_jam', { p_jam: id, p_body: 'back on' });
-    assert.equal((await pushes(api)).length, 1);
-
-    await api.as(ben);
     await api.rpc('leave_jam', { p_jam: id });
-    await api.clock.advance(5 * MIN);
     await api.as(anna);
     await api.rpc('say_in_jam', { p_jam: id, p_body: 'gone?' });
     assert.deepEqual(await pushes(api), []);

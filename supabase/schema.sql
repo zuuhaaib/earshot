@@ -2320,14 +2320,16 @@ language sql security definer set search_path = '' as $$
   delete from app.push_tokens where token = p_token and user_id = app.me()
 $$;
 
-create or replace function app.push(p_to text, p_title text, p_body text, p_url text) returns void
+-- p_quiet: no sound, so it still shows on the lock screen but doesn't buzz.
+drop function if exists app.push(text, text, text, text);
+create or replace function app.push(p_to text, p_title text, p_body text, p_url text, p_quiet boolean default false) returns void
 language plpgsql security definer set search_path = '' as $$
 declare messages jsonb;
 begin
   begin
     select jsonb_agg(jsonb_build_object(
         'to', t.token, 'title', p_title, 'body', p_body, 'data', jsonb_build_object('url', p_url),
-        'sound', 'default', 'channelId', 'default', 'priority', 'high'))
+        'channelId', 'default', 'priority', 'high') || case when p_quiet then '{}'::jsonb else jsonb_build_object('sound', 'default') end)
       into messages from app.push_tokens t where t.user_id = p_to;
     if messages is null then return; end if;
     -- shortcut: tokens Expo reports as dead (DeviceNotRegistered) are not pruned; they're replaced when the phone registers again
@@ -3657,8 +3659,9 @@ create index if not exists jam_messages_by_jam on app.jam_messages (jam_id, crea
 create index if not exists jam_messages_by_user on app.jam_messages (user_id, created_at);
 -- the message this one answers, in the same jam
 alter table app.jam_messages add column if not exists reply_to bigint references app.jam_messages (id) on delete set null;
--- when they were last buzzed about this jam's chat
+-- when they were last notified about this jam's chat, and how many in a row since a five-minute gap
 alter table app.jam_people add column if not exists told_at bigint not null default 0;
+alter table app.jam_people add column if not exists told_n integer not null default 0;
 alter table app.jams enable row level security;
 alter table app.jam_people enable row level security;
 alter table app.jam_messages enable row level security;
@@ -3799,21 +3802,22 @@ begin
   if found then perform app.tell_jam(p_jam); end if;
 end $$;
 
--- Buzz everyone in a jam who isn't looking at it about something said there: at most once every five minutes each,
--- and not if they've turned jam notifications off or either has blocked the other. In until they leave, or the jam ends.
+-- Tell everyone in a jam who isn't looking at it about each thing said there. The first three in a row buzz; after that
+-- they come quietly, until five minutes pass with none. Not if they've turned jam notifications off or either has blocked
+-- the other. In until they leave, or the jam ends.
 create or replace function app.push_jam(j app.jams, v text, said text) returns void
 language plpgsql security definer set search_path = '' as $$
 declare at bigint := app.now_ms(); who text := coalesce((select name from app.profiles where id = v), 'Someone'); r record;
 begin
   for r in
-    update app.jam_people p set told_at = at
+    update app.jam_people p set told_n = case when p.told_at <= at - 300000 then 1 else p.told_n + 1 end, told_at = at
     from app.profiles pr
     where p.jam_id = j.id and pr.id = p.user_id and p.user_id <> v and not p.removed and pr.notify_jams
       and p.seen_at < at - 45000  -- on the screen, it asks every 20 seconds: they've seen it
-      and p.told_at <= at - 300000 and not app.blocked(p.user_id, v)
-    returning p.user_id
+      and not app.blocked(p.user_id, v)
+    returning p.user_id, p.told_n
   loop
-    perform app.push(r.user_id, j.name, who || ': ' || left(said, 120), '/jam/' || j.id);
+    perform app.push(r.user_id, j.name, who || ': ' || left(said, 120), '/jam/' || j.id, r.told_n > 3);
   end loop;
 end $$;
 
