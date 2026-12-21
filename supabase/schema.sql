@@ -691,7 +691,12 @@ language sql immutable as $$
     'Stockholm','Uppsala','Södermanland','Östergötland','Jönköping','Kronoberg','Kalmar','Gotland','Blekinge','Skåne','Halland','Västra Götaland','Värmland','Örebro','Västmanland','Dalarna','Gävleborg','Västernorrland','Jämtland','Västerbotten','Norrbotten',
     'Hovedstaden','Sjælland','Syddanmark','Midtjylland','Nordjylland',
     'Uusimaa','Varsinais-Suomi','Satakunta','Kanta-Häme','Pirkanmaa','Päijät-Häme','Kymenlaakso','Etelä-Karjala','Etelä-Savo','Pohjois-Savo','Pohjois-Karjala','Keski-Suomi','Etelä-Pohjanmaa','Pohjanmaa','Keski-Pohjanmaa','Pohjois-Pohjanmaa','Kainuu','Lappi','Ahvenanmaa',
-    'Johor','Kedah','Kelantan','Melaka','Negeri Sembilan','Pahang','Penang','Perak','Perlis','Selangor','Terengganu','Sabah','Sarawak','Kuala Lumpur','Labuan','Putrajaya']
+    'Johor','Kedah','Kelantan','Melaka','Negeri Sembilan','Pahang','Penang','Perak','Perlis','Selangor','Terengganu','Sabah','Sarawak','Kuala Lumpur','Labuan','Putrajaya',
+    'Acre','Alagoas','Amapá','Amazonas','Bahia','Ceará','Distrito Federal','Espírito Santo','Goiás','Maranhão','Mato Grosso','Mato Grosso do Sul',
+    'Minas Gerais','Pará','Paraíba','Paraná','Pernambuco','Piauí','Rio de Janeiro','Rio Grande do Norte','Rio Grande do Sul','Rondônia','Roraima',
+    'Santa Catarina','São Paulo','Sergipe','Tocantins',
+    'Amazonas (Colombia)','Antioquia','Arauca','Atlántico','Bogotá','Bolívar','Boyacá','Caldas','Caquetá','Casanare','Cauca','Cesar','Chocó','Córdoba','Cundinamarca','Guainía','Guaviare',
+    'Huila','La Guajira','Magdalena','Meta','Nariño','Norte de Santander','Putumayo','Quindío','Risaralda','San Andrés y Providencia','Santander','Sucre','Tolima','Valle del Cauca','Vaupés','Vichada']
 $$;
 
 -- The country of each region in app.regions(), position for position.
@@ -703,7 +708,7 @@ language sql immutable as $$
     || array_fill('FR'::text, array[13]) || array_fill('ES'::text, array[19]) || array_fill('PT'::text, array[20])
     || array_fill('AT'::text, array[9]) || array_fill('NO'::text, array[15]) || array_fill('PL'::text, array[16]) || array_fill('IN'::text, array[36])
     || array_fill('PK'::text, array[7])
-    || array_fill('PH'::text, array[18]) || array_fill('NL'::text, array[12]) || array_fill('SE'::text, array[21]) || array_fill('DK'::text, array[5]) || array_fill('FI'::text, array[19]) || array_fill('MY'::text, array[16])
+    || array_fill('PH'::text, array[18]) || array_fill('NL'::text, array[12]) || array_fill('SE'::text, array[21]) || array_fill('DK'::text, array[5]) || array_fill('FI'::text, array[19]) || array_fill('MY'::text, array[16]) || array_fill('BR'::text, array[27]) || array_fill('CO'::text, array[33])
 $$;
 
 -- "Texas" from "Austin, Texas"; the GTA cities are in Ontario.
@@ -727,7 +732,7 @@ language sql immutable as $$
     when 'Ireland' then 'IE' when 'Australia' then 'AU' when 'New Zealand' then 'NZ' when 'United Arab Emirates' then 'AE'
     when 'Germany' then 'DE' when 'France' then 'FR' when 'Spain' then 'ES' when 'Portugal' then 'PT'
     when 'Austria' then 'AT' when 'Norway' then 'NO' when 'Poland' then 'PL' when 'India' then 'IN' when 'Pakistan' then 'PK'
-    when 'Philippines' then 'PH' when 'Netherlands' then 'NL' when 'Sweden' then 'SE' when 'Denmark' then 'DK' when 'Finland' then 'FI' when 'Malaysia' then 'MY' end
+    when 'Philippines' then 'PH' when 'Netherlands' then 'NL' when 'Sweden' then 'SE' when 'Denmark' then 'DK' when 'Finland' then 'FI' when 'Malaysia' then 'MY' when 'Brazil' then 'BR' when 'Colombia' then 'CO' end
 $$;
 
 -- Whether a city's posts and threads belong on a board: the GTA's, a whole state or province's, a whole country's,
@@ -1753,9 +1758,9 @@ end $$;
 
 create or replace function public.get_city_feed(p_scope text) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
-declare v text := app.me(); at bigint := app.now_ms(); posts jsonb; trending jsonb;
+declare v text := app.me(); at bigint := app.now_ms(); posts jsonb; trending jsonb; crowd jsonb;
 begin
-  if v is null then return jsonb_build_object('scope', p_scope, 'posts', '[]'::jsonb, 'trending', '[]'::jsonb); end if;
+  if v is null then return jsonb_build_object('scope', p_scope, 'posts', '[]'::jsonb, 'trending', '[]'::jsonb, 'crowd', '[]'::jsonb); end if;
 
   select coalesce(jsonb_agg(
       jsonb_build_object(
@@ -1791,7 +1796,26 @@ begin
     group by a.artist order by score desc, a.artist limit 6
   ) h;
 
-  return jsonb_build_object('scope', p_scope, 'posts', posts, 'trending', trending);
+  -- The same week by how many different people posted or played each artist. Two at least: "1 person" in a quiet town points at someone.
+  select coalesce(jsonb_agg(
+      jsonb_build_object('artist', h.artist, 'people', h.people, 'artworkUrl', h.artwork_url)
+      order by h.people desc, h.artist), '[]'::jsonb)
+  into crowd
+  from (
+    select a.artist, count(distinct a.user_id)::integer as people, min(a.artwork_url) as artwork_url
+    from (
+      select t.artist, p.user_id, t.artwork_url
+        from app.posts p join app.tracks t on t.id = p.track_id
+        where app.in_scope(p.city, p_scope) and p.created_at <= at and p.created_at > at - 604800000
+      union all
+      select t.artist, pl.user_id, t.artwork_url
+        from app.plays pl join app.profiles u on u.id = pl.user_id join app.tracks t on t.id = pl.track_id
+        where app.in_scope(u.home_city, p_scope) and pl.area_id is not null and pl.started_at <= at and pl.started_at > at - 604800000
+    ) a
+    group by a.artist having count(distinct a.user_id) >= 2 order by people desc, a.artist limit 6
+  ) h;
+
+  return jsonb_build_object('scope', p_scope, 'posts', posts, 'trending', trending, 'crowd', crowd);
 end $$;
 
 create or replace function public.post_to_city(p_track jsonb, p_note text) returns text
@@ -2564,6 +2588,10 @@ language sql immutable set search_path = '' as $$
     when p_id like 'nb:DK|%' then 'Europe/Copenhagen'
     when p_id like 'nb:FI|%' then 'Europe/Helsinki'
     when p_id like 'nb:MY|%' then 'Asia/Kuala_Lumpur'
+    when p_id like 'nb:CO|%' then 'America/Bogota'
+    when p_id like 'nb:BR|%' then case split_part(p_id, '|', 2)
+      when 'AM' then 'America/Manaus' when 'RR' then 'America/Boa_Vista' when 'RO' then 'America/Porto_Velho'
+      when 'MT' then 'America/Cuiaba' when 'MS' then 'America/Campo_Grande' when 'AC' then 'America/Rio_Branco' else 'America/Sao_Paulo' end
     when p_id like 'nb:NZ|%' then 'Pacific/Auckland'
     when p_id like 'nb:ES|%' then case split_part(p_id, '|', 2) when 'CN' then 'Atlantic/Canary' else 'Europe/Madrid' end
     when p_id like 'nb:PT|%' then case split_part(p_id, '|', 2) when '20' then 'Atlantic/Azores' else 'Europe/Lisbon' end

@@ -269,6 +269,29 @@ privacy page is the safe fix. The app itself staying in English is the lower ris
 
 Song search works in all six iTunes stores (checked 19 December 2026). NL, SE, DK and FI share the EU items above (trader status, EU representative). Risk: low for all six.
 
+### Brazil (BR), added 20 December 2026
+
+| | |
+|---|---|
+| Regions | The 26 states and the Distrito Federal, in Portuguese ("State"). Short forms are the usual two letters (SP, RJ, MG) |
+| Phones say | Portuguese names, or the two letters. "Federal District" maps to "Distrito Federal" |
+| Time zones | America/Sao_Paulo, except Amazonas (Manaus), Roraima (Boa Vista), Rondônia (Porto Velho), Mato Grosso (Cuiabá), Mato Grosso do Sul (Campo Grande) and Acre (Rio Branco). Fernando de Noronha is left on São Paulo time |
+| Song search | Works in the Brazilian iTunes store (checked 20 December 2026) |
+| Data law | LGPD. Regulator: ANPD, named on the privacy page. Small operators get lighter duties (no formal data protection officer needed), but need a contact for data requests: the support email covers it |
+| Other law | Brazil's children's online safety law (the "ECA Digital", Law 15.211 of 2025, from memory: check) asks apps that minors are likely to use for age checks and parental tools. earshot is 13+ with chats between strangers, so this needs a read before pushing in Brazil |
+| Risk | Medium, until the children's law is checked |
+
+### Colombia (CO), added 21 December 2026
+
+| | |
+|---|---|
+| Regions | The 32 departments and Bogotá, in Spanish ("Department"). "Amazonas (Colombia)", since Brazil has an Amazonas; phones saying "Amazonas" still match by country |
+| Phones say | Spanish names. "Bogotá D.C." and "Distrito Capital" map to "Bogotá". Short forms are the ISO ones (ANT, VAC); Bogotá's is DC, which only means Washington for US phones |
+| Time zone | America/Bogota, the whole country |
+| Song search | Works in the Colombian iTunes store (checked 21 December 2026) |
+| Data law | Law 1581 of 2012. Regulator: the Superintendencia de Industria y Comercio (SIC), named on the privacy page. Companies above a size register their databases with the SIC (the RNBD); earshot is far below it, from memory: check |
+| Risk | Low |
+
 ## Suggested order
 
 1. **Now, after the build:** New Zealand, Ireland, Portugal, Norway, Singapore. Low risk on top of the shared items.

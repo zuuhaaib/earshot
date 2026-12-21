@@ -457,6 +457,17 @@ describe('city', () => {
     assert.ok(trending.every((t) => t.posts + t.plays > 0 && t.artworkUrl.startsWith('http')));
   });
 
+  test('and by how many different people, never just one', async () => {
+    const api = await freshDb({ seed: false });
+    for (const [handle, artist] of [['ana', 'Geese'], ['bo', 'Geese'], ['cy', 'Solo Act']]) {
+      await api.signUp({ handle, homeCity: 'Leeds, England' });
+      await api.rpc('post_to_city', { p_track: track(`t-${handle}`, artist), p_note: 'on repeat' });
+    }
+    const feed = await api.rpc('get_city_feed', { p_scope: 'Leeds, England' });
+    assert.deepEqual(feed.trending.map((t) => t.artist), ['Geese', 'Solo Act']);
+    assert.deepEqual(feed.crowd.map((c) => [c.artist, c.people]), [['Geese', 2]]);
+  });
+
   test('posts go to your home city, not where you are; only you can take yours down', async () => {
     const api = await freshDb();
     const me = await api.signUp({ homeCity: 'Vaughan' });

@@ -323,7 +323,11 @@ export type ArtistHeat = { artist: string; posts: number; plays: number; artwork
 export type ArtistPick = { name: string; threads: number; artworkUrl: string | null };
 
 /** A city's feed, or the whole region's when the scope is 'GTA'. */
-export type CityFeed = { scope: string; posts: CityPost[]; trending: ArtistHeat[] };
+/** An artist by how many different people in a place posted or played them this week. */
+export type ArtistCrowd = { artist: string; people: number; artworkUrl: string };
+
+/** `crowd` is missing from a server that hasn't been updated yet. */
+export type CityFeed = { scope: string; posts: CityPost[]; trending: ArtistHeat[]; crowd?: ArtistCrowd[] };
 
 /** One conversation in an artist's local room, as it appears in the list. */
 export type ThreadSummary = {

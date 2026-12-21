@@ -28,6 +28,7 @@ import type {
   JamSummary,
   NominateResult,
   VoteResult,
+  ArtistCrowd,
   ArtistHeat,
   ArtistPick,
   ArtistSpace,
@@ -1292,12 +1293,23 @@ export class LocalApi implements EarshotApi, SimHost {
       [...inScope, since, now],
     );
     for (const r of played) bump(r.artist, r.artwork_url, 'plays', r.n);
+    // the same week by different people, two at least (as on the server)
+    const crowd = await this.db.all<ArtistCrowd>(
+      `SELECT artist, COUNT(DISTINCT user_id) AS people, MIN(artwork_url) AS artworkUrl FROM (
+         SELECT t.artist, p.user_id, t.artwork_url FROM posts p JOIN tracks t ON t.id = p.track_id
+         WHERE p.city IN (${marks}) AND p.created_at > ? AND p.created_at <= ?
+         UNION ALL
+         SELECT t.artist, p.user_id, t.artwork_url FROM plays p JOIN users u ON u.id = p.user_id JOIN tracks t ON t.id = p.track_id
+         WHERE u.home_city IN (${marks}) AND p.started_at > ? AND p.started_at <= ? AND p.area_id IS NOT NULL
+       ) GROUP BY artist HAVING COUNT(DISTINCT user_id) >= 2 ORDER BY people DESC, artist LIMIT 6`,
+      [...inScope, since, now, ...inScope, since, now],
+    );
     const trending = [...heat.values()]
       .sort((a, b) => b.score - a.score || a.artist.localeCompare(b.artist))
       .slice(0, 6)
       .map(({ score: _score, ...h }) => h);
 
-    return { scope, posts, trending };
+    return { scope, posts, trending, crowd };
   }
 
   async postToCity(track: Track, note: string): Promise<string> {

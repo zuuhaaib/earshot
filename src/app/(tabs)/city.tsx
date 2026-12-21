@@ -9,7 +9,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { pushProfile } from '@/backend/sync';
-import { useApi, useLive, usePulse, useSession, type ArtistHeat, type CityPost } from '@/data';
+import { useApi, useLive, usePulse, useSession, type ArtistCrowd, type ArtistHeat, type CityPost } from '@/data';
 import { cities } from '@/data/areas';
 import { cityOf, countryOf, EVERYWHERE, isWide, scopeName, scopesFor } from '@/data/places';
 import { ArtistSearch } from '@/ui/ArtistSearch';
@@ -23,52 +23,96 @@ import { useSlip } from '@/ui/Slip';
 import { DashedRule } from '@/ui/SongCard';
 import { usePull } from '@/ui/usePull';
 
-/** The chart: who this place can't stop posting and playing. */
-function Chart({ scope, trending, onOpen }: { scope: string; trending: ArtistHeat[]; onOpen: (artist: string) => void }) {
+type ChartRow = { artist: string; score: number; counts: string };
+
+/** The chart: who this place can't stop posting and playing, then swipe for who the most people are on. */
+function Chart({ scope, trending, crowd, onOpen }: { scope: string; trending: ArtistHeat[]; crowd: ArtistCrowd[]; onOpen: (artist: string) => void }) {
+  const [width, setWidth] = useState(0);
+  const [page, setPage] = useState(0);
   if (!trending.length) return null;
-  const top = Math.max(...trending.map((t) => t.posts * 3 + t.plays));
+  const n = (k: number, one: string, many: string) => (k ? `${k} ${k === 1 ? one : many}` : '');
+  const pages: { label: string; rows: ChartRow[] }[] = [
+    {
+      label: 'most plays',
+      rows: trending.map((t) => ({ artist: t.artist, score: t.posts * 3 + t.plays, counts: [n(t.posts, 'post', 'posts'), n(t.plays, 'play', 'plays')].filter(Boolean).join(' · ') })),
+    },
+    ...(crowd.length ? [{ label: 'most people', rows: crowd.map((c) => ({ artist: c.artist, score: c.people, counts: n(c.people, 'person', 'people') })) }] : []),
+  ];
   return (
     <View style={{ marginTop: 26 }}>
       <Heading>{`what ${scopeName(scope).toLowerCase()} won’t shut up about`}</Heading>
-      <Card rotate={-0.6} innerStyle={{ paddingHorizontal: 14, paddingVertical: 6 }}>
-        {trending.map((t, i) => {
-          const share = (t.posts * 3 + t.plays) / top;
-          const counts = [t.posts ? `${t.posts} ${t.posts === 1 ? 'post' : 'posts'}` : '', t.plays ? `${t.plays} ${t.plays === 1 ? 'play' : 'plays'}` : '']
-            .filter(Boolean)
-            .join(' · ');
-          return (
-            <View key={t.artist}>
-              {i > 0 ? <DashedRule /> : null}
-              <Pressable
-                onPress={() => onOpen(t.artist)}
-                accessibilityRole="button"
-                accessibilityLabel={`${t.artist}, number ${i + 1}. ${counts} this week.`}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 }}
-              >
-                <Txt variant="poster" tone="accent" style={{ width: 30, fontSize: 26, lineHeight: 30 }}>
-                  {String(i + 1)}
-                </Txt>
-                <View style={{ flex: 1 }}>
-                  <Txt variant="titleSm" numberOfLines={1}>
-                    {t.artist}
-                  </Txt>
-                  {/* a highlighter swipe as long as the attention they're getting */}
-                  <View style={{ height: 8, width: `${Math.max(12, share * 100)}%`, backgroundColor: colors.highlighter, borderWidth: 1.5, borderColor: colors.ink, marginTop: 4 }} />
-                  <Txt variant="meta" tone="soft" style={{ marginTop: 4 }}>
-                    {counts} this week
-                  </Txt>
+      <Card rotate={-0.6} innerStyle={{ paddingVertical: 6, paddingBottom: pages.length > 1 ? 12 : 6 }}>
+        {/* pages wait for the card's width, as on the You tab */}
+        <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+          {width ? (
+            <ScrollView
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              scrollEnabled={pages.length > 1}
+              scrollEventThrottle={50}
+              onScroll={(e) => setPage(Math.round(e.nativeEvent.contentOffset.x / width))}
+            >
+              {pages.map((pg) => (
+                <View key={pg.label} style={{ width, paddingHorizontal: 14 }}>
+                  {pages.length > 1 ? (
+                    <Txt variant="label" tone="soft" style={{ marginTop: 8 }}>
+                      {pg.label}
+                    </Txt>
+                  ) : null}
+                  <ChartRows rows={pg.rows} onOpen={onOpen} />
                 </View>
-                <Txt variant="meta" style={{ fontSize: 16 }}>
-                  →
-                </Txt>
-              </Pressable>
-            </View>
-          );
-        })}
+              ))}
+            </ScrollView>
+          ) : null}
+        </View>
+        {pages.length > 1 ? (
+          <View
+            style={{ flexDirection: 'row', justifyContent: 'center', gap: 8, marginTop: 6 }}
+            accessible
+            accessibilityLabel={`Page ${page + 1} of 2. Swipe for ${page ? 'most plays' : 'most people'}`}
+          >
+            {pages.map((pg, i) => (
+              <View key={pg.label} style={{ width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: colors.ink, backgroundColor: i === page ? colors.ink : 'transparent' }} />
+            ))}
+          </View>
+        ) : null}
       </Card>
       <Tape rotate={3} width={66} style={{ top: 34, right: 26 }} />
     </View>
   );
+}
+
+function ChartRows({ rows, onOpen }: { rows: ChartRow[]; onOpen: (artist: string) => void }) {
+  const top = Math.max(...rows.map((r) => r.score));
+  return rows.map((t, i) => (
+    <View key={t.artist}>
+      {i > 0 ? <DashedRule /> : null}
+      <Pressable
+        onPress={() => onOpen(t.artist)}
+        accessibilityRole="button"
+        accessibilityLabel={`${t.artist}, number ${i + 1}. ${t.counts} this week.`}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 }}
+      >
+        <Txt variant="poster" tone="accent" style={{ width: 30, fontSize: 26, lineHeight: 30 }}>
+          {String(i + 1)}
+        </Txt>
+        <View style={{ flex: 1 }}>
+          <Txt variant="titleSm" numberOfLines={1}>
+            {t.artist}
+          </Txt>
+          {/* a highlighter swipe as long as the attention they're getting */}
+          <View style={{ height: 8, width: `${Math.max(12, (t.score / top) * 100)}%`, backgroundColor: colors.highlighter, borderWidth: 1.5, borderColor: colors.ink, marginTop: 4 }} />
+          <Txt variant="meta" tone="soft" style={{ marginTop: 4 }}>
+            {t.counts} this week
+          </Txt>
+        </View>
+        <Txt variant="meta" style={{ fontSize: 16 }}>
+          →
+        </Txt>
+      </Pressable>
+    </View>
+  ));
 }
 
 export default function CityScreen() {
@@ -127,6 +171,7 @@ export default function CityScreen() {
 
   const scopes = scopesFor(home);
   const trending = feed.data?.scope === scope ? feed.data.trending : [];
+  const crowd = (feed.data?.scope === scope && feed.data.crowd) || [];
   const loading = feed.data?.scope !== scope;
 
   return (
@@ -257,7 +302,7 @@ export default function CityScreen() {
               </Card>
             ) : null}
 
-            <Chart scope={scope} trending={trending} onOpen={openArtist} />
+            <Chart key={scope} scope={scope} trending={trending} crowd={crowd} onOpen={openArtist} />
 
             {posts.length ? <Heading style={{ marginTop: 30, marginBottom: 0 }}>pinned up lately</Heading> : null}
           </View>
