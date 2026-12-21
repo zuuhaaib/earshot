@@ -114,6 +114,9 @@ alter table app.tracks add column if not exists added_at bigint;
 alter table app.tracks alter column added_at set default (extract(epoch from now()) * 1000)::bigint;
 alter table app.tracks add column if not exists check_tries integer not null default 0;
 alter table app.tracks add column if not exists checked_at bigint;
+-- The Last.fm song ("artist|title") an Apple song was first matched to, so the next person playing it skips the Apple search.
+alter table app.tracks add column if not exists lastfm_key text;
+create index if not exists tracks_by_lastfm_key on app.tracks (lastfm_key) where lastfm_key is not null;
 create index if not exists tracks_to_check on app.tracks (added_at desc nulls last) where checked_at is null;
 
 -- Everything anyone has played or shared. area_id is null for private
@@ -2884,6 +2887,7 @@ begin
     begin
       perform app.play(p_id, p_track, null);
       update app.profiles set lastfm_key = p_key, lastfm_track = left(p_track ->> 'id', 120) where id = p_id;
+      update app.tracks set lastfm_key = left(p_key, 300) where id = p_track ->> 'id' and id like 'itunes:%' and lastfm_key is null;
       return;
     exception when others then
       raise warning 'Last.fm song for % not put on: %', p_id, sqlerrm;
@@ -2891,6 +2895,12 @@ begin
   end if;
   update app.profiles set lastfm_key = p_key where id = p_id; -- don't try this song again until it changes
 end $$;
+
+-- For lastfm-sync: the Apple song someone else's Last.fm already matched this one to, or null.
+create or replace function public.lastfm_known(p_key text) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select app.track_json(t) from app.tracks t where t.lastfm_key = p_key order by t.id limit 1
+$$;
 
 -- ---------------------------------------------------------------------------
 -- invites
@@ -4015,6 +4025,8 @@ grant execute on function public.lastfm_due(integer), public.lastfm_set(text, te
 revoke execute on function public.lastfm_top_due(integer) from authenticated;
 revoke execute on function public.lastfm_set_top(text, text[], text[], text) from authenticated;
 grant execute on function public.lastfm_top_due(integer), public.lastfm_set_top(text, text[], text[], text) to service_role;
+revoke execute on function public.lastfm_known(text) from public, anon, authenticated;
+grant execute on function public.lastfm_known(text) to service_role;
 revoke execute on function public.tracks_to_check(integer) from authenticated;
 revoke execute on function public.tracks_checked(jsonb, text[], text[]) from authenticated;
 grant execute on function public.tracks_to_check(integer), public.tracks_checked(jsonb, text[], text[]) to service_role;

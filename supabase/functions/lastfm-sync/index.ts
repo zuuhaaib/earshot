@@ -82,11 +82,11 @@ export function pickTrack(playing: Playing, candidates: Track[]): Track | null {
 
 type ItunesSong = { trackId: number; trackName: string; artistName: string; collectionName?: string; releaseDate?: string; primaryGenreName?: string; artworkUrl100: string; previewUrl?: string };
 
-/** `country`: the person's own store ('US', 'GB'…), so a release only out there still matches. */
-async function itunes(term: string, country: string): Promise<Track[]> {
+/** `country`: the person's own store ('US', 'GB'…), so a release only out there still matches. Null: Apple said no. */
+async function itunes(term: string, country: string): Promise<Track[] | null> {
   try {
     const res = await fetch(`https://itunes.apple.com/search?media=music&entity=song&country=${country}&limit=8&term=${encodeURIComponent(term)}`);
-    if (!res.ok) return [];
+    if (!res.ok) return null;
     const json = (await res.json()) as { results: ItunesSong[] };
     return json.results
       .filter((r) => r.trackId && r.trackName && r.artworkUrl100)
@@ -102,7 +102,7 @@ async function itunes(term: string, country: string): Promise<Track[]> {
         previewUrl: r.previewUrl ?? null,
       }));
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -156,7 +156,11 @@ async function paced<T>(items: T[], job: (item: T) => Promise<void>, size = AT_O
   return failed;
 }
 
-async function checkOne(person: Due, apiKey: string): Promise<void> {
+// shortcut: 15 Apple searches a run; with checkSongs' 2 lookups that keeps under Apple's ~20 a minute. A new song over the cap
+// waits for the next run. Songs someone already played skip the search (lastfm_known). Raise if songs show up minutes late.
+const APPLE_PER_RUN = 15;
+
+async function checkOne(person: Due, apiKey: string, budget: { apple: number }): Promise<void> {
   const q = new URLSearchParams({ method: 'user.getrecenttracks', user: person.user, api_key: apiKey, format: 'json', limit: '1' });
   const res = await fetch(`${LASTFM}?${q}`).catch(() => null);
   const json = res ? await res.json().catch(() => null) : null;
@@ -167,7 +171,15 @@ async function checkOne(person: Due, apiKey: string): Promise<void> {
     return;
   }
   if (playing.key === person.key) return; // same song as last time
-  const track = pickTrack(playing, await itunes(`${playing.artist} ${playing.title}`, STORES.includes(person.country ?? '') ? person.country! : 'CA'));
+  // shortcut: a song matched in one person's store is reused for everyone; one not sold in their country may not preview for them
+  let track = (await rpc('lastfm_known', { p_key: playing.key })) as Track | null;
+  if (!track) {
+    if (budget.apple <= 0) return; // Apple's had its share this minute: the song stays new, so next run tries again
+    budget.apple--;
+    const found = await itunes(`${playing.artist} ${playing.title}`, STORES.includes(person.country ?? '') ? person.country! : 'CA');
+    if (!found) return; // Apple refused or is down: same, try next run rather than settle for Last.fm's cover
+    track = pickTrack(playing, found);
+  }
   await rpc('lastfm_set', { p_id: person.id, p_key: playing.key, p_track: track, p_user: person.user });
 }
 
@@ -252,7 +264,8 @@ async function handle(req: Request): Promise<Response> {
   if (!apiKey) return new Response('no LASTFM_API_KEY', { status: 503 });
 
   const due = (await rpc('lastfm_due', { p_limit: PER_RUN })) as Due[];
-  let failed = await paced(due, (p) => checkOne(p, apiKey));
+  const budget = { apple: APPLE_PER_RUN };
+  let failed = await paced(due, (p) => checkOne(p, apiKey, budget));
   // shortcut: 20 taste refreshes a run (28,800 a day) on top of the checks; raise it if people wait over a day
   const tops = (await rpc('lastfm_top_due', { p_limit: 20 })) as { id: string; user: string }[];
   failed += await paced(tops, (p) => topOne(p, apiKey), AT_ONCE / 2); // two Last.fm calls each
