@@ -1,11 +1,13 @@
 /**
  * What people everywhere have been posting lately, for when there's hardly anyone nearby: proof that somebody's
- * here, and the way in to the World board. Nothing at all if nobody else has posted.
+ * here, and the way in to the World board. Only in a language the phone's owner reads, since it can be the first thing
+ * they see; nothing at all if there's none.
  */
 import React from 'react';
 import { View } from 'react-native';
 import { router } from 'expo-router';
 import { useLive } from '@/data';
+import { readable } from '@/data/language';
 import { EVERYWHERE } from '@/data/places';
 import { PostCard } from '@/ui/PostCard';
 import { Heading, PosterButton } from '@/ui/print';
@@ -15,7 +17,7 @@ const openArtist = (name: string) => router.push({ pathname: '/artist/[name]', p
 export function WorldPosts() {
   const { data } = useLive((a) => a.getCityFeed(EVERYWHERE), ['city', 'inbox']);
   const board = data?.posts ?? [];
-  const posts = board.filter((p) => !p.mine).slice(0, 3);
+  const posts = readable(board.filter((p) => !p.mine), 3);
   if (!posts.length) return null;
   // The World board, carrying on from the last one here (from the top if that's all there is). A fresh `world` each
   // time, so City goes there even if it was sent before.
