@@ -10,6 +10,7 @@ import { useApi, useLive, useSession } from '@/data';
 import { SPOTIFY_ENABLED } from '@/spotify/config';
 import { colors, tilt } from '@/theme';
 import { BackLink } from '@/ui/Field';
+import { HopCard } from '@/ui/HopCards';
 import { InviteCard } from '@/ui/InviteCard';
 import { LastfmCard } from '@/ui/LastfmCard';
 import { NotificationsCard } from '@/ui/NotificationsCard';
@@ -101,6 +102,7 @@ export default function SettingsScreen() {
         ) : null}
 
         <RoomLinkCard />
+        <HopCard />
         <InviteCard />
 
         <Heading style={{ marginTop: 34 }}>your account</Heading>

@@ -106,6 +106,7 @@ type ServerSession = {
   songMatches: boolean;
   notify?: Record<NotifyKind, boolean>;
   findable?: boolean;
+  hoppable?: boolean;
   member?: boolean;
 };
 
@@ -224,6 +225,7 @@ export class CloudApi implements EarshotApi {
       songMatches: !!s.songMatches,
       notify: { ...NOTIFY_ALL_ON, ...s.notify }, // an older server without some of the settings: those are on
       findable: !!s.findable,
+      hoppable: s.hoppable,
       member: s.member ?? true, // an older server without invites: everyone is in
     };
   }
@@ -594,6 +596,12 @@ export class CloudApi implements EarshotApi {
       'nearby',
       'inbox',
     );
+  }
+  getRoomHops(seen: string[]) {
+    return this.read<string[]>('get_room_hops', { p_seen: seen });
+  }
+  setHoppable(on: boolean) {
+    return this.write<void>('set_hoppable', { p_on: on }, 'session');
   }
   getRoom(personId: string) {
     return this.read<RoomView | null>('get_room', { p_person: personId });

@@ -344,6 +344,7 @@ export class LocalApi implements EarshotApi, SimHost {
       songMatches: false,
       notify: NOTIFY_ALL_ON, // phone-only accounts get no notifications to turn off
       findable: false, // room links need the backend
+      hoppable: true,
       member: true, // invites are a backend thing
     };
   }
@@ -576,6 +577,7 @@ export class LocalApi implements EarshotApi, SimHost {
   async setSongMatches(): Promise<void> {}
   async setNotify(): Promise<void> {}
   async setFindable(): Promise<void> {}
+  async setHoppable(): Promise<void> {}
   async getMyInvites(): Promise<Invite[]> {
     return [];
   }
@@ -1632,6 +1634,13 @@ export class LocalApi implements EarshotApi, SimHost {
       else if (s.kind === 'recent' && s.visibility === 'shown') ids.push(...s.trackIds);
     }
     return ids.map((id) => view.tracks[id]).filter((t): t is Track => !!t);
+  }
+
+  /** On the phone it's just the residents' rooms, and they're all decorated. */
+  async getRoomHops(seen: string[]): Promise<string[]> {
+    const me = await this.meta('current_user');
+    const blocked = await this.blockedIds(me);
+    return (await this.listAccounts()).filter((p) => p.seeded && p.id !== me && !blocked.has(p.id) && !seen.includes(p.id)).map((p) => p.id);
   }
 
   async getRoom(personId: string): Promise<RoomView | null> {

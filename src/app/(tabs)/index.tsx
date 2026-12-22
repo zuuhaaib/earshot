@@ -2,10 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, FlatList, Pressable, View } from 'react-native';
 import { router, useFocusEffect, type Href } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApi, useLive, useSession, type Friend, type Session, type Sighting } from '@/data';
 import { areaById, REGION } from '@/data/areas';
+import { warmHops } from '@/data/hops';
 import { relocateQuietly } from '@/data/locate';
 import { markSeen, seen } from '@/data/once';
 import { findRegion, widerOf } from '@/data/places';
@@ -13,6 +14,8 @@ import { colors, fonts, tilt, type } from '@/theme';
 import { Card, InkLink, Paper, PinBadge, PosterButton, Stamp, Txt } from '@/ui/print';
 import { BracketStrip } from '@/ui/BracketStrip';
 import { JamStrip } from '@/ui/JamStrip';
+import { HopNote } from '@/ui/HopCards';
+import { HopPin } from '@/ui/HopPin';
 import { FindFriends } from '@/ui/FindFriends';
 import { PushCard } from '@/ui/PushCard';
 import { Sleeve } from '@/ui/Sleeve';
@@ -24,6 +27,8 @@ import { WorldPosts } from '@/ui/WorldPosts';
 
 /** How often the feed asks for fresh data while you're looking at it. */
 const PULSE_MS = 15_000;
+/** How long the page takes to fall off when the pin goes in. */
+const FALL_MS = 380;
 /** Fewer people nearby than this, and the World board's latest goes underneath. */
 const QUIET = 3;
 
@@ -235,7 +240,7 @@ function NoPlaceYet() {
 
 /** Shown when you're placed but nobody near you is on air: somewhere to go instead of a dead end. */
 /** `gta`: only the GTA has a map drawn. */
-function QuietHere({ gta }: { gta: boolean }) {
+function QuietHere({ gta, onHop }: { gta: boolean; onHop?: () => void }) {
   const busy = useLive((a) => a.getBusyAreas(), ['nearby']);
   const spots = busy.data ?? [];
   return (
@@ -260,6 +265,11 @@ function QuietHere({ gta }: { gta: boolean }) {
         <InkLink label="pick a different spot" onPress={() => router.push('/place')} />
         {gta ? <InkLink label="see the map" onPress={() => router.push('/map' as Href)} /> : null}
       </View>
+      {onHop ? (
+        <View style={{ alignItems: 'center', marginTop: 18 }}>
+          <HopPin size={64} onIn={onHop} />
+        </View>
+      ) : null}
     </Card>
   );
 }
@@ -394,6 +404,16 @@ export default function NearbyScreen() {
     [homeCity, side],
   );
 
+  // pin in, then the page falls off round its corner, faster as it goes, leaving bare wall for the first room to land on
+  const fall = useSharedValue(0);
+  useFocusEffect(useCallback(() => fall.set(withTiming(0, { duration: 360, easing: Easing.out(Easing.cubic) })), [fall]));
+  const fallen = useAnimatedStyle(() => ({ transform: [{ rotate: `${fall.get() * -96}deg` }] }));
+  const hop = () => {
+    warmHops(api);
+    fall.set(withTiming(1, { duration: FALL_MS, easing: Easing.in(Easing.cubic) }));
+    setTimeout(() => router.push('/hop' as Href), FALL_MS);
+  };
+
   if (!session?.me) return <Paper />;
 
   const playing = (friends ?? []).filter((f) => f.song?.status === 'playing').length;
@@ -404,10 +424,13 @@ export default function NearbyScreen() {
   const waiting = !!areaId && pulsed !== areaId && items.length === 0;
   const listening = items.filter((i) => i.status === 'playing').length;
   const aroundCode = items[0]?.around;
+  const canHop = session.hoppable !== undefined; // the server knows how
+  const quiet = !onFriends && !!areaId && !waiting && !items.length; // the pin's on the card then, bigger
   const around = aroundCode === `CA|${REGION}` ? `the ${REGION}` : aroundCode ? (findRegion(aroundCode.split('|')[1], aroundCode.split('|')[0])?.name ?? aroundCode.split('|')[1]) : null;
 
   return (
     <Paper>
+      <Animated.View style={[{ flex: 1, transformOrigin: 'bottom right' }, fallen]}>
       <FlatList
         data={onFriends ? friendCards : items}
         keyExtractor={(i) => side + i.id}
@@ -421,7 +444,7 @@ export default function NearbyScreen() {
         contentContainerStyle={{
           paddingTop: insets.top + 10,
           paddingHorizontal: 16,
-          paddingBottom: 28,
+          paddingBottom: canHop && !quiet ? 120 : 28, // the last card clears the pin
           width: '100%',
           maxWidth: 560,
           alignSelf: 'center',
@@ -459,6 +482,7 @@ export default function NearbyScreen() {
             )}
             <OnAir on={session.sharing} onFlick={flick} />
             <NowPlayingStrip session={session} />
+            {!onFriends && areaId && session.hoppable ? <HopNote meId={session.me.id} /> : null}
             {onFriends ? null : <JamStrip note />}
             {onFriends ? null : <BracketStrip onVoted={() => setVoted(true)} />}
             {!onFriends && (session.nowPlaying || voted) ? <PushCard once /> : null}
@@ -476,7 +500,7 @@ export default function NearbyScreen() {
             </Txt>
           ) : (
             <View>
-              <QuietHere gta={widerOf(homeCity) === REGION} />
+              <QuietHere gta={widerOf(homeCity) === REGION} onHop={canHop ? hop : undefined} />
               <WorldPosts />
             </View>
           )
@@ -503,6 +527,12 @@ export default function NearbyScreen() {
           ) : undefined
         }
       />
+      </Animated.View>
+      {canHop && !quiet ? (
+        <View style={{ position: 'absolute', right: 12, bottom: 12 }}>
+          <HopPin onIn={hop} />
+        </View>
+      ) : null}
     </Paper>
   );
 }

@@ -121,6 +121,8 @@ export interface EarshotApi {
   redeemInvite(code: string): Promise<RedeemResult>;
   /** Let earshot.lol/@yourhandle open your room, or stop it. */
   setFindable(on: boolean): Promise<void>;
+  /** Let your room come up when people hop rooms, or keep it out. */
+  setHoppable(on: boolean): Promise<void>;
   /** The person a room link points at, or null if they haven't turned links on (or a block is in the way). */
   findByHandle(handle: string): Promise<string | null>;
   /** Place this phone in a coarse area. The id is all that's kept. */
@@ -298,6 +300,8 @@ export interface EarshotApi {
   updateProfile(edit: ProfileEdit): Promise<void>;
 
   // ---- rooms (profiles) -------------------------------------------------
+  /** Whose decorated rooms to hop to next, leaving out `seen`. Empty once you've been round them all. */
+  getRoomHops(seen: string[]): Promise<string[]>;
   /** Someone's room and everything needed to draw it. New accounts get a starter room. */
   getRoom(personId: string): Promise<RoomView | null>;
   /**

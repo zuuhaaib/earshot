@@ -178,6 +178,8 @@ export type Session = {
   notify: Record<NotifyKind, boolean>;
   /** earshot.lol/@handle opens your room. Off until you turn it on; backend only. */
   findable: boolean;
+  /** Your room can come up when people hop rooms. Undefined: the server doesn't do room hopping yet. */
+  hoppable?: boolean;
   /** In, for invite-only: free to go on air, send songs, chat and post. False until an invite code works. */
   member: boolean;
 };

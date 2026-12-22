@@ -65,6 +65,8 @@ export default function RootLayout() {
                 <Stack.Screen name="(tabs)" />
                 <Stack.Screen name="welcome" options={{ animation: 'fade' }} />
                 <Stack.Screen name="room/[id]" options={{ animation: 'slide_from_right' }} />
+                {/* swiping flips to the next room, so going back is from the screen's edge only, like chats */}
+                <Stack.Screen name="hop" options={{ animation: 'fade', fullScreenGestureEnabled: false }} />
                 <Stack.Screen name="friends" options={{ animation: 'slide_from_right' }} />
                 <Stack.Screen name="add-friend" options={{ animation: 'slide_from_right' }} />
                 <Stack.Screen name="friend-asks" options={{ animation: 'slide_from_right' }} />

@@ -74,6 +74,8 @@ alter table app.profiles add column if not exists notify_jams boolean not null d
 alter table app.profiles add column if not exists friends_told_at bigint not null default 0;
 -- Whether earshot.lol/@yourhandle finds your room. Off until you turn it on.
 alter table app.profiles add column if not exists findable boolean not null default false;
+-- Whether your room can come up when people hop rooms, once it's decorated. On until you turn it off.
+alter table app.profiles add column if not exists hoppable boolean not null default true;
 -- Last.fm, followed by the server so your song keeps up while the app is closed: the
 -- username you linked, the Last.fm song last acted on, the track that put on, and when it was last checked.
 alter table app.profiles add column if not exists lastfm_user text;
@@ -880,7 +882,7 @@ begin
     'me', app.person_json(p), 'sharing', p.sharing, 'areaId', p.area_id, 'areaSource', p.area_source,
     'nowPlaying', np, 'needsProfile', not p.onboarded, 'songMatches', p.song_matches,
     'notify', jsonb_build_object('songs', p.notify_songs, 'messages', p.notify_messages, 'guestbook', p.notify_guestbook, 'brackets', p.notify_brackets, 'likes', p.notify_likes, 'friends', p.notify_friends, 'jams', p.notify_jams),
-    'findable', p.findable,
+    'findable', p.findable, 'hoppable', p.hoppable,
     'member', app.is_member(p.id));
 end $$;
 
@@ -2809,6 +2811,48 @@ begin
     'shared', to_jsonb(coalesce(shared[1:3], '{}'::text[])),
     'roots', to_jsonb(coalesce(roots[1:2], '{}'::text[])),
     'sameSong', same);
+end $$;
+
+-- Whether a room is worth stopping at: three things hung up, or its look changed and one thing hung up.
+create or replace function app.decorated(doc jsonb) returns boolean
+language sql immutable set search_path = '' as $$
+  select n >= 3 or (n >= 1 and doc -> 'theme' is distinct from app.starter_room('') -> 'theme')
+  from (select coalesce(sum(case s.value ->> 'kind'
+      when 'intro' then jsonb_array_length(coalesce(s.value -> 'songs', '[]'::jsonb))
+      when 'pinned' then (s.value ->> 'trackId' is not null)::int
+      when 'wall' then jsonb_array_length(coalesce(s.value -> 'trackIds', '[]'::jsonb))
+      when 'shelf' then jsonb_array_length(coalesce(s.value -> 'trackIds', '[]'::jsonb))
+      when 'liner' then jsonb_array_length(coalesce(s.value -> 'notes', '[]'::jsonb))
+      else 0 end), 0) as n from jsonb_array_elements(doc -> 'sections') s) c
+$$;
+
+-- The next rooms to hop to, as profile ids: up to 4 closest to your taste (out of 30 picked at random), 4 changed
+-- lately and 4 at random, shuffled. Never yours, one you've seen this time (p_seen), or anyone who opted out or is blocked.
+-- shortcut: reads every room, and "changed" counts a new guestbook note; keep a decorated_at column past a few thousand rooms
+create or replace function public.get_room_hops(p_seen text[]) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare v text := app.need_me(); result jsonb;
+begin
+  with doors as materialized (
+    select r.user_id as id, r.updated_at, random() as dice
+    from app.rooms r join app.profiles p on p.id = r.user_id
+    where p.id <> v and p.hoppable and p.onboarded and not p.seeded
+      and not (p.id = any(coalesce(p_seen, '{}'))) and not app.blocked(v, p.id) and app.decorated(r.doc)
+  ), picks as (
+    (select id from (select id from doors order by dice limit 30) pool
+      order by (public.get_taste_match(id) ->> 'score')::int desc nulls last limit 4)
+    union (select id from doors order by updated_at desc limit 4)
+    union (select id from doors order by dice desc limit 4)
+  )
+  select coalesce(jsonb_agg(id order by random()), '[]'::jsonb) into result from picks;
+  return result;
+end $$;
+
+create or replace function public.set_hoppable(p_on boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me();
+begin
+  update app.profiles set hoppable = coalesce(p_on, true) where id = v;
 end $$;
 
 -- People whose Last.fm top artists are over a day old, oldest first, marked so overlapping runs split them.
