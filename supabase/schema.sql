@@ -699,7 +699,9 @@ language sql immutable as $$
     'Minas Gerais','Pará','Paraíba','Paraná','Pernambuco','Piauí','Rio de Janeiro','Rio Grande do Norte','Rio Grande do Sul','Rondônia','Roraima',
     'Santa Catarina','São Paulo','Sergipe','Tocantins',
     'Amazonas (Colombia)','Antioquia','Arauca','Atlántico','Bogotá','Bolívar','Boyacá','Caldas','Caquetá','Casanare','Cauca','Cesar','Chocó','Córdoba','Cundinamarca','Guainía','Guaviare',
-    'Huila','La Guajira','Magdalena','Meta','Nariño','Norte de Santander','Putumayo','Quindío','Risaralda','San Andrés y Providencia','Santander','Sucre','Tolima','Valle del Cauca','Vaupés','Vichada']
+    'Huila','La Guajira','Magdalena','Meta','Nariño','Norte de Santander','Putumayo','Quindío','Risaralda','San Andrés y Providencia','Santander','Sucre','Tolima','Valle del Cauca','Vaupés','Vichada',
+    'Aguascalientes','Baja California','Baja California Sur','Campeche','Chiapas','Chihuahua','Ciudad de México','Coahuila','Colima','Durango','Estado de México','Guanajuato','Guerrero','Hidalgo','Jalisco','Michoacán',
+    'Morelos','Nayarit','Nuevo León','Oaxaca','Puebla','Querétaro','Quintana Roo','San Luis Potosí','Sinaloa','Sonora','Tabasco','Tamaulipas','Tlaxcala','Veracruz','Yucatán','Zacatecas']
 $$;
 
 -- The country of each region in app.regions(), position for position.
@@ -711,7 +713,7 @@ language sql immutable as $$
     || array_fill('FR'::text, array[13]) || array_fill('ES'::text, array[19]) || array_fill('PT'::text, array[20])
     || array_fill('AT'::text, array[9]) || array_fill('NO'::text, array[15]) || array_fill('PL'::text, array[16]) || array_fill('IN'::text, array[36])
     || array_fill('PK'::text, array[7])
-    || array_fill('PH'::text, array[18]) || array_fill('NL'::text, array[12]) || array_fill('SE'::text, array[21]) || array_fill('DK'::text, array[5]) || array_fill('FI'::text, array[19]) || array_fill('MY'::text, array[16]) || array_fill('BR'::text, array[27]) || array_fill('CO'::text, array[33])
+    || array_fill('PH'::text, array[18]) || array_fill('NL'::text, array[12]) || array_fill('SE'::text, array[21]) || array_fill('DK'::text, array[5]) || array_fill('FI'::text, array[19]) || array_fill('MY'::text, array[16]) || array_fill('BR'::text, array[27]) || array_fill('CO'::text, array[33]) || array_fill('MX'::text, array[32])
 $$;
 
 -- "Texas" from "Austin, Texas"; the GTA cities are in Ontario.
@@ -735,7 +737,7 @@ language sql immutable as $$
     when 'Ireland' then 'IE' when 'Australia' then 'AU' when 'New Zealand' then 'NZ' when 'United Arab Emirates' then 'AE'
     when 'Germany' then 'DE' when 'France' then 'FR' when 'Spain' then 'ES' when 'Portugal' then 'PT'
     when 'Austria' then 'AT' when 'Norway' then 'NO' when 'Poland' then 'PL' when 'India' then 'IN' when 'Pakistan' then 'PK'
-    when 'Philippines' then 'PH' when 'Netherlands' then 'NL' when 'Sweden' then 'SE' when 'Denmark' then 'DK' when 'Finland' then 'FI' when 'Malaysia' then 'MY' when 'Brazil' then 'BR' when 'Colombia' then 'CO' end
+    when 'Philippines' then 'PH' when 'Netherlands' then 'NL' when 'Sweden' then 'SE' when 'Denmark' then 'DK' when 'Finland' then 'FI' when 'Malaysia' then 'MY' when 'Brazil' then 'BR' when 'Colombia' then 'CO' when 'Mexico' then 'MX' end
 $$;
 
 -- Whether a city's posts and threads belong on a board: the GTA's, a whole state or province's, a whole country's,
@@ -800,6 +802,27 @@ end $$;
 create or replace function app.is_colour(c text) returns boolean
 language sql immutable set search_path = '' as $$ select coalesce(c ~ '^#[0-9A-Fa-f]{6}$', false) $$;
 
+-- Signed up but never typed the emailed code, so nobody has ever been in this account.
+create or replace function app.unconfirmed(p_auth uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from auth.users u where u.id = p_auth and u.email_confirmed_at is null and u.last_sign_in_at is null)
+$$;
+revoke execute on function app.unconfirmed(uuid) from public, anon, authenticated;
+
+-- Clear those out after a day (codes last an hour). Their profile goes with them.
+create or replace function app.drop_unconfirmed() returns void
+language sql security definer set search_path = '' as $$
+  delete from auth.users u using app.profiles p
+  where p.auth_id = u.id and not p.seeded and u.created_at < now() - interval '1 day' and app.unconfirmed(u.id)
+$$;
+revoke execute on function app.drop_unconfirmed() from public, anon, authenticated;
+do $$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.schedule('drop-unconfirmed', '23 * * * *', 'select app.drop_unconfirmed()');
+  end if;
+end $$;
+
 -- When someone signs up (by email or with Google), make their profile.
 -- Email sign-ups send a handle and badge with them. Google sign-ups don't, so
 -- they get a placeholder and are asked to finish their profile in the app.
@@ -810,6 +833,8 @@ declare
   wanted text := lower(nullif(meta ->> 'handle', ''));
   display text := coalesce(nullif(meta ->> 'name', ''), nullif(meta ->> 'full_name', ''), split_part(coalesce(new.email, 'listener'), '@', 1));
 begin
+  -- a sign-up stuck at the code (often the same person's, with a mistyped email) doesn't get to keep the handle
+  update app.profiles set handle = app.free_handle(wanted) where lower(handle) = wanted and app.unconfirmed(auth_id);
   insert into app.profiles (id, auth_id, handle, name, badge, badge_color, home_city, onboarded)
   values (
     new.id::text,
@@ -833,7 +858,7 @@ create trigger on_auth_user_created
 -- Lets the sign-up screen say "that handle's taken" before sending an email.
 create or replace function public.handle_available(wanted text) returns boolean
 language sql stable security definer set search_path = '' as $$
-  select not exists (select 1 from app.profiles where lower(handle) = lower(trim(wanted)));
+  select not exists (select 1 from app.profiles where lower(handle) = lower(trim(wanted)) and not app.unconfirmed(auth_id));
 $$;
 
 -- The waitlist closed when earshot opened to everyone. The emails already on it stay in app.waitlist.
@@ -2592,6 +2617,10 @@ language sql immutable set search_path = '' as $$
     when p_id like 'nb:FI|%' then 'Europe/Helsinki'
     when p_id like 'nb:MY|%' then 'Asia/Kuala_Lumpur'
     when p_id like 'nb:CO|%' then 'America/Bogota'
+    -- shortcut: one zone a state; Ciudad Juárez and the Tamaulipas border keep US summer time, so they're an hour out for part of the year
+    when p_id like 'nb:MX|%' then case split_part(p_id, '|', 2)
+      when 'BCN' then 'America/Tijuana' when 'SON' then 'America/Hermosillo' when 'ROO' then 'America/Cancun'
+      when 'BCS' then 'America/Mazatlan' when 'SIN' then 'America/Mazatlan' when 'NAY' then 'America/Mazatlan' else 'America/Mexico_City' end
     when p_id like 'nb:BR|%' then case split_part(p_id, '|', 2)
       when 'AM' then 'America/Manaus' when 'RR' then 'America/Boa_Vista' when 'RO' then 'America/Porto_Velho'
       when 'MT' then 'America/Cuiaba' when 'MS' then 'America/Campo_Grande' when 'AC' then 'America/Rio_Branco' else 'America/Sao_Paulo' end
@@ -2849,18 +2878,25 @@ $$;
 -- The next people to check, longest-waiting first, marked as checked so overlapping runs split the work.
 create or replace function public.lastfm_due(p_limit integer) returns jsonb
 language plpgsql security definer set search_path = '' as $$
-declare result jsonb;
+declare result jsonb; at bigint := app.now_ms();
 begin
   -- shortcut: brackets have no timer of their own; riding this once-a-minute call settles matchups (and sends their
   -- notifications) on time even when nobody has the app open. Give brackets their own cron job if this one ever stops.
   perform app.bracket_tick(app.now_ms());
+  -- Once a clock minute for anyone listening (a song on, or one started in the last half hour); every tenth minute for
+  -- everyone else, spread out by id so they don't all come due together. Eleven minutes unchecked is always due.
   with due as (
-    select id from app.profiles
-    where lastfm_user is not null and sharing and area_id is not null and not seeded
-    order by lastfm_checked_at limit greatest(1, least(coalesce(p_limit, 100), 500))
-    for update skip locked
+    select q.id from app.profiles q
+    where q.lastfm_user is not null and q.sharing and q.area_id is not null and not q.seeded
+      and (q.lastfm_checked_at < at - 660000
+        or (q.lastfm_checked_at / 60000 < at / 60000
+          and (q.lastfm_key is not null
+            or (hashtext(q.id)::bigint & 2147483647) % 10 = at / 60000 % 10
+            or exists (select 1 from app.plays l where l.user_id = q.id and l.started_at > at - 1800000))))
+    order by q.lastfm_checked_at limit greatest(1, least(coalesce(p_limit, 100), 500))
+    for update of q skip locked
   ), stamped as (
-    update app.profiles p set lastfm_checked_at = app.now_ms() from due where p.id = due.id
+    update app.profiles p set lastfm_checked_at = at from due where p.id = due.id
     returning p.id, p.lastfm_user, p.lastfm_key, p.home_city
   )
   -- country: which iTunes store to look their songs up in

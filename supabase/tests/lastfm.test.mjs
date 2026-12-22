@@ -34,6 +34,46 @@ describe('Last.fm, checked by the server', () => {
     assert.equal(await may('authenticated', 'public.set_lastfm(text)'), true);
   });
 
+  test('listeners are checked every minute, everyone else every ten, spread out', async () => {
+    const api = await freshDb({ seed: false });
+    const ids = [];
+    for (let i = 0; i < 12; i++) {
+      ids.push(await api.signUp({ handle: `p${i}` }));
+      await api.rpc('set_area', QW);
+      await api.rpc('set_sharing', { p_on: true });
+      await api.rpc('set_lastfm', { p_user: `listener${i}` });
+    }
+    const due = async () => (await api.rpc('lastfm_due', { p_limit: 100 })).map((d) => d.id);
+    assert.equal((await due()).length, 12, 'never checked: due straight away');
+    assert.deepEqual(await due(), [], 'once a minute at most');
+    const [ana, ...idle] = ids;
+    await api.rpc('lastfm_set', { p_id: ana, p_key: 'a|b', p_track: track('itunes:1') });
+
+    const counts = Object.fromEntries(ids.map((id) => [id, 0]));
+    let busiest = 0;
+    for (let i = 0; i < 20; i++) {
+      await api.clock.advance(MIN);
+      const now = await due();
+      for (const id of now) counts[id]++;
+      busiest = Math.max(busiest, now.filter((id) => id !== ana).length);
+    }
+    assert.equal(counts[ana], 20, 'listening: every minute');
+    assert.deepEqual(idle.map((id) => counts[id]), idle.map(() => 2), 'not listening: every ten');
+    assert.ok(busiest < idle.length, 'not all in the same minute');
+
+    await api.rpc('lastfm_set', { p_id: ana, p_key: null, p_track: null });
+    await api.clock.advance(MIN);
+    assert.ok((await due()).includes(ana), 'just stopped: still watched closely');
+    await api.clock.advance(31 * MIN);
+    await due();
+    let after = 0;
+    for (let i = 0; i < 10; i++) {
+      await api.clock.advance(MIN);
+      if ((await due()).includes(ana)) after++;
+    }
+    assert.equal(after, 1, 'quiet for half an hour: every ten');
+  });
+
   test('puts songs on and takes them off, without doubling up with the phone or touching a hand-picked song', async () => {
     const api = await freshDb({ seed: false });
     const ana = await api.signUp({ handle: 'ana' });

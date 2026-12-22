@@ -86,6 +86,25 @@ export const cloudWords = (e: unknown, fallback = 'Something went wrong on the w
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export const looksLikeEmail = (email: string) => EMAIL.test(email.trim());
 
+const MAIL = ['gmail.com', 'icloud.com', 'hotmail.com', 'outlook.com', 'yahoo.com'];
+const REAL = ['mail.com', 'email.com', 'ymail.com']; // one letter off, but real
+
+/** "sam@gmai.com" → "sam@gmail.com": the address someone probably meant, when it's one slip from a common one. Else null. */
+export function emailTypo(email: string): string | null {
+  const [name, domain] = email.trim().toLowerCase().split('@');
+  if (!domain || MAIL.includes(domain) || REAL.includes(domain)) return null;
+  const meant = MAIL.find((m) => {
+    let i = 0;
+    while (i < m.length && m[i] === domain[i]) i++;
+    let j = 0;
+    while (j < Math.min(m.length, domain.length) - i && m[m.length - 1 - j] === domain[domain.length - 1 - j]) j++;
+    const a = m.slice(i, m.length - j);
+    const b = domain.slice(i, domain.length - j);
+    return (a.length <= 1 && b.length <= 1) || (a.length === 2 && b === a[1] + a[0]); // a letter off, missing, extra, or two swapped
+  });
+  return meant ? `${name}@${meant}` : null;
+}
+
 // ---- the client -------------------------------------------------------------
 
 let client: SupabaseClient | null = null;

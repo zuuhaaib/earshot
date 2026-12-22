@@ -589,6 +589,28 @@ describe('accounts', () => {
     assert.equal(await api.rpc('handle_available', { wanted: 'nobody.has.this' }), true);
   });
 
+  test('a sign-up stuck at the code gives up its handle, and is cleared out after a day; real accounts never are', async () => {
+    const api = await freshDb({ seed: false });
+    const q = async (sql, args) => (await api.db.query(sql, args)).rows;
+    const stuck = await api.signUp({ handle: 'jude' });
+    await q('update auth.users set email_confirmed_at = null where id = $1', [stuck]);
+    assert.equal(await api.rpc('handle_available', { wanted: 'Jude' }), true);
+    const jude = await api.signUp({ handle: 'jude' });
+    assert.equal((await api.rpc('get_session')).me.handle, 'jude', 'the second try gets the name');
+    assert.equal(await api.rpc('handle_available', { wanted: 'jude' }), false);
+    assert.equal((await q('select handle from app.profiles where auth_id = $1', [stuck]))[0].handle, 'jude1');
+
+    await q('select app.drop_unconfirmed()');
+    assert.equal((await q('select id from auth.users')).length, 2, 'not before a day is up');
+    // an old confirmed account, and an old one that has been signed in to, both stay
+    const used = await api.signUp({ handle: 'used' });
+    await q('update auth.users set email_confirmed_at = null, last_sign_in_at = now() where id = $1', [used]);
+    await q("update auth.users set created_at = now() - interval '25 hours'");
+    await q('select app.drop_unconfirmed()');
+    assert.deepEqual((await q('select id from auth.users order by id')).map((r) => r.id), [jude, used].sort());
+    assert.deepEqual((await q('select handle from app.profiles order by handle')).map((r) => r.handle), ['jude', 'used']);
+  });
+
   test('profile edits stick, and stay within limits', async () => {
     const api = await freshDb({ seed: false });
     await api.signUp();

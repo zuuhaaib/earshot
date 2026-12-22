@@ -19,10 +19,11 @@
 // change both together. (A single file, so it can be pasted into the dashboard.)
 
 const LASTFM = 'https://ws.audioscrobbler.com/2.0/';
-// shortcut: 200 people a run, 4 Last.fm calls a second (Last.fm asks for about 5). Past ~200 people sharing
-// with Last.fm, each is checked less often than every minute; split into more runs or a queue when that matters.
-const PER_RUN = 200;
+// shortcut: 4 Last.fm calls a second (it publishes no limit; about 5 is the usual advice), and no new people after 45 seconds,
+// so a run ends before the next one starts. That's about 200 checks a minute; past that everyone waits a little longer.
 const AT_ONCE = 4;
+const PER_CHUNK = 20;
+const RUN_MS = 45_000;
 const PLACEHOLDER = '2a96cbd8b46e442fc41c2b86b821562f'; // Last.fm's grey star when it has no cover
 
 export type Playing = { key: string; title: string; artist: string; album: string; artworkUrl: string };
@@ -117,7 +118,7 @@ async function rpc(fn: string, args: Record<string, unknown>): Promise<unknown> 
 }
 
 // The stores of the countries earshot is in (COUNTRIES in src/data/places.ts); anything else looks in Canada's.
-const STORES = ['CA', 'US', 'GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK', 'PH', 'NL', 'SE', 'DK', 'FI', 'MY', 'BR', 'CO'];
+const STORES = ['CA', 'US', 'GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK', 'PH', 'NL', 'SE', 'DK', 'FI', 'MY', 'BR', 'CO', 'MX'];
 type Due = { id: string; user: string; key: string | null; country?: string };
 
 /** The artist names in a user.getTopArtists answer, most-played first. */
@@ -127,19 +128,33 @@ export function readTopArtists(json: unknown): string[] {
   return artists.map((a) => (typeof a?.name === 'string' ? a.name.trim() : '')).filter(Boolean).slice(0, 50);
 }
 
+/** What one run has used and seen. `refused`: Last.fm said we're asking too much, so the run stops. `held`: songs waiting on Apple's cap. */
+type Run = { apple: number; held: number; refused: boolean };
+
+/** Ask Last.fm. Null if it wouldn't say (private, gone, refused, or a hiccup). */
+async function lastfm(params: Record<string, string>, run: Run): Promise<unknown> {
+  if (run.refused) return null;
+  const q = new URLSearchParams({ ...params, format: 'json' });
+  const res = await fetch(`${LASTFM}?${q}`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
+  const json = (res ? await res.json().catch(() => null) : null) as { error?: number; message?: string } | null;
+  if (res?.status === 429 || json?.error === 29 || json?.error === 26) {
+    if (!run.refused) console.error(`Last.fm refused: error ${json?.error} (HTTP ${res?.status}): ${json?.message}`); // 29: too many calls, 26: key suspended
+    run.refused = true;
+  }
+  return !json || run.refused || json.error !== undefined ? null : json;
+}
+
 /** One period of someone's top artists, or null if Last.fm wouldn't say (private, gone, or a hiccup). */
-async function topArtists(user: string, period: '12month' | 'overall', apiKey: string): Promise<string[] | null> {
-  const q = new URLSearchParams({ method: 'user.gettopartists', user, period, limit: '50', api_key: apiKey, format: 'json' });
-  const res = await fetch(`${LASTFM}?${q}`).catch(() => null);
-  const json = res ? await res.json().catch(() => null) : null;
-  return !json || (json as { error?: number }).error !== undefined ? null : readTopArtists(json);
+async function topArtists(user: string, period: '12month' | 'overall', apiKey: string, run: Run): Promise<string[] | null> {
+  const json = await lastfm({ method: 'user.gettopartists', user, period, limit: '50', api_key: apiKey }, run);
+  return json ? readTopArtists(json) : null;
 }
 
 /** Refresh one person's top artists, for taste matches: the past year, and all-time for long-time favourites. */
-async function topOne(person: { id: string; user: string }, apiKey: string): Promise<void> {
-  const year = await topArtists(person.user, '12month', apiKey);
+async function topOne(person: { id: string; user: string }, apiKey: string, run: Run): Promise<void> {
+  const year = await topArtists(person.user, '12month', apiKey, run);
   if (!year) return; // try again tomorrow
-  const all = await topArtists(person.user, 'overall', apiKey);
+  const all = await topArtists(person.user, 'overall', apiKey, run);
   await rpc('lastfm_set_top', { p_id: person.id, p_artists: year, p_all: all, p_user: person.user });
 }
 
@@ -151,7 +166,7 @@ async function paced<T>(items: T[], job: (item: T) => Promise<void>, size = AT_O
     const results = await Promise.allSettled(items.slice(i, i + size).map(job));
     failed += results.filter((r) => r.status === 'rejected').length;
     const wait = 1000 - (Date.now() - started);
-    if (wait > 0 && i + size < items.length) await new Promise((r) => setTimeout(r, wait));
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   }
   return failed;
 }
@@ -160,11 +175,9 @@ async function paced<T>(items: T[], job: (item: T) => Promise<void>, size = AT_O
 // waits for the next run. Songs someone already played skip the search (lastfm_known). Raise if songs show up minutes late.
 const APPLE_PER_RUN = 15;
 
-async function checkOne(person: Due, apiKey: string, budget: { apple: number }): Promise<void> {
-  const q = new URLSearchParams({ method: 'user.getrecenttracks', user: person.user, api_key: apiKey, format: 'json', limit: '1' });
-  const res = await fetch(`${LASTFM}?${q}`).catch(() => null);
-  const json = res ? await res.json().catch(() => null) : null;
-  if (!json || (json as { error?: number }).error !== undefined) return; // private, renamed or Last.fm is busy: try next time
+async function checkOne(person: Due, apiKey: string, run: Run): Promise<void> {
+  const json = await lastfm({ method: 'user.getrecenttracks', user: person.user, api_key: apiKey, limit: '1' }, run);
+  if (!json) return; // private, renamed or Last.fm is busy: try next time
   const playing = readNowPlaying(json);
   if (!playing) {
     if (person.key) await rpc('lastfm_set', { p_id: person.id, p_key: null, p_track: null, p_user: person.user });
@@ -174,8 +187,11 @@ async function checkOne(person: Due, apiKey: string, budget: { apple: number }):
   // shortcut: a song matched in one person's store is reused for everyone; one not sold in their country may not preview for them
   let track = (await rpc('lastfm_known', { p_key: playing.key })) as Track | null;
   if (!track) {
-    if (budget.apple <= 0) return; // Apple's had its share this minute: the song stays new, so next run tries again
-    budget.apple--;
+    if (run.apple <= 0) {
+      run.held++;
+      return; // Apple's had its share this minute: the song stays new, so next run tries again
+    }
+    run.apple--;
     const found = await itunes(`${playing.artist} ${playing.title}`, STORES.includes(person.country ?? '') ? person.country! : 'CA');
     if (!found) return; // Apple refused or is down: same, try next run rather than settle for Last.fm's cover
     track = pickTrack(playing, found);
@@ -257,23 +273,33 @@ async function checkSongs(): Promise<number> {
   return checked;
 }
 
-async function handle(req: Request): Promise<Response> {
+export async function handle(req: Request): Promise<Response> {
   const secret = Deno.env.get('CRON_SECRET');
   if (!secret || req.headers.get('x-earshot-cron') !== secret) return new Response('no', { status: 401 });
   const apiKey = Deno.env.get('LASTFM_API_KEY');
   if (!apiKey) return new Response('no LASTFM_API_KEY', { status: 503 });
 
-  const due = (await rpc('lastfm_due', { p_limit: PER_RUN })) as Due[];
-  const budget = { apple: APPLE_PER_RUN };
-  let failed = await paced(due, (p) => checkOne(p, apiKey, budget));
-  // shortcut: 20 taste refreshes a run (28,800 a day) on top of the checks; raise it if people wait over a day
+  const started = Date.now();
+  const run: Run = { apple: APPLE_PER_RUN, held: 0, refused: false };
+  // shortcut: 20 taste refreshes a run (28,800 a day) come out of the same minute as the checks; raise it if people wait over a day
   const tops = (await rpc('lastfm_top_due', { p_limit: 20 })) as { id: string; user: string }[];
-  failed += await paced(tops, (p) => topOne(p, apiKey), AT_ONCE / 2); // two Last.fm calls each
+  let failed = await paced(tops, (p) => topOne(p, apiKey, run), AT_ONCE / 2); // two Last.fm calls each
+  // a few people at a time: asking for them marks them checked, so nobody is marked and then not reached
+  let checked = 0;
+  while (!run.refused && Date.now() - started < RUN_MS) {
+    const due = (await rpc('lastfm_due', { p_limit: PER_CHUNK })) as Due[];
+    if (!due.length) break;
+    failed += await paced(due, (p) => checkOne(p, apiKey, run));
+    checked += due.length;
+  }
   const songs = await checkSongs().catch((e) => {
     console.log(`checking songs: ${e}`);
     return 0;
   });
-  return new Response(JSON.stringify({ checked: due.length, tastes: tops.length, songs, failed }), { headers: { 'Content-Type': 'application/json' } });
+  // one line a run in the function's logs. `seconds` near 45: at the cap. `held`: songs that waited on Apple's
+  const report = JSON.stringify({ checked, tastes: tops.length, songs, failed, held: run.held, refused: run.refused, seconds: Math.round((Date.now() - started) / 1000) });
+  console.log(report);
+  return new Response(report, { headers: { 'Content-Type': 'application/json' } });
 }
 
 // Guarded so the tests can import the matching under Node.

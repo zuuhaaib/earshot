@@ -37,10 +37,10 @@ describe('home cities', () => {
 
 describe('the rest of the world', () => {
   test('every country and its regions, with names unique across all of them (a name is the key on both sides)', () => {
-    const counts = ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK', 'PH', 'NL', 'SE', 'DK', 'FI', 'MY', 'BR', 'CO'].map((c) => regionsIn(c as never).length);
-    expect(counts).toEqual([4, 26, 8, 16, 1, 7, 16, 13, 19, 20, 9, 15, 16, 36, 7, 18, 12, 21, 5, 19, 16, 27, 33]);
+    const counts = ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK', 'PH', 'NL', 'SE', 'DK', 'FI', 'MY', 'BR', 'CO', 'MX'].map((c) => regionsIn(c as never).length);
+    expect(counts).toEqual([4, 26, 8, 16, 1, 7, 16, 13, 19, 20, 9, 15, 16, 36, 7, 18, 12, 21, 5, 19, 16, 27, 33, 32]);
     expect(new Set(REGIONS.map((r) => r.name)).size).toBe(REGIONS.length);
-    for (const c of ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK', 'PH', 'NL', 'SE', 'DK', 'FI', 'MY', 'BR', 'CO'])
+    for (const c of ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK', 'PH', 'NL', 'SE', 'DK', 'FI', 'MY', 'BR', 'CO', 'MX'])
       expect(new Set(regionsIn(c as never).map((r) => r.abbr)).size).toBe(regionsIn(c as never).length);
   });
 
@@ -90,6 +90,9 @@ describe('the rest of the world', () => {
     expect([at('Amazonas', 'CO'), at('Amazonas', 'BR'), at('Bogotá D.C.', 'CO'), at('DC', 'CO'), at('DC', 'US'), at('Atlantico', 'CO')]).toEqual([
       'Amazonas (Colombia)', 'Amazonas', 'Bogotá', 'Bogotá', 'District of Columbia', 'Atlántico',
     ]);
+    expect([at('Mexico City', 'MX'), at('CDMX', 'MX'), at('México', 'MX'), at('Estado de México', 'MX'), at('State of Mexico', 'MX'), at('N.L.', 'MX'), at('B.C.', 'MX'), at('BC', 'CA'), at('NL', 'CA'), at('Michoacan', 'MX')]).toEqual([
+      'Ciudad de México', 'Ciudad de México', 'Estado de México', 'Estado de México', 'Estado de México', 'Nuevo León', 'Baja California', 'British Columbia', 'Newfoundland and Labrador', 'Michoacán',
+    ]);
     expect([at('دبي', 'AE'), at('Abu Zaby', 'AE'), at('Dubai Emirate', 'AE')]).toEqual(['Dubai', 'Abu Dhabi', 'Dubai']);
   });
 
@@ -103,6 +106,9 @@ describe('the rest of the world', () => {
       'København', 'Göteborg', 'Den Haag', 'Melaka', 'Quezon City',
     ]);
     expect([cityName('Sao Paulo', 'São Paulo'), cityName('Brasilia', 'Distrito Federal'), cityName('Florianopolis', 'Santa Catarina'), cityName('Medellin', 'Antioquia'), cityName('Bogota', 'Bogotá')]).toEqual(['São Paulo', 'Brasília', 'Florianópolis', 'Medellín', 'Bogotá']);
+    expect([cityName('Mexico City', 'Ciudad de México'), cityName('Cancun', 'Quintana Roo'), cityName('Juárez', 'Chihuahua'), cityName('Oaxaca de Juárez', 'Oaxaca'), cityName('Juárez', 'Nuevo León')]).toEqual(['Ciudad de México', 'Cancún', 'Ciudad Juárez', 'Oaxaca', 'Juárez']);
+    expect(searchPlaces('mexico city')[0]).toMatchObject({ country: 'MX', name: 'Ciudad de México' });
+    expect(searchPlaces('mexico')[0]).toMatchObject({ kind: 'country', name: 'Mexico' });
     expect([cityName('Frankfurt', 'Hessen'), cityName('Frankfurt', 'Brandenburg')]).toEqual(['Frankfurt am Main', 'Frankfurt']);
     expect(placeNames({ isoCountryCode: 'SG', region: null, city: null })).toEqual({ region: expect.objectContaining({ name: 'Singapore' }), city: 'Singapore' });
     expect(placeNames({ isoCountryCode: 'DE', region: 'Bavaria', city: 'Munich' }).city).toBe('München');

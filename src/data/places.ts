@@ -9,7 +9,7 @@
 import { cities as GTA, REGION } from './areas';
 import { CITY_ALSO, WORLD } from './world';
 
-export type Country = 'CA' | 'US' | 'GB' | 'IE' | 'AU' | 'NZ' | 'SG' | 'AE' | 'DE' | 'FR' | 'ES' | 'PT' | 'AT' | 'NO' | 'PL' | 'IN' | 'PK' | 'PH' | 'NL' | 'SE' | 'DK' | 'FI' | 'MY' | 'BR' | 'CO';
+export type Country = 'CA' | 'US' | 'GB' | 'IE' | 'AU' | 'NZ' | 'SG' | 'AE' | 'DE' | 'FR' | 'ES' | 'PT' | 'AT' | 'NO' | 'PL' | 'IN' | 'PK' | 'PH' | 'NL' | 'SE' | 'DK' | 'FI' | 'MY' | 'BR' | 'CO' | 'MX';
 export type Region = { name: string; abbr: string; country: Country };
 
 export const COUNTRIES: { code: Country; name: string }[] = [
@@ -127,6 +127,7 @@ export const citiesIn = (region: string) => CITIES[region] ?? [];
 const plain = (s: string) =>
   s
     .toLowerCase()
+    .replace(/^m[eé]xico city$/, 'mexicocity') // before "city" goes: Mexico City isn't the state of México
     .replace(/^(county|co\.|województwo)\s+/, '')
     .replace(/\s+(region|emirate|city|city and county|county|voivodeship)$/, '')
     .replace(/ø/g, 'o')

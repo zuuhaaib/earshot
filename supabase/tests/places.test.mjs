@@ -72,8 +72,8 @@ describe('home cities anywhere in Canada and the US', () => {
         app.city_country('Lyon, Auvergne-Rhône-Alpes'), app.city_country('Bilbao, País Vasco'), app.city_country('Funchal, Madeira'),
         app.city_country('Graz, Steiermark'), app.city_country('Tromsø, Troms'), app.city_country('Kraków, Małopolskie'), app.city_country('Pune, Maharashtra'), app.city_country('Lahore, Punjab (Pakistan)'), app.city_country('Ludhiana, Punjab'),
         app.city_country('Cebu City, Central Visayas'), app.city_country('Amsterdam, Noord-Holland'), app.city_country('Malmö, Skåne'),
-        app.city_country('Aarhus, Midtjylland'), app.city_country('Helsinki, Uusimaa'), app.city_country('Ipoh, Perak'), app.city_country('Recife, Pernambuco'), app.city_country('Cali, Valle del Cauca')]`),
-      ['CA', 'US', 'GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK', 'IN', 'PH', 'NL', 'SE', 'DK', 'FI', 'MY', 'BR', 'CO'],
+        app.city_country('Aarhus, Midtjylland'), app.city_country('Helsinki, Uusimaa'), app.city_country('Ipoh, Perak'), app.city_country('Recife, Pernambuco'), app.city_country('Cali, Valle del Cauca'), app.city_country('Ciudad de México, Ciudad de México'), app.city_country('Santa Fe, New Mexico')]`),
+      ['CA', 'US', 'GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK', 'IN', 'PH', 'NL', 'SE', 'DK', 'FI', 'MY', 'BR', 'CO', 'MX', 'US'],
     );
     // the same short form, different places: the country decides
     assert.deepEqual(
@@ -81,8 +81,9 @@ describe('home cities anywhere in Canada and the US', () => {
         app.area_zone('nb:ES|CN|Las Palmas de Gran Canaria|Vegueta'), app.area_zone('nb:ES|MD|Madrid|Malasaña'),
         app.area_zone('nb:PT|20|Ponta Delgada|'), app.area_zone('nb:SG|SG|Singapore|Tiong Bahru'), app.area_zone('nb:AE|DU|Dubai|Marina'),
         app.area_zone('nb:NO|03|Oslo|Grünerløkka'), app.area_zone('nb:PL|MZ|Warszawa|Mokotów'), app.area_zone('nb:IE|D|Dublin|Rathmines'), app.area_zone('nb:IN|MH|Mumbai|Bandra'), app.area_zone('nb:PK|SD|Karachi|Clifton'), app.area_zone('nb:PH|00|Makati|Poblacion'), app.area_zone('nb:FI|18|Helsinki|Kallio'), app.area_zone('nb:MY|14|Kuala Lumpur|Bangsar'),
-        app.area_zone('nb:BR|SP|São Paulo|Pinheiros'), app.area_zone('nb:BR|AM|Manaus|Centro'), app.area_zone('nb:BR|MS|Campo Grande|Centro'), app.area_zone('nb:BR|PA|Belém|Umarizal'), app.area_zone('nb:CO|DC|Bogotá|Chapinero')]`),
-      ['Australia/Perth', 'America/Los_Angeles', 'Atlantic/Canary', 'Europe/Madrid', 'Atlantic/Azores', 'Asia/Singapore', 'Asia/Dubai', 'Europe/Oslo', 'Europe/Warsaw', 'Europe/Dublin', 'Asia/Kolkata', 'Asia/Karachi', 'Asia/Manila', 'Europe/Helsinki', 'Asia/Kuala_Lumpur', 'America/Sao_Paulo', 'America/Manaus', 'America/Campo_Grande', 'America/Sao_Paulo', 'America/Bogota'],
+        app.area_zone('nb:BR|SP|São Paulo|Pinheiros'), app.area_zone('nb:BR|AM|Manaus|Centro'), app.area_zone('nb:BR|MS|Campo Grande|Centro'), app.area_zone('nb:BR|PA|Belém|Umarizal'), app.area_zone('nb:CO|DC|Bogotá|Chapinero'),
+        app.area_zone('nb:MX|CMX|Ciudad de México|Roma Norte'), app.area_zone('nb:MX|BCN|Tijuana|Zona Centro'), app.area_zone('nb:MX|ROO|Cancún|Centro')]`),
+      ['Australia/Perth', 'America/Los_Angeles', 'Atlantic/Canary', 'Europe/Madrid', 'Atlantic/Azores', 'Asia/Singapore', 'Asia/Dubai', 'Europe/Oslo', 'Europe/Warsaw', 'Europe/Dublin', 'Asia/Kolkata', 'Asia/Karachi', 'Asia/Manila', 'Europe/Helsinki', 'Asia/Kuala_Lumpur', 'America/Sao_Paulo', 'America/Manaus', 'America/Campo_Grande', 'America/Sao_Paulo', 'America/Bogota', 'America/Mexico_City', 'America/Tijuana', 'America/Cancun'],
     );
 
     // Perth to Perth is another country, so the 30-day rule applies

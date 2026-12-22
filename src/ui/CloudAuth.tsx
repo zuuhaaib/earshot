@@ -24,6 +24,7 @@ import {
   signInWithApple,
   signInWithGoogle,
   signUp,
+  emailTypo,
   type CloudProfile,
   type NewCloudAccount,
 } from '@/backend/accounts';
@@ -298,6 +299,8 @@ export function CloudSignUp({
   const [stage, setStage] = useState<'details' | 'code'>('details');
   const [agreed, setAgreed] = useState(false);
   const [email, setEmail] = useState('');
+  const [asked, setAsked] = useState(''); // the address we've already asked "did you mean" about
+  const meant = asked === email ? emailTypo(email) : null;
   const [password, setPassword] = useState('');
   const [again, setAgain] = useState('');
   const [show, setShow] = useState(false);
@@ -308,6 +311,7 @@ export function CloudSignUp({
     if (!looksLikeEmail(email)) return setError(cloudWords(new CloudError('bad-email')));
     if (password.length < 8) return setError(cloudWords(new CloudError('weak-password')));
     if (password !== again) return setError('Those two passwords don’t match. Type it again, slower.');
+    if (emailTypo(email) && asked !== email) return setAsked(email); // ask once; a second tap keeps it
     setBusy(true);
     setError(null);
     try {
@@ -401,6 +405,14 @@ export function CloudSignUp({
       </Card>
 
       <Agree value={agreed} onChange={setAgreed} />
+      {meant ? (
+        <View style={{ marginTop: 18, gap: 8 }} accessibilityLiveRegion="polite">
+          <Txt variant="small" tone="accent">
+            {email.trim()} looks mistyped, and the code would never reach you. If it’s right, tap the button again.
+          </Txt>
+          <InkLink label={`use ${meant}`} onPress={() => setEmail(meant)} style={{ alignSelf: 'flex-start' }} />
+        </View>
+      ) : null}
       <PosterButton label={busy ? 'sending your code…' : 'email me a code'} disabled={busy || !agreed} onPress={start} style={{ marginTop: 20 }} />
     </View>
   );

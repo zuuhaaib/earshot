@@ -292,6 +292,17 @@ Song search works in all six iTunes stores (checked 19 December 2026). NL, SE, D
 | Data law | Law 1581 of 2012. Regulator: the Superintendencia de Industria y Comercio (SIC), named on the privacy page. Companies above a size register their databases with the SIC (the RNBD); earshot is far below it, from memory: check |
 | Risk | Low |
 
+### Mexico (MX), added 22 December 2026
+
+| | |
+|---|---|
+| Regions | The 31 states and Ciudad de México, in Spanish ("State"). The state around the capital is "Estado de México", so it can't be mixed up with the country or the city |
+| Phones say | Spanish names, or the short forms people write ("N.L.", "Q.R.", "CDMX"). "Mexico City" is Ciudad de México; "México" on its own is the state |
+| Time zones | America/Mexico_City, except Baja California (Tijuana), Sonora (Hermosillo), Quintana Roo (Cancún), and Baja California Sur, Sinaloa and Nayarit (Mazatlán). Ciudad Juárez and the Tamaulipas border follow US summer time and are an hour out for part of the year |
+| Song search | Works in the Mexican iTunes store (checked 22 December 2026) |
+| Data law | The LFPDPPP, new version in force since 21 March 2025. Regulator: the Secretaría Anticorrupción y Buen Gobierno, which took over from INAI, named on the privacy page. One source mentions a registry of data controllers: check whether it reaches a foreign app this size |
+| Risk | Low, until the registry question is checked |
+
 ## Suggested order
 
 1. **Now, after the build:** New Zealand, Ireland, Portugal, Norway, Singapore. Low risk on top of the shared items.
