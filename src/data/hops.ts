@@ -1,7 +1,27 @@
-/** Which rooms to hop to next. Kept while the app is open, so coming back carries on from where you were. */
+/** Which rooms to hop to next. The ones you've seen are kept on the phone, so nobody comes round twice until you've been through everyone. */
 import type { EarshotApi } from './api';
 
-let looked: string[] = [];
+// localStorage is provided on phones by expo-sqlite (installed by the backend account code) and natively on web
+const KEY = 'earshot.hops.looked';
+// shortcut: one list per phone, not per account; key it by account if people start sharing phones
+let looked: string[] | null = null;
+function seenRooms(): string[] {
+  if (looked) return looked;
+  try {
+    const kept: unknown = JSON.parse(globalThis.localStorage?.getItem(KEY) ?? '[]');
+    looked = Array.isArray(kept) ? kept.filter((id) => typeof id === 'string') : [];
+  } catch {
+    looked = [];
+  }
+  return looked;
+}
+function keep(ids: string[]) {
+  looked = ids;
+  try {
+    globalThis.localStorage?.setItem(KEY, JSON.stringify(ids));
+  } catch {} // still remembered until the app closes
+}
+
 let ahead: Promise<string[]> | null = null;
 
 /** A room and where you stand with whoever lives there. Both at once: one round trip of waiting, not two. */
@@ -19,15 +39,13 @@ export async function loadRoom(api: EarshotApi, id: string) {
 }
 
 export const lookedAt = (id: string) => {
-  if (!looked.includes(id)) looked = [...looked, id].slice(-500);
+  if (!seenRooms().includes(id)) keep([...seenRooms(), id].slice(-500));
 };
-export const forgetLooked = () => {
-  looked = [];
-};
+export const forgetLooked = () => keep([]);
 
 async function ask(api: EarshotApi, queued: string[]): Promise<string[]> {
-  const next = await api.getRoomHops([...looked, ...queued]);
-  if (next.length || queued.length || !looked.length) return next;
+  const next = await api.getRoomHops([...seenRooms(), ...queued]);
+  if (next.length || queued.length || !seenRooms().length) return next;
   forgetLooked(); // been round them all before: start again
   return api.getRoomHops([]);
 }
