@@ -12,9 +12,19 @@ import { router, type Href } from 'expo-router';
 import { callServer, onLogOut } from './accounts';
 import { cloudConfigured } from './config';
 
+let here = '';
+/** The screen in front, so a chat or jam you're already reading doesn't buzz about itself. */
+export const onScreen = (path: string) => {
+  here = path;
+};
+
+// Only asked while the app is open; otherwise the phone shows them all.
 if (Platform.OS !== 'web') {
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
+    handleNotification: async (n) => {
+      const show = !(/^\/(chat|jam)\//.test(here) && n.request.content.data?.url === here);
+      return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: show, shouldSetBadge: false };
+    },
   });
 }
 

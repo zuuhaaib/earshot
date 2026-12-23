@@ -15,6 +15,7 @@ import {
 } from '@expo-google-fonts/besley';
 import { CourierPrime_400Regular, CourierPrime_700Bold } from '@expo-google-fonts/courier-prime';
 import { NanumPenScript_400Regular } from '@expo-google-fonts/nanum-pen-script';
+import { onScreen } from '@/backend/push';
 import { useCloudSessionSync } from '@/backend/sync';
 import { DataProvider, useApi } from '@/data';
 import { stopPreview } from '@/music';
@@ -35,6 +36,7 @@ export default function RootLayout() {
   // A preview belongs to the screen it was started on. Tabs stay alive in the background, so stop on any move.
   const pathname = usePathname();
   useEffect(() => stopPreview(), [pathname]);
+  useEffect(() => onScreen(pathname), [pathname]);
 
   const [loaded, error] = useFonts({
     BowlbyOne_400Regular,
