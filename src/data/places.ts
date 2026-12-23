@@ -9,7 +9,7 @@
 import { cities as GTA, REGION } from './areas';
 import { CITY_ALSO, WORLD } from './world';
 
-export type Country = 'CA' | 'US' | 'GB' | 'IE' | 'AU' | 'NZ' | 'SG' | 'AE' | 'DE' | 'FR' | 'ES' | 'PT' | 'AT' | 'NO' | 'PL' | 'IN' | 'PK' | 'PH' | 'NL' | 'SE' | 'DK' | 'FI' | 'MY' | 'BR' | 'CO' | 'MX';
+export type Country = 'CA' | 'US' | 'GB' | 'IE' | 'AU' | 'NZ' | 'SG' | 'AE' | 'DE' | 'FR' | 'ES' | 'PT' | 'AT' | 'NO' | 'PL' | 'IN' | 'PK' | 'PH' | 'NL' | 'SE' | 'DK' | 'FI' | 'MY' | 'BR' | 'CO' | 'MX' | 'IT';
 export type Region = { name: string; abbr: string; country: Country };
 
 export const COUNTRIES: { code: Country; name: string }[] = [

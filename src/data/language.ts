@@ -17,6 +17,9 @@ const COMMON: Record<string, Set<string>> = {
   fr: words(
     'le la les un une des du de et est sont ce cette ces c’est j’ai je tu il elle on nous vous ils mon ma mes ton ta son sa ses que qui quoi dans en avec pour par pas ne sur au aux mais plus très tres trop tout tous toute quand comme jamais toujours aussi chanson musique écoute ecoute soir nuit vie amour meilleur bon bonne suis été ça ca',
   ),
+  it: words(
+    'il lo la i gli le un uno una e di del della dei delle da dal al alla in nel nella con per su che è sono sei ho hai ha questa questo queste questi quella non mi ti si ci ma più piu come quando dove tutto tutta tutti sempre mai anche io tu lui lei noi mio mia miei tuo tua canzone canzoni musica ascoltare ascolto ascoltando stasera notte oggi vita amore bella bello bellissima bellissimo migliore perché perche troppo molto brano pezzo disco grazie ogni volta',
+  ),
   de: words(
     'der die das den dem ein eine einen einem und ist sind war ich du er sie es wir ihr mein meine dein nicht kein keine mit für fur von zu zum zur im in am auf an aus bei auch aber nur noch schon so wie was wenn immer nie heute nacht leben liebe lied musik hören gut beste bester mich mir dich dir hat habe',
   ),

@@ -703,7 +703,8 @@ language sql immutable as $$
     'Amazonas (Colombia)','Antioquia','Arauca','Atlántico','Bogotá','Bolívar','Boyacá','Caldas','Caquetá','Casanare','Cauca','Cesar','Chocó','Córdoba','Cundinamarca','Guainía','Guaviare',
     'Huila','La Guajira','Magdalena','Meta','Nariño','Norte de Santander','Putumayo','Quindío','Risaralda','San Andrés y Providencia','Santander','Sucre','Tolima','Valle del Cauca','Vaupés','Vichada',
     'Aguascalientes','Baja California','Baja California Sur','Campeche','Chiapas','Chihuahua','Ciudad de México','Coahuila','Colima','Durango','Estado de México','Guanajuato','Guerrero','Hidalgo','Jalisco','Michoacán',
-    'Morelos','Nayarit','Nuevo León','Oaxaca','Puebla','Querétaro','Quintana Roo','San Luis Potosí','Sinaloa','Sonora','Tabasco','Tamaulipas','Tlaxcala','Veracruz','Yucatán','Zacatecas']
+    'Morelos','Nayarit','Nuevo León','Oaxaca','Puebla','Querétaro','Quintana Roo','San Luis Potosí','Sinaloa','Sonora','Tabasco','Tamaulipas','Tlaxcala','Veracruz','Yucatán','Zacatecas',
+    'Abruzzo','Basilicata','Calabria','Campania','Emilia-Romagna','Friuli-Venezia Giulia','Lazio','Liguria','Lombardia','Marche','Molise','Piemonte','Puglia','Sardegna','Sicilia','Toscana','Trentino-Alto Adige','Umbria','Valle d''Aosta','Veneto']
 $$;
 
 -- The country of each region in app.regions(), position for position.
@@ -715,7 +716,7 @@ language sql immutable as $$
     || array_fill('FR'::text, array[13]) || array_fill('ES'::text, array[19]) || array_fill('PT'::text, array[20])
     || array_fill('AT'::text, array[9]) || array_fill('NO'::text, array[15]) || array_fill('PL'::text, array[16]) || array_fill('IN'::text, array[36])
     || array_fill('PK'::text, array[7])
-    || array_fill('PH'::text, array[18]) || array_fill('NL'::text, array[12]) || array_fill('SE'::text, array[21]) || array_fill('DK'::text, array[5]) || array_fill('FI'::text, array[19]) || array_fill('MY'::text, array[16]) || array_fill('BR'::text, array[27]) || array_fill('CO'::text, array[33]) || array_fill('MX'::text, array[32])
+    || array_fill('PH'::text, array[18]) || array_fill('NL'::text, array[12]) || array_fill('SE'::text, array[21]) || array_fill('DK'::text, array[5]) || array_fill('FI'::text, array[19]) || array_fill('MY'::text, array[16]) || array_fill('BR'::text, array[27]) || array_fill('CO'::text, array[33]) || array_fill('MX'::text, array[32]) || array_fill('IT'::text, array[20])
 $$;
 
 -- "Texas" from "Austin, Texas"; the GTA cities are in Ontario.
@@ -739,7 +740,7 @@ language sql immutable as $$
     when 'Ireland' then 'IE' when 'Australia' then 'AU' when 'New Zealand' then 'NZ' when 'United Arab Emirates' then 'AE'
     when 'Germany' then 'DE' when 'France' then 'FR' when 'Spain' then 'ES' when 'Portugal' then 'PT'
     when 'Austria' then 'AT' when 'Norway' then 'NO' when 'Poland' then 'PL' when 'India' then 'IN' when 'Pakistan' then 'PK'
-    when 'Philippines' then 'PH' when 'Netherlands' then 'NL' when 'Sweden' then 'SE' when 'Denmark' then 'DK' when 'Finland' then 'FI' when 'Malaysia' then 'MY' when 'Brazil' then 'BR' when 'Colombia' then 'CO' when 'Mexico' then 'MX' end
+    when 'Philippines' then 'PH' when 'Netherlands' then 'NL' when 'Sweden' then 'SE' when 'Denmark' then 'DK' when 'Finland' then 'FI' when 'Malaysia' then 'MY' when 'Brazil' then 'BR' when 'Colombia' then 'CO' when 'Mexico' then 'MX' when 'Italy' then 'IT' end
 $$;
 
 -- Whether a city's posts and threads belong on a board: the GTA's, a whole state or province's, a whole country's,
@@ -2619,6 +2620,7 @@ language sql immutable set search_path = '' as $$
     when p_id like 'nb:FI|%' then 'Europe/Helsinki'
     when p_id like 'nb:MY|%' then 'Asia/Kuala_Lumpur'
     when p_id like 'nb:CO|%' then 'America/Bogota'
+    when p_id like 'nb:IT|%' then 'Europe/Rome'
     -- shortcut: one zone a state; Ciudad Juárez and the Tamaulipas border keep US summer time, so they're an hour out for part of the year
     when p_id like 'nb:MX|%' then case split_part(p_id, '|', 2)
       when 'BCN' then 'America/Tijuana' when 'SON' then 'America/Hermosillo' when 'ROO' then 'America/Cancun'

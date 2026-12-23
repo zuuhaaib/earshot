@@ -303,6 +303,18 @@ Song search works in all six iTunes stores (checked 19 December 2026). NL, SE, D
 | Data law | The LFPDPPP, new version in force since 21 March 2025. Regulator: the Secretaría Anticorrupción y Buen Gobierno, which took over from INAI, named on the privacy page. One source mentions a registry of data controllers: check whether it reaches a foreign app this size |
 | Risk | Low, until the registry question is checked |
 
+### Italy (IT), added 22 December 2026
+
+| | |
+|---|---|
+| Regions | The 20 regions, in Italian ("Region") |
+| Phones say | Not checked on a phone in Italy. Handled: the region in Italian or English ("Lombardia", "Lombardy"), or a province's two letters ("MI", "RM"). City names in English map to the Italian ("Rome" is Roma) |
+| Time zone | Europe/Rome, the whole country |
+| Song search | Works in the Italian iTunes store (checked 22 December 2026) |
+| Data law | GDPR, so the shared EU items above apply (EU representative, trader status). Regulator: the Garante, named on the privacy page |
+| Other law | Decree-Law 190/2026, converted by the Senate on 16 December 2026: no social media accounts under 13, 13 and 14 only linked to a parent's, on their own from 15. Platforms must check ages under rules AGCOM has about nine months to write, so around September 2027. earshot is 18+ by a tick box, which may not count. Check whether it reaches an app this size when AGCOM's rules are out |
+| Risk | Medium, until AGCOM's rules are out |
+
 ## Suggested order
 
 1. **Now, after the build:** New Zealand, Ireland, Portugal, Norway, Singapore. Low risk on top of the shared items.
