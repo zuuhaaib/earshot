@@ -20,7 +20,7 @@ import { myReactions } from '@/ui/myEmojis';
 import { BackLink } from '@/ui/Field';
 import { Card, Holdable, Paper, PinBadge, PosterButton, Tape, Txt } from '@/ui/print';
 import { Sleeve } from '@/ui/Sleeve';
-import { Sheet } from '@/ui/Sheet';
+import { leavingSheet, Sheet } from '@/ui/Sheet';
 import { useSlip } from '@/ui/Slip';
 import { SkeletonScreen } from '@/ui/Skeleton';
 import { Swipeable } from '@/ui/Swipeable';
@@ -757,16 +757,7 @@ export default function ChatScreen() {
           </View>
         </View>
       </KeyboardAvoidingView>
-      <Sheet
-        spec={
-          leaving && {
-            title: `Open ${leaving.host}?`,
-            note: 'This goes outside earshot, to a site we don’t know. Don’t type a password there unless you trust it.',
-            actions: [{ label: 'open it', onPress: () => go(leaving) }],
-          }
-        }
-        onClose={() => setLeaving(null)}
-      />
+      <Sheet spec={leaving && leavingSheet(leaving, go)} onClose={() => setLeaving(null)} />
       <Sheet
         spec={
           !held

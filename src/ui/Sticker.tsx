@@ -96,7 +96,8 @@ export function StickerArt({ sticker }: { sticker: Pick<StickerData, 'kind' | 'c
   );
 }
 
-export function Sticker({ sticker }: { sticker: StickerData }) {
+/** `moved`: how far the note it's stuck to has moved since. */
+export function Sticker({ sticker, moved }: { sticker: StickerData; moved: { x: number; y: number } }) {
   const peel = useSharedValue(0);
   const style = useAnimatedStyle(() => ({
     transform: [
@@ -112,6 +113,8 @@ export function Sticker({ sticker }: { sticker: StickerData }) {
           position: 'absolute',
           left: `${sticker.x * 100}%`,
           top: stickerTop(sticker),
+          marginLeft: moved.x,
+          marginTop: moved.y,
           width: sticker.size,
           height: sticker.size,
           zIndex: 5,

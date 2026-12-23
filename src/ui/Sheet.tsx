@@ -7,6 +7,7 @@ import { Modal, Pressable, View } from 'react-native';
 import Animated, { SlideInDown } from 'react-native-reanimated';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { Link } from '@/data/chatLinks';
 import { EmojiBar, EmojiPicker } from './Emojis';
 import { Card, InkLink, PosterButton, Tape, Txt } from './print';
 
@@ -18,6 +19,13 @@ export type SheetSpec = {
   /** A row of emojis floating above the card, with the one you've already picked (if any). */
   emojis?: { picked?: string; onPick: (emoji: string) => void };
 };
+
+/** "Are you sure?" for a link to somewhere we don't know. */
+export const leavingSheet = (link: Link, go: (link: Link) => void): SheetSpec => ({
+  title: `Open ${link.host}?`,
+  note: 'This goes outside earshot, to a site we don’t know. Don’t type a password there unless you trust it.',
+  actions: [{ label: 'open it', onPress: () => go(link) }],
+});
 
 /** The full emoji picker: about half a phone, and shorter when the keyboard needs the room. */
 const PICKER_HEIGHT = 480;

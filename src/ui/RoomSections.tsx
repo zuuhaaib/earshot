@@ -3,11 +3,12 @@
  * own inks and fonts (via InkProvider), so the same record collection looks
  * completely different from one person to the next.
  */
-import React, { createContext, useContext } from 'react';
+import React, { createContext, useContext, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
 import { useApi } from '@/data';
 import type { Person, Room, RoomSection, RoomTheme, SectionKind } from '@/data/types';
+import { noteMoved, type NoteSpots } from '@/data/stickers';
 import type { Track } from '@/music';
 import { fonts, tilt } from '@/theme';
 import { Card, Heading, InkLink, PinBadge, PosterButton, Stamp, Tape, Txt, useInks, wash } from './print';
@@ -77,6 +78,8 @@ type SectionProps<K extends SectionKind> = {
   width: number;
   /** Take your own entry out of this guestbook. */
   onUnsign?: () => void;
+  /** Told where each guestbook note is, for the stickers on them. */
+  onNote?: (id: string, at: { x: number; y: number }) => void;
 };
 
 function Intro({ section }: SectionProps<'intro'>) {
@@ -246,7 +249,7 @@ function Liner({ section }: SectionProps<'liner'>) {
 /** Signed between 2 and 5 in the morning, by the reader's clock. An easter egg. */
 const ungodly = (at?: number) => at !== undefined && new Date(at).getHours() >= 2 && new Date(at).getHours() < 5;
 
-function Guestbook({ section, onUnsign }: SectionProps<'guestbook'>) {
+function Guestbook({ section, onUnsign, onNote }: SectionProps<'guestbook'>) {
   const { tracks, people, mine, meId, openPerson, ownerId } = useLookup();
   const server = useApi().kind === 'server'; // residents' guestbooks have no talk under them
   const entries = section.entries.filter((e) => tracks[e.trackId] && people[e.fromId]);
@@ -263,7 +266,11 @@ function Guestbook({ section, onUnsign }: SectionProps<'guestbook'>) {
         const from = people[e.fromId];
         const t = tracks[e.trackId];
         return (
-          <View key={e.fromId + e.trackId} style={{ marginLeft: i % 2 ? 22 : 0, marginRight: i % 2 ? 0 : 22 }}>
+          <View
+            key={e.fromId + e.trackId}
+            onLayout={onNote && ((ev) => onNote(e.fromId, { x: ev.nativeEvent.layout.x, y: ev.nativeEvent.layout.y }))}
+            style={{ marginLeft: i % 2 ? 22 : 0, marginRight: i % 2 ? 0 : 22 }}
+          >
             <Card rotate={tilt(e.fromId + 'gb', 2)} shadow={4} innerStyle={{ padding: 12 }}>
               <Pressable
                 onPress={openPerson ? () => openPerson(e.fromId) : undefined}
@@ -365,11 +372,13 @@ export function SectionBody({
   theme,
   width,
   onUnsign,
+  onNote,
 }: {
   section: RoomSection;
   theme: RoomTheme;
   width: number;
   onUnsign?: () => void;
+  onNote?: SectionProps<'guestbook'>['onNote'];
 }) {
   const { mine } = useLookup();
   if (isEmpty(section)) {
@@ -379,7 +388,7 @@ export function SectionBody({
       </Txt>
     );
   }
-  const common = { theme, width, onUnsign };
+  const common = { theme, width, onUnsign, onNote };
   return (
     <>
       {section.kind === 'intro' && <Intro section={section} {...common} />}
@@ -407,6 +416,7 @@ export function RoomSectionView({
   onUnsign?: () => void;
 }) {
   const { mine } = useLookup();
+  const [notes, setNotes] = useState<NoteSpots>({});
   const { layout } = room.theme;
   // Visitors don't see furniture that's still in its box.
   if (isEmpty(section) && !mine) return null;
@@ -414,8 +424,14 @@ export function RoomSectionView({
   const body = (
     <>
       <View style={section.stickers?.length ? stickerBox : undefined}>
-        <SectionBody section={section} theme={room.theme} width={layout === 'pages' ? width - 32 : width} onUnsign={onUnsign} />
-        {section.stickers?.map((s, i) => <Sticker key={i} sticker={s} />)}
+        <SectionBody
+          section={section}
+          theme={room.theme}
+          width={layout === 'pages' ? width - 32 : width}
+          onUnsign={onUnsign}
+          onNote={section.stickers?.some((s) => s.on) ? (id, at) => setNotes((n) => ({ ...n, [id]: at })) : undefined}
+        />
+        {section.stickers?.map((s, i) => <Sticker key={i} sticker={s} moved={noteMoved(s, notes)} />)}
       </View>
       {/* outside the sticker box: the owner never sees this button, so it would shift what they stuck on */}
       {section.kind === 'guestbook' && onSign ? (

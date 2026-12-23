@@ -3,18 +3,19 @@
  * who's here, and the chat. Being on this screen counts you as here; that's how a jam knows it's still going.
  */
 import React, { useCallback, useRef, useState } from 'react';
-import { Linking, Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Linking, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApi, useLive, type JamMessage } from '@/data';
 import { hitLimit } from '@/data/api';
+import { splitLinks, type Link } from '@/data/chatLinks';
 import { listenLinks } from '@/data/jams';
 import { colors, fonts, tilt } from '@/theme';
 import { BackLink } from '@/ui/Field';
 import { Card, Heading, Paper, PinBadge, PosterButton, Txt } from '@/ui/print';
-import { Sheet, type SheetSpec } from '@/ui/Sheet';
+import { leavingSheet, Sheet, type SheetSpec } from '@/ui/Sheet';
 import { SkeletonRows } from '@/ui/Skeleton';
 import { Sleeve } from '@/ui/Sleeve';
 import { useSlip } from '@/ui/Slip';
@@ -55,6 +56,9 @@ export default function JamRoom() {
   const [linkGone, setLinkGone] = useState(false);
   const firstName = (m: { mine: boolean; person: { name: string } }) => (m.mine ? 'you' : m.person.name.split(' ')[0].toLowerCase());
   const openRoom = (personId: string) => router.push({ pathname: '/room/[id]', params: { id: personId } });
+
+  const go = (link: Link) => void Linking.openURL(link.url).catch(() => slip('That link didn’t open.'));
+  const openLink = (link: Link) => (link.known ? go(link) : setSheet(leavingSheet(link, go)));
 
   const send = async () => {
     const text = draft.trim();
@@ -200,35 +204,55 @@ export default function JamRoom() {
 
                 <View style={{ marginTop: 14 }}>
                   {jam.messages.length ? (
-                    jam.messages.map((m) => (
-                      <Swipeable key={m.id} mine={false} enabled stretch onReply={() => setReplyingTo(m)}>
-                        <Pressable
-                          onLongPress={() => hold(m)}
-                          accessibilityHint={m.mine ? 'Swipe right or hold to reply' : 'Swipe right or hold to reply or report'}
-                          style={{ flexDirection: 'row', gap: 8, paddingVertical: 7 }}
-                        >
-                          <Pressable onPress={() => openRoom(m.person.id)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${m.person.name}. Open their room`}>
-                            <PinBadge label={m.person.badge} color={m.person.badgeColor} size={26} rotate={tilt(m.person.id, 9)} />
+                    jam.messages.map((m) => {
+                      const said = splitLinks(m.body);
+                      const links = said.flatMap((p) => (p.link ? [p.link] : []));
+                      return (
+                        <Swipeable key={m.id} mine={false} enabled stretch onReply={() => setReplyingTo(m)}>
+                          <Pressable
+                            onLongPress={() => hold(m)}
+                            accessibilityHint={m.mine ? 'Swipe right or hold to reply' : 'Swipe right or hold to reply or report'}
+                            // screen readers can't tap a link inside the message
+                            accessibilityActions={links.map((l, i) => ({ name: `link${i}`, label: `Open the link to ${l.host}` }))}
+                            onAccessibilityAction={(e) => {
+                              const link = links.find((_, i) => e.nativeEvent.actionName === `link${i}`);
+                              if (link) openLink(link);
+                            }}
+                            style={{ flexDirection: 'row', gap: 8, paddingVertical: 7 }}
+                          >
+                            <Pressable onPress={() => openRoom(m.person.id)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${m.person.name}. Open their room`}>
+                              <PinBadge label={m.person.badge} color={m.person.badgeColor} size={26} rotate={tilt(m.person.id, 9)} />
+                            </Pressable>
+                            <View style={{ flex: 1 }}>
+                              <Txt variant="meta" tone="soft">
+                                {`${firstName(m)}${m.person.id === jam.host.id ? ' · host' : ''} · ${ago(m.at)}`}
+                              </Txt>
+                              {m.replyTo ? (
+                                <View style={{ borderLeftWidth: 3, borderLeftColor: colors.tomato, paddingLeft: 8, marginVertical: 3 }}>
+                                  <Txt variant="meta" tone="soft" numberOfLines={1}>
+                                    {firstName(m.replyTo)}
+                                  </Txt>
+                                  <Txt variant="small" tone="soft" numberOfLines={2}>
+                                    {m.replyTo.body}
+                                  </Txt>
+                                </View>
+                              ) : null}
+                              <Txt variant="body">
+                                {said.map(({ text, link }, i) =>
+                                  link ? (
+                                    <Text key={i} accessibilityRole="link" onPress={() => openLink(link)} onLongPress={() => hold(m)} style={{ textDecorationLine: 'underline' }}>
+                                      {text}
+                                    </Text>
+                                  ) : (
+                                    text
+                                  ),
+                                )}
+                              </Txt>
+                            </View>
                           </Pressable>
-                          <View style={{ flex: 1 }}>
-                            <Txt variant="meta" tone="soft">
-                              {`${firstName(m)}${m.person.id === jam.host.id ? ' · host' : ''} · ${ago(m.at)}`}
-                            </Txt>
-                            {m.replyTo ? (
-                              <View style={{ borderLeftWidth: 3, borderLeftColor: colors.tomato, paddingLeft: 8, marginVertical: 3 }}>
-                                <Txt variant="meta" tone="soft" numberOfLines={1}>
-                                  {firstName(m.replyTo)}
-                                </Txt>
-                                <Txt variant="small" tone="soft" numberOfLines={2}>
-                                  {m.replyTo.body}
-                                </Txt>
-                              </View>
-                            ) : null}
-                            <Txt variant="body">{m.body}</Txt>
-                          </View>
-                        </Pressable>
-                      </Swipeable>
-                    ))
+                        </Swipeable>
+                      );
+                    })
                   ) : (
                     <Txt variant="hand" tone="soft" style={{ marginTop: 6 }}>
                       quiet so far. say what you think of this one.
