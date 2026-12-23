@@ -253,8 +253,9 @@ export type StickerKind = 'star' | 'burst' | 'heart' | 'eye' | 'smile' | 'bolt' 
  * A sticker stuck on a section. x and y are fractions of the section's box. `h`: how tall the box was when it was
  * stuck on, for sections that grow by themselves, so new entries don't carry it down the page. `on`: the guestbook note
  * it's stuck to (its signer) and where that note was then, so it goes where the note goes.
+ * `w`: how wide the box was, on a shelf: records are the same size on every phone, so stickers on them can't go by the screen.
  */
-export type Sticker = { kind: StickerKind; color: string; x: number; y: number; size: number; rotate: number; label?: string; h?: number; on?: { id: string; x: number; y: number } };
+export type Sticker = { kind: StickerKind; color: string; x: number; y: number; size: number; rotate: number; label?: string; h?: number; w?: number; on?: { id: string; x: number; y: number } };
 
 export type RoomSection =
   | { kind: 'intro'; title: string; songs: { trackId: string; why: string }[]; stickers?: Sticker[] }

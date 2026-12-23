@@ -71,6 +71,8 @@ export const stickerBox = { minHeight: 110, paddingVertical: 6 } as const;
 
 export const stickerTop = (s: Pick<StickerData, 'y' | 'h'>) => (s.h ? s.y * s.h : (`${s.y * 100}%` as const));
 
+export const stickerLeft = (s: Pick<StickerData, 'x' | 'w'>) => (s.w ? s.x * s.w : (`${s.x * 100}%` as const));
+
 /** Just the drawing: the shape and its label, filling whatever box it's given. */
 export function StickerArt({ sticker }: { sticker: Pick<StickerData, 'kind' | 'color' | 'size' | 'label'> }) {
   const inks = useInks();
@@ -111,7 +113,7 @@ export function Sticker({ sticker, moved }: { sticker: StickerData; moved: { x: 
       style={[
         {
           position: 'absolute',
-          left: `${sticker.x * 100}%`,
+          left: stickerLeft(sticker),
           top: stickerTop(sticker),
           marginLeft: moved.x,
           marginTop: moved.y,

@@ -4,7 +4,7 @@
  * completely different from one person to the next.
  */
 import React, { createContext, useContext, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View, type ScrollViewProps } from 'react-native';
 import { router } from 'expo-router';
 import { useApi } from '@/data';
 import type { Person, Room, RoomSection, RoomTheme, SectionKind } from '@/data/types';
@@ -80,6 +80,8 @@ type SectionProps<K extends SectionKind> = {
   onUnsign?: () => void;
   /** Told where each guestbook note is, for the stickers on them. */
   onNote?: (id: string, at: { x: number; y: number }) => void;
+  /** A shelf's stickers, which slide along with its records, and anything the editor needs from its scrolling. */
+  onShelf?: { stickers: React.ReactNode; scroll?: ScrollViewProps };
 };
 
 function Intro({ section }: SectionProps<'intro'>) {
@@ -185,21 +187,36 @@ function Wall({ section, theme, width }: SectionProps<'wall'>) {
   );
 }
 
-function Shelf({ section }: SectionProps<'shelf'>) {
+/** A shelf with records on it. An empty one is just a hint, so its stickers go on the section like anywhere else. */
+export const isShelf = (s: RoomSection) => s.kind === 'shelf' && !isEmpty(s);
+const RECORD = 96;
+const RECORD_GAP = 10;
+export const shelfWidth = (records: number) => records * (RECORD + RECORD_GAP);
+// a scrolling view cuts off what sticks out of it, so it's this much taller than the shelf, for stickers over the edges
+const OVER = 48;
+const UNDER = 100;
+
+function Shelf({ section, onShelf }: SectionProps<'shelf'>) {
   const inks = useInks();
   const { tracks } = useLookup();
   const list = section.trackIds.map((id) => tracks[id]).filter(Boolean);
   const last = list.length - 1;
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16 }} contentContainerStyle={{ paddingHorizontal: 16 }}>
+    <ScrollView
+      {...onShelf?.scroll}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      style={[{ marginHorizontal: -16 }, onShelf && { marginTop: -OVER, marginBottom: -UNDER }]}
+      contentContainerStyle={[{ paddingHorizontal: 16 }, onShelf && { paddingTop: OVER, paddingBottom: UNDER }]}
+    >
       <View>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10, paddingHorizontal: 8, paddingTop: 8 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: RECORD_GAP, paddingHorizontal: 8, paddingTop: 8 }}>
           {list.map((t, i) => {
             // the last record on a shelf always leans
             const lean = i === last ? -7 : tilt(t.id + 'shelf', 1.5);
             return (
-              <View key={t.id + i} style={{ width: 96, transform: [{ rotate: `${lean}deg` }], marginBottom: i === last ? 2 : 0 }}>
-                <Sleeve track={t} size={96} record={false} badge="playing" />
+              <View key={t.id + i} style={{ width: RECORD, transform: [{ rotate: `${lean}deg` }], marginBottom: i === last ? 2 : 0 }}>
+                <Sleeve track={t} size={RECORD} record={false} badge="playing" />
               </View>
             );
           })}
@@ -207,9 +224,9 @@ function Shelf({ section }: SectionProps<'shelf'>) {
         {/* the plank */}
         <View style={{ height: 10, backgroundColor: inks.ink, borderRadius: 1, marginRight: -6 }} />
         <View style={{ height: 5, backgroundColor: wash(inks.ink, 0.35), marginLeft: 6, marginRight: -6 }} />
-        <View style={{ flexDirection: 'row', gap: 10, paddingHorizontal: 8, paddingTop: 6 }}>
+        <View style={{ flexDirection: 'row', gap: RECORD_GAP, paddingHorizontal: 8, paddingTop: 6 }}>
           {list.map((t, i) => (
-            <View key={t.id + i} style={{ width: 96 }}>
+            <View key={t.id + i} style={{ width: RECORD }}>
               <Txt variant="meta" numberOfLines={2} style={{ fontFamily: fonts.typeBold, fontSize: 11, lineHeight: 14 }}>
                 {t.album || t.title}
               </Txt>
@@ -219,6 +236,7 @@ function Shelf({ section }: SectionProps<'shelf'>) {
             </View>
           ))}
         </View>
+        {onShelf?.stickers}
       </View>
     </ScrollView>
   );
@@ -373,12 +391,14 @@ export function SectionBody({
   width,
   onUnsign,
   onNote,
+  onShelf,
 }: {
   section: RoomSection;
   theme: RoomTheme;
   width: number;
   onUnsign?: () => void;
   onNote?: SectionProps<'guestbook'>['onNote'];
+  onShelf?: SectionProps<'shelf'>['onShelf'];
 }) {
   const { mine } = useLookup();
   if (isEmpty(section)) {
@@ -388,7 +408,7 @@ export function SectionBody({
       </Txt>
     );
   }
-  const common = { theme, width, onUnsign, onNote };
+  const common = { theme, width, onUnsign, onNote, onShelf };
   return (
     <>
       {section.kind === 'intro' && <Intro section={section} {...common} />}
@@ -401,6 +421,13 @@ export function SectionBody({
     </>
   );
 }
+
+/** The section's sticker box again, laid over the shelf inside its scrolling, so stickers sit exactly where they would on the section. */
+export const ShelfStickers = ({ width, children }: { width: number; children: React.ReactNode }) => (
+  <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, top: -stickerBox.paddingVertical, bottom: -stickerBox.paddingVertical, width }}>
+    {children}
+  </View>
+);
 
 export function RoomSectionView({
   section,
@@ -421,6 +448,8 @@ export function RoomSectionView({
   // Visitors don't see furniture that's still in its box.
   if (isEmpty(section) && !mine) return null;
 
+  const stickers = section.stickers?.map((s, i) => <Sticker key={i} sticker={s} moved={noteMoved(s, notes)} />);
+  const shelf = isShelf(section) && !!stickers?.length;
   const body = (
     <>
       <View style={section.stickers?.length ? stickerBox : undefined}>
@@ -430,8 +459,9 @@ export function RoomSectionView({
           width={layout === 'pages' ? width - 32 : width}
           onUnsign={onUnsign}
           onNote={section.stickers?.some((s) => s.on) ? (id, at) => setNotes((n) => ({ ...n, [id]: at })) : undefined}
+          onShelf={shelf ? { stickers: <ShelfStickers width={layout === 'pages' ? width - 37 : width}>{stickers}</ShelfStickers> } : undefined}
         />
-        {section.stickers?.map((s, i) => <Sticker key={i} sticker={s} moved={noteMoved(s, notes)} />)}
+        {shelf ? null : stickers}
       </View>
       {/* outside the sticker box: the owner never sees this button, so it would shift what they stuck on */}
       {section.kind === 'guestbook' && onSign ? (

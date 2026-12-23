@@ -19,10 +19,10 @@ import { BackLink, Field, goBack, TrackRow } from '@/ui/Field';
 import { Card, Heading, InkLink, InkProvider, Paper, POP, PosterButton, Txt, useInks } from '@/ui/print';
 import { chooseSong, roomDraft, useRoomDraft, type Draft } from '@/ui/roomDraft';
 import { inksFor, isDark } from '@/ui/roomInks';
-import { RoomLookupProvider, SECTION_NAMES, SectionBody } from '@/ui/RoomSections';
+import { RoomLookupProvider, isShelf, SECTION_NAMES, SectionBody, ShelfStickers, shelfWidth } from '@/ui/RoomSections';
 import { DashedRule } from '@/ui/SongCard';
 import { moved, Sortable } from '@/ui/Sortable';
-import { STICKER_KINDS, StickerArt, stickerBox, stickerTop } from '@/ui/Sticker';
+import { STICKER_KINDS, StickerArt, stickerBox, stickerLeft, stickerTop } from '@/ui/Sticker';
 
 const MAX = { wall: 12, shelf: 10, liner: 8, stickers: 5 };
 
@@ -98,7 +98,7 @@ function DraggableSticker({
     <GestureDetector gesture={pan}>
       <Animated.View
         style={[
-          { position: 'absolute', left: `${sticker.x * 100}%`, top: stickerTop(sticker), marginLeft: moved.x, marginTop: moved.y, width: sticker.size, height: sticker.size, zIndex: 5 },
+          { position: 'absolute', left: stickerLeft(sticker), top: stickerTop(sticker), marginLeft: moved.x, marginTop: moved.y, width: sticker.size, height: sticker.size, zIndex: 5 },
           style,
         ]}
       >
@@ -143,6 +143,14 @@ function Stickers({
   // the same width the section gets in the room: in "pages" it's inside a card, which takes 37 for its edges
   const pages = theme.layout === 'pages';
 
+  // a shelf's stickers slide along with its records, as far as it goes
+  const shelf = isShelf(section);
+  const slid = useRef(0);
+  const [held, setHeld] = useState(false);
+  const wide = shelf ? { w: box.w } : {};
+  const farthest = Math.max(0.92, section.kind === 'shelf' && box.w ? (shelfWidth(section.trackIds.length) - 32) / box.w : 0);
+  const boxWidth = pages ? width - 37 : width;
+
   const setStickers = (next: Sticker[]) => roomDraft.updateSection(index, (s) => ({ ...s, stickers: next }));
   const change = (i: number, patch: Partial<Sticker>) => setStickers(stickers.map((s, n) => (n === i ? { ...s, ...patch } : s)));
   const palette = [...new Set([theme.highlight, theme.accent, theme.card, '#FFD23F', '#F7A6BF', '#7FCFA9', '#8FD3E8', '#FFFFFF'])];
@@ -153,16 +161,39 @@ function Stickers({
     const y = 0.06 + n * 0.08;
     setStickers([
       ...stickers,
-      { kind, color: palette[n % palette.length], x: 0.62 - n * 0.1, y, size: 56, rotate: n % 2 ? 10 : -10, ...tall, ...on(y, 56), ...(kind === 'burst' ? { label: 'no\nskips' } : {}) },
+      { kind, color: palette[n % palette.length], x: 0.62 - n * 0.1 + (shelf && box.w ? slid.current / box.w : 0), y, size: 56, rotate: n % 2 ? 10 : -10, ...tall, ...wide, ...on(y, 56), ...(kind === 'burst' ? { label: 'no\nskips' } : {}) },
     ]);
     setChosen(n);
   };
+
+  const loose = stickers.map((s, i) => {
+    const moved = noteMoved(s, notes);
+    return (
+      <DraggableSticker
+        key={i}
+        sticker={s}
+        moved={moved}
+        box={box}
+        selected={chosen === i}
+        onSelect={() => setChosen(i)}
+        onDragging={(d) => {
+          setHeld(d);
+          onDragging(d);
+        }}
+        onMove={(dx, dy) => {
+          const x = (s.x * (s.w ?? box.w) + moved.x + dx) / box.w;
+          const y = Math.max(-0.2, Math.min(0.95, (s.y * (s.h ?? box.h) + moved.y + dy) / box.h));
+          change(i, { x: Math.max(-0.12, Math.min(farthest, x)), y, ...tall, ...wide, ...on(y, s.size) });
+        }}
+      />
+    );
+  });
 
   return (
     <View>
       <Heading style={{ marginTop: 34 }}>stickers</Heading>
       <Txt variant="small" tone="soft" style={{ marginBottom: 10 }}>
-        Tap one to stick it on. Then hold it and drag it where you want it. Up to {MAX.stickers} per section.
+        Tap one to stick it on. Then hold it and drag it where you want it. Up to {MAX.stickers} per section.{shelf ? ' Slide the shelf to reach the rest of it.' : ''}
       </Txt>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
         {STICKER_KINDS.map((kind, i) => (
@@ -182,29 +213,21 @@ function Stickers({
       {/* the section as it'll look, with its stickers loose on top */}
       <View
         onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
-        style={[stickerBox, { width: pages ? width - 37 : width }]}
+        style={[stickerBox, { width: boxWidth }]}
       >
-        <View pointerEvents="none">
-          <SectionBody section={section} theme={theme} width={pages ? width - 32 : width} onNote={(id, at) => setNotes((n) => ({ ...n, [id]: at }))} />
+        <View pointerEvents={shelf ? 'auto' : 'none'}>
+          <SectionBody
+            section={section}
+            theme={theme}
+            width={pages ? width - 32 : width}
+            onNote={(id, at) => setNotes((n) => ({ ...n, [id]: at }))}
+            onShelf={{
+              stickers: <ShelfStickers width={boxWidth}>{loose}</ShelfStickers>,
+              scroll: { scrollEnabled: !held, onScroll: (e) => (slid.current = e.nativeEvent.contentOffset.x), scrollEventThrottle: 50 },
+            }}
+          />
         </View>
-        {stickers.map((s, i) => {
-          const moved = noteMoved(s, notes);
-          return (
-            <DraggableSticker
-              key={i}
-              sticker={s}
-              moved={moved}
-              box={box}
-              selected={chosen === i}
-              onSelect={() => setChosen(i)}
-              onDragging={onDragging}
-              onMove={(dx, dy) => {
-                const y = Math.max(-0.2, Math.min(0.95, (s.y * (s.h ?? box.h) + moved.y + dy) / box.h));
-                change(i, { x: Math.max(-0.12, Math.min(0.92, s.x + (moved.x + dx) / box.w)), y, ...tall, ...on(y, s.size) });
-              }}
-            />
-          );
-        })}
+        {shelf ? null : loose}
       </View>
 
       {current && chosen !== null ? (
