@@ -20,6 +20,8 @@ test('tells the languages of earshot’s countries apart', () => {
     ['da', ['den her sang er så god og jeg elsker den']],
     ['fi', ['tämä on niin hyvä biisi']],
     ['pl', ['to jest najlepsza piosenka']],
+    ['cs', ['tahle písnička je nejlepší', 'nemůžu to přestat poslouchat', 'moje láska']],
+    ['ro', ['piesa asta este foarte bună', 'nu mă pot opri din ascultat', 'ascult asta mereu']],
     ['other', ['この曲が大好き', 'أحب هذه الأغنية', 'यह गाना बहुत अच्छा है']],
   ];
   const wrong = said.flatMap(([lang, notes]) => notes.filter((n) => languageOf(n) !== lang).map((n) => `${n}: ${languageOf(n)}, not ${lang}`));

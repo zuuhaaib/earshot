@@ -9,7 +9,7 @@
 import { cities as GTA, REGION } from './areas';
 import { CITY_ALSO, WORLD } from './world';
 
-export type Country = 'CA' | 'US' | 'GB' | 'IE' | 'AU' | 'NZ' | 'SG' | 'AE' | 'DE' | 'FR' | 'ES' | 'PT' | 'AT' | 'NO' | 'PL' | 'IN' | 'PK' | 'PH' | 'NL' | 'SE' | 'DK' | 'FI' | 'MY' | 'BR' | 'CO' | 'MX' | 'IT';
+export type Country = 'CA' | 'US' | 'GB' | 'IE' | 'AU' | 'NZ' | 'SG' | 'AE' | 'DE' | 'FR' | 'ES' | 'PT' | 'AT' | 'NO' | 'PL' | 'IN' | 'PK' | 'PH' | 'NL' | 'SE' | 'DK' | 'FI' | 'MY' | 'BR' | 'CO' | 'MX' | 'IT' | 'BE' | 'CH' | 'CZ' | 'RO' | 'AR' | 'CL' | 'PE';
 export type Region = { name: string; abbr: string; country: Country };
 
 export const COUNTRIES: { code: Country; name: string }[] = [
@@ -128,8 +128,8 @@ const plain = (s: string) =>
   s
     .toLowerCase()
     .replace(/^m[eé]xico city$/, 'mexicocity') // before "city" goes: Mexico City isn't the state of México
-    .replace(/^(county|co\.|województwo)\s+/, '')
-    .replace(/\s+(region|emirate|city|city and county|county|voivodeship)$/, '')
+    .replace(/^(county|co\.|województwo|județul|(république et )?canton( of| de| du)?|kanton|cantone|provincia( de| del)?|región( de| del)?)\s+/, '')
+    .replace(/\s+(region|emirate|city|city and county|county|voivodeship|kraj|province)$/, '')
     .replace(/ø/g, 'o')
     .replace(/ł/g, 'l')
     .replace(/æ/g, 'ae')
@@ -166,7 +166,9 @@ export const cityName = (said: string, region: string) => {
  * city (Singapore) is that city even when the phone names none.
  */
 export function placeNames(p: { isoCountryCode?: string | null; region?: string | null; city?: string | null }) {
-  const region = findRegion(p.region, p.isoCountryCode);
+  const found = findRegion(p.region, p.isoCountryCode);
+  // the capital and the province around it are both "Buenos Aires"; the city by that name is only ever the capital
+  const region = found?.name === 'Buenos Aires' && plain(p.city ?? '') === 'buenosaires' ? findRegion('CABA', 'AR') : found;
   const only = region && regionsIn(region.country).length === 1 ? citiesIn(region.name)[0] : null;
   const said = only ?? p.city?.trim();
   return { region, city: said ? (region ? cityName(said, region.name) : said) : null };

@@ -37,10 +37,10 @@ describe('home cities', () => {
 
 describe('the rest of the world', () => {
   test('every country and its regions, with names unique across all of them (a name is the key on both sides)', () => {
-    const counts = ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK', 'PH', 'NL', 'SE', 'DK', 'FI', 'MY', 'BR', 'CO', 'MX', 'IT'].map((c) => regionsIn(c as never).length);
-    expect(counts).toEqual([4, 26, 8, 16, 1, 7, 16, 13, 19, 20, 9, 15, 16, 36, 7, 18, 12, 21, 5, 19, 16, 27, 33, 32, 20]);
+    const counts = ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK', 'PH', 'NL', 'SE', 'DK', 'FI', 'MY', 'BR', 'CO', 'MX', 'IT', 'BE', 'CH', 'CZ', 'RO', 'AR', 'CL', 'PE'].map((c) => regionsIn(c as never).length);
+    expect(counts).toEqual([4, 26, 8, 16, 1, 7, 16, 13, 19, 20, 9, 15, 16, 36, 7, 18, 12, 21, 5, 19, 16, 27, 33, 32, 20, 3, 26, 14, 42, 24, 16, 25]);
     expect(new Set(REGIONS.map((r) => r.name)).size).toBe(REGIONS.length);
-    for (const c of ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK', 'PH', 'NL', 'SE', 'DK', 'FI', 'MY', 'BR', 'CO', 'MX', 'IT'])
+    for (const c of ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK', 'PH', 'NL', 'SE', 'DK', 'FI', 'MY', 'BR', 'CO', 'MX', 'IT', 'BE', 'CH', 'CZ', 'RO', 'AR', 'CL', 'PE'])
       expect(new Set(regionsIn(c as never).map((r) => r.abbr)).size).toBe(regionsIn(c as never).length);
   });
 
@@ -96,6 +96,17 @@ describe('the rest of the world', () => {
     expect([at('Lombardy', 'IT'), at('Lombardia', 'IT'), at('RM', 'IT'), at('CO', 'IT'), at('CO', 'US'), at('Friuli Venezia Giulia', 'IT'), at('Aosta Valley', 'IT'), at('Trentino-Alto Adige/Südtirol', 'IT')]).toEqual([
       'Lombardia', 'Lombardia', 'Lazio', 'Lombardia', 'Colorado', 'Friuli-Venezia Giulia', "Valle d'Aosta", 'Trentino-Alto Adige',
     ]);
+    expect([at('Flanders', 'BE'), at('Antwerpen', 'BE'), at('Limburg', 'BE'), at('Limburg', 'NL'), at('Bruxelles-Capitale', 'BE'), at('Hainaut', 'BE')]).toEqual(['Vlaanderen', 'Vlaanderen', 'Vlaanderen', 'Limburg', 'Brussels', 'Wallonie']);
+    expect([at('Canton of Zurich', 'CH'), at('Kanton Bern', 'CH'), at('Canton de Vaud', 'CH'), at('Geneva', 'CH'), at('Grisons', 'CH'), at('Basel-City', 'CH'), at('BE', 'CH')]).toEqual(['Zürich', 'Bern', 'Vaud', 'Genève', 'Graubünden', 'Basel-Stadt', 'Bern']);
+    expect([at('Prague', 'CZ'), at('Hlavní město Praha', 'CZ'), at('South Moravian Region', 'CZ'), at('Jihomoravský', 'CZ'), at('Kraj Vysočina', 'CZ'), at('Plzeň Region', 'CZ')]).toEqual(['Praha', 'Praha', 'Jihomoravský kraj', 'Jihomoravský kraj', 'Vysočina', 'Plzeňský kraj']);
+    expect([at('Cluj County', 'RO'), at('Județul Iași', 'RO'), at('Bucharest', 'RO'), at('Timis', 'RO'), at('Timiş', 'RO')]).toEqual(['Cluj', 'Iași', 'București', 'Timiș', 'Timiș']);
+    expect([at('Córdoba', 'AR'), at('Cordoba', 'CO'), at('La Rioja', 'AR'), at('La Rioja', 'ES'), at('Provincia de Buenos Aires', 'AR'), at('Buenos Aires Province', 'AR'), at('CABA', 'AR'), at('Ciudad Autónoma de Buenos Aires', 'AR')]).toEqual([
+      'Córdoba (Argentina)', 'Córdoba', 'La Rioja (Argentina)', 'La Rioja', 'Buenos Aires', 'Buenos Aires', 'Ciudad de Buenos Aires', 'Ciudad de Buenos Aires',
+    ]);
+    expect([at('Santiago Metropolitan Region', 'CL'), at('Región Metropolitana de Santiago', 'CL'), at('Región de Valparaíso', 'CL'), at('Región del Biobío', 'CL'), at("O'Higgins Region", 'CL'), at('Región de La Araucanía', 'CL')]).toEqual([
+      'Región Metropolitana', 'Región Metropolitana', 'Valparaíso', 'Biobío', "O'Higgins", 'La Araucanía',
+    ]);
+    expect([at('Amazonas', 'PE'), at('Lima Province', 'PE'), at('Provincia de Lima', 'PE'), at('Cuzco', 'PE'), at('Región de Murcia', 'ES')]).toEqual(['Amazonas (Perú)', 'Lima', 'Lima', 'Cusco', 'Región de Murcia']);
     expect([at('دبي', 'AE'), at('Abu Zaby', 'AE'), at('Dubai Emirate', 'AE')]).toEqual(['Dubai', 'Abu Dhabi', 'Dubai']);
   });
 
@@ -117,6 +128,17 @@ describe('the rest of the world', () => {
     ]);
     expect(searchPlaces('milan')[0]).toMatchObject({ country: 'IT', name: 'Milano' });
     expect(searchPlaces('italy')[0]).toMatchObject({ kind: 'country', name: 'Italy' });
+    expect([cityName('Antwerp', 'Vlaanderen'), cityName('Ixelles', 'Brussels'), cityName('Elsene', 'Brussels'), cityName('Geneva', 'Genève'), cityName('Geneva', 'New York'), cityName('Biel/Bienne', 'Bern'), cityName('Praha 5', 'Praha'), cityName('Pilsen', 'Plzeňský kraj'), cityName('Sector 3', 'București'), cityName('Bucharest', 'București'), cityName('Santiago de Chile', 'Región Metropolitana'), cityName('Cuzco', 'Cusco')]).toEqual([
+      'Antwerpen', 'Brussels', 'Brussels', 'Genève', 'Geneva', 'Biel', 'Praha', 'Plzeň', 'București', 'București', 'Santiago', 'Cusco',
+    ]);
+    // Buenos Aires is a city and the province around it
+    const ba = (region: string, city: string) => placeNames({ isoCountryCode: 'AR', region, city });
+    expect([ba('Buenos Aires', 'Buenos Aires'), ba('CABA', 'Ciudad Autónoma de Buenos Aires'), ba('Buenos Aires', 'La Plata')].map((p) => `${p.city}, ${p.region?.name}`)).toEqual([
+      'Buenos Aires, Ciudad de Buenos Aires', 'Buenos Aires, Ciudad de Buenos Aires', 'La Plata, Buenos Aires',
+    ]);
+    expect([searchPlaces('buenos')[0], searchPlaces('prague')[0], searchPlaces('geneva')[0], searchPlaces('czech')[0], searchPlaces('peru')[0]]).toEqual([
+      expect.objectContaining({ kind: 'city', name: 'Buenos Aires' }), expect.objectContaining({ name: 'Praha' }), expect.objectContaining({ name: 'Genève' }), expect.objectContaining({ kind: 'country', name: 'Czechia' }), expect.objectContaining({ kind: 'country', name: 'Peru' }),
+    ]);
     expect([cityName('Frankfurt', 'Hessen'), cityName('Frankfurt', 'Brandenburg')]).toEqual(['Frankfurt am Main', 'Frankfurt']);
     expect(placeNames({ isoCountryCode: 'SG', region: null, city: null })).toEqual({ region: expect.objectContaining({ name: 'Singapore' }), city: 'Singapore' });
     expect(placeNames({ isoCountryCode: 'DE', region: 'Bavaria', city: 'Munich' }).city).toBe('München');

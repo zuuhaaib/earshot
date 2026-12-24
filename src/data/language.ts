@@ -36,6 +36,12 @@ const COMMON: Record<string, Set<string>> = {
   fi: words(
     'ja on ei se että tämä tää minä mä sinä sä hän me he mun sun minun joka kun niin kuin mutta vain myös aina koskaan tänään yö elämä rakkaus biisi kappale musiikki kuunnella hyvä paras oli olen ole nyt mitä',
   ),
+  cs: words(
+    'je to se si že a na v s z k ale tak už když jsem jsi jsou jako co kdo která který které tahle tenhle tato tuhle ta ten tu mě mi mně moje můj moji není jen taky také pro při od po by bych nikdy vždy vždycky pořád dnes večer noc život láska písnička písničku píseň skladba hudba poslouchat poslouchám nejlepší dobrá dobrý krásná krásný moc nemůžu přestat album roku',
+  ),
+  ro: words(
+    'și si de la în din pe cu un o este e sunt nu mă ma îmi imi mi te ce că ca să sa mai foarte asta această aceasta acest cea cel cele care când cand cum pentru dar tot toate mereu niciodată azi seara noapte viața viata iubire dragoste piesa piesă melodia melodie muzica muzică ascult ascultat bună buna bun frumoasă frumoasa pot opresc',
+  ),
   pl: words(
     'i w na z do to jest nie się sie że ze co jak ale tak tylko już juz ten ta te mój moja moje twój ja ty on ona my dla od po za przez zawsze nigdy dziś dzis noc życie zycie miłość milosc piosenka muzyka słuchać slucham dobra dobry najlepsza najlepszy bardzo mi mnie',
   ),
@@ -46,6 +52,8 @@ const TELLS: [string, RegExp][] = [
   ['pt', /[ãõ]/],
   ['de', /ß/],
   ['pl', /[ąęłśżźń]/],
+  ['cs', /[ěřů]/],
+  ['ro', /[ășțşţ]/],
 ];
 
 /** Undefined when there's nothing to go on: emojis, a song's name, a couple of words, or an even split. */
