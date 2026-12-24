@@ -548,10 +548,10 @@ describe('rooms', () => {
     expect(await recent()).toMatchObject({ visibility: 'shown', trackIds: ['alvvays-archie', 'sidhu-295'] });
 
     const room = (await api.getRoom(me.id))!.room;
-    await api.saveRoom({ ...room, sections: room.sections.map((s) => (s.kind === 'recent' ? { ...s, visibility: 'hidden' as const } : s)) });
+    await api.saveRoom({ ...room, sections: room.sections.map((s) => (s.kind === 'recent' ? { ...s, visibility: 'hidden' as const, count: 3 as const } : s)) });
     expect(await recent()).toMatchObject({ visibility: 'hidden', trackIds: [] });
     await api.signIn('maren');
-    expect((await api.getRoom(me.id))!.room.sections.find((s) => s.kind === 'recent')).toMatchObject({ trackIds: [] });
+    expect((await api.getRoom(me.id))!.room.sections.find((s) => s.kind === 'recent')).toMatchObject({ trackIds: [], count: 3 });
   });
 
   it('lets visitors sign the guestbook once, and the owner tear a page out', async () => {

@@ -581,20 +581,39 @@ export default function EditSection() {
                   {(['shown', 'hidden'] as const).map((v) => {
                     const on = section.visibility === v;
                     return (
-                      <Pressable
-                        key={v}
-                        onPress={() => set((s) => (s.kind === 'recent' ? { ...s, visibility: v } : s))}
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected: on }}
-                        style={{ borderWidth: on ? 3 : 2, borderColor: inks.ink, backgroundColor: on ? inks.highlight : inks.card, borderRadius: 3, padding: 12 }}
-                      >
-                        <Txt variant="titleSm">{v === 'shown' ? 'Show it' : 'Keep it hidden'}</Txt>
-                        <Txt variant="small" tone="soft">
-                          {v === 'shown'
-                            ? 'Visitors see the last few things you played.'
-                            : 'Visitors see a “Private” stamp and nothing else. The songs aren’t sent to them at all.'}
-                        </Txt>
-                      </Pressable>
+                      <React.Fragment key={v}>
+                        <Pressable
+                          onPress={() => set((s) => (s.kind === 'recent' ? { ...s, visibility: v } : s))}
+                          accessibilityRole="radio"
+                          accessibilityState={{ selected: on }}
+                          style={{ borderWidth: on ? 3 : 2, borderColor: inks.ink, backgroundColor: on ? inks.highlight : inks.card, borderRadius: 3, padding: 12 }}
+                        >
+                          <Txt variant="titleSm">{v === 'shown' ? 'Show it' : 'Keep it hidden'}</Txt>
+                          <Txt variant="small" tone="soft">
+                            {v === 'shown'
+                              ? 'Visitors see the last few things you played.'
+                              : 'Visitors see a “Private” stamp and nothing else. The songs aren’t sent to them at all.'}
+                          </Txt>
+                        </Pressable>
+                        {v === 'shown' && on ? (
+                          <View style={{ flexDirection: 'row', gap: 10 }}>
+                            {([3, 6] as const).map((n) => {
+                              const picked = (section.count ?? 6) === n;
+                              return (
+                                <Pressable
+                                  key={n}
+                                  onPress={() => set((s) => (s.kind === 'recent' ? { ...s, count: n === 3 ? n : undefined } : s))}
+                                  accessibilityRole="radio"
+                                  accessibilityState={{ selected: picked }}
+                                  style={{ flex: 1, borderWidth: picked ? 3 : 2, borderColor: inks.ink, backgroundColor: picked ? inks.highlight : inks.card, borderRadius: 3, padding: 12 }}
+                                >
+                                  <Txt variant="titleSm">{`${n} songs`}</Txt>
+                                </Pressable>
+                              );
+                            })}
+                          </View>
+                        ) : null}
+                      </React.Fragment>
                     );
                   })}
                   <Txt variant="small" tone="soft">

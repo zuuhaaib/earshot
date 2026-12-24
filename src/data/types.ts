@@ -269,6 +269,8 @@ export type RoomSection =
       title: string;
       /** shown: listed. hidden: the section stays but says it's private. (Off entirely = no section.) */
       visibility: 'shown' | 'hidden';
+      /** How many songs to list. Left out: all six. */
+      count?: 3;
       trackIds: string[];
       stickers?: Sticker[];
     };

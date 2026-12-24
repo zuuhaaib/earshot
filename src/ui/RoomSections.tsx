@@ -361,7 +361,7 @@ function Recent({ section }: SectionProps<'recent'>) {
       </View>
     );
   }
-  const list = section.trackIds.map((id) => tracks[id]).filter(Boolean);
+  const list = section.trackIds.map((id) => tracks[id]).filter(Boolean).slice(0, section.count);
   return (
     <View>
       {list.map((t, i) => (
