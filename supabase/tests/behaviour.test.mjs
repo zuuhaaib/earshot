@@ -691,3 +691,36 @@ describe('moving the residents out (remove-residents.sql)', () => {
     assert.deepEqual((await api.rpc('get_inbox')).waiting, [], 'no resident turns up to send a song');
   });
 });
+
+test('the city charts and the map are worked out once a minute and shared; posts are always fresh', async () => {
+  const api = await freshDb({ seed: false });
+  const put = async (handle) => {
+    const id = await api.signUp({ handle });
+    await api.rpc('set_area', { p_area: 'to-annex', p_source: 'gps' });
+    await api.rpc('set_sharing', { p_on: true });
+    await api.rpc('post_to_city', { p_track: track('shared'), p_note: `from ${handle}` });
+    await api.rpc('set_now_playing', { p_track: track('shared'), p_note: null });
+    return id;
+  };
+  const look = async () => {
+    const feed = await api.rpc('get_city_feed', { p_scope: 'Toronto' });
+    return [feed.posts.length, feed.crowd[0]?.people ?? 0, (await api.rpc('get_city_map'))[0]?.onAir ?? 0];
+  };
+  const ana = await put('ana');
+  await put('ben');
+  assert.deepEqual(await look(), [2, 2, 2]);
+  await put('cal');
+  assert.deepEqual(await look(), [3, 2, 2], 'the new post is there; the counts are up to a minute old');
+  await api.as(ana);
+  assert.deepEqual(await look(), [3, 2, 2], 'the same answer for someone else');
+  assert.equal((await api.rpc('get_city_feed', { p_scope: 'GTA' })).crowd[0].people, 3, 'each board has its own');
+  await api.clock.advance(61_000);
+  assert.deepEqual(await look(), [3, 3, 3]);
+  await api.clock.advance(61 * MIN);
+  await api.rpc('get_city_map');
+  assert.deepEqual((await api.db.query('select key from app.shared')).rows, [{ key: 'map' }], 'boards nobody opens are cleared out');
+  await api.db.exec('begin read only');
+  await api.db.exec(`select set_config('test.now', '${api.clock.now + 5 * MIN}', true)`);
+  assert.ok((await api.rpc('get_city_feed', { p_scope: 'GTA' })).crowd, 'still answers where nothing can be saved');
+  await api.db.exec('rollback');
+});

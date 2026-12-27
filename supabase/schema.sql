@@ -135,6 +135,7 @@ create table if not exists app.plays (
 );
 create index if not exists plays_by_area on app.plays (area_id, started_at);
 create index if not exists plays_by_user on app.plays (user_id, started_at);
+create index if not exists plays_by_time on app.plays (started_at);
 -- Whether you were on air when you put it on. Rooms only show those, so going off air keeps your listening yours.
 do $$
 begin
@@ -263,6 +264,7 @@ create table if not exists app.posts (
 );
 create index if not exists posts_by_city on app.posts (city, created_at);
 create index if not exists posts_by_user on app.posts (user_id, created_at);
+create index if not exists posts_by_time on app.posts (created_at desc, id desc);
 
 -- Likes on city posts. Taking one back keeps the row (liked = false), so liking again can't buzz the author twice.
 create table if not exists app.post_likes (
@@ -1118,13 +1120,40 @@ begin
   return result;
 end $$;
 
+-- ---- worked out once a minute, shared by everyone ----------------------------
+-- The city charts and the map are the same whoever asks, so whoever asks first works them out and the rest get that
+-- answer for a minute. Never put anything here that depends on who's asking.
+create unlogged table if not exists app.shared (key text primary key, value jsonb not null, made_at bigint not null);
+alter table app.shared enable row level security;
+
+-- Null means: work it out yourself, then keep it with app.shared_put.
+create or replace function app.shared_get(p_key text) returns jsonb
+language plpgsql set search_path = '' as $$
+declare s app.shared; at bigint := app.now_ms();
+begin
+  select * into s from app.shared where key = p_key;
+  if s.made_at > at - 60000 then return s.value; end if;
+  -- it's old: one request works out the new one, and anyone asking meanwhile gets the old one rather than joining in
+  if not pg_try_advisory_xact_lock(hashtextextended('shared:' || p_key, 0)) and s.made_at > at - 600000 then return s.value; end if;
+  return null;
+end $$;
+
+create or replace function app.shared_put(p_key text, p_value jsonb) returns void
+language plpgsql set search_path = '' as $$
+declare at bigint := app.now_ms();
+begin
+  if current_setting('transaction_read_only') = 'on' then return; end if;
+  insert into app.shared (key, value, made_at) values (p_key, p_value, at)
+    on conflict (key) do update set value = excluded.value, made_at = excluded.made_at;
+  delete from app.shared where key in (select o.key from app.shared o where o.made_at < at - 3600000 for update skip locked);
+end $$;
+
 -- The city map: per area, how many are on air now and its number one song this week. Counts and songs
 -- only, never who; an area shows people only with 2+ on air, and a song only once 2+ people played it.
-create or replace function public.get_city_map() returns jsonb
-language plpgsql stable security definer set search_path = '' as $$
+create or replace function app.city_map() returns jsonb
+language plpgsql stable set search_path = '' as $$
 declare at bigint := app.now_ms(); result jsonb;
 begin
-  perform app.need_me();
   with live as (
     select pl.area_id, count(distinct pl.user_id)::int as n
     from app.plays pl join app.profiles u on u.id = pl.user_id
@@ -1143,6 +1172,19 @@ begin
       'top', case when w.track_id is null then null else jsonb_build_object('track', app.track_json(t), 'people', w.people) end)), '[]'::jsonb)
   into result
   from live l full join week w on w.area_id = l.area_id left join app.tracks t on t.id = w.track_id;
+  return result;
+end $$;
+
+create or replace function public.get_city_map() returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare result jsonb;
+begin
+  perform app.need_me();
+  result := app.shared_get('map');
+  if result is null then
+    result := app.city_map();
+    perform app.shared_put('map', result);
+  end if;
   return result;
 end $$;
 
@@ -1796,26 +1838,11 @@ end $$;
 -- city
 -- ---------------------------------------------------------------------------
 
-create or replace function public.get_city_feed(p_scope text) returns jsonb
-language plpgsql stable security definer set search_path = '' as $$
-declare v text := app.me(); at bigint := app.now_ms(); posts jsonb; trending jsonb; crowd jsonb;
+-- The two city charts. The same for everyone, so they're shared: don't leave anyone's blocked people out here.
+create or replace function app.city_charts(p_scope text) returns jsonb
+language plpgsql stable set search_path = '' as $$
+declare at bigint := app.now_ms(); trending jsonb; crowd jsonb;
 begin
-  if v is null then return jsonb_build_object('scope', p_scope, 'posts', '[]'::jsonb, 'trending', '[]'::jsonb, 'crowd', '[]'::jsonb); end if;
-
-  select coalesce(jsonb_agg(
-      jsonb_build_object(
-        'id', x.id::text, 'person', app.person_json(u), 'track', app.track_json(t), 'note', x.note, 'city', x.city,
-        'postedAt', x.created_at, 'saved', exists (select 1 from app.saves s where s.user_id = v and s.track_id = t.id),
-        'link', app.link_json(v, x.user_id), 'mine', x.user_id = v,
-        'likes', (select count(*) from app.post_likes l where l.post_id = x.id and l.liked),
-        'liked', exists (select 1 from app.post_likes l where l.post_id = x.id and l.user_id = v and l.liked),
-        'comments', (select count(*) from app.bracket_talk c where c.post_id = x.id and not app.blocked(v, c.user_id)))
-      order by x.created_at desc, x.id desc), '[]'::jsonb)
-  into posts
-  from (select * from app.posts p where app.in_scope(p.city, p_scope) and p.created_at <= at and not app.blocked(v, p.user_id) order by p.created_at desc, p.id desc limit 80) x
-  join app.profiles u on u.id = x.user_id
-  join app.tracks t on t.id = x.track_id;
-
   -- Who's getting attention: a post counts for three plays. Last seven days, this scope only.
   select coalesce(jsonb_agg(
       jsonb_build_object('artist', h.artist, 'posts', h.posts, 'plays', h.plays, 'artworkUrl', h.artwork_url)
@@ -1855,7 +1882,35 @@ begin
     group by a.artist having count(distinct a.user_id) >= 2 order by people desc, a.artist limit 6
   ) h;
 
-  return jsonb_build_object('scope', p_scope, 'posts', posts, 'trending', trending, 'crowd', crowd);
+  return jsonb_build_object('trending', trending, 'crowd', crowd);
+end $$;
+
+create or replace function public.get_city_feed(p_scope text) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare v text := app.me(); at bigint := app.now_ms(); posts jsonb; charts jsonb; k text := 'city:' || md5(coalesce(p_scope, ''));
+begin
+  if v is null then return jsonb_build_object('scope', p_scope, 'posts', '[]'::jsonb, 'trending', '[]'::jsonb, 'crowd', '[]'::jsonb); end if;
+
+  select coalesce(jsonb_agg(
+      jsonb_build_object(
+        'id', x.id::text, 'person', app.person_json(u), 'track', app.track_json(t), 'note', x.note, 'city', x.city,
+        'postedAt', x.created_at, 'saved', exists (select 1 from app.saves s where s.user_id = v and s.track_id = t.id),
+        'link', app.link_json(v, x.user_id), 'mine', x.user_id = v,
+        'likes', (select count(*) from app.post_likes l where l.post_id = x.id and l.liked),
+        'liked', exists (select 1 from app.post_likes l where l.post_id = x.id and l.user_id = v and l.liked),
+        'comments', (select count(*) from app.bracket_talk c where c.post_id = x.id and not app.blocked(v, c.user_id)))
+      order by x.created_at desc, x.id desc), '[]'::jsonb)
+  into posts
+  from (select * from app.posts p where app.in_scope(p.city, p_scope) and p.created_at <= at and not app.blocked(v, p.user_id) order by p.created_at desc, p.id desc limit 80) x
+  join app.profiles u on u.id = x.user_id
+  join app.tracks t on t.id = x.track_id;
+
+  charts := app.shared_get(k);
+  if charts is null then
+    charts := app.city_charts(p_scope);
+    perform app.shared_put(k, charts);
+  end if;
+  return jsonb_build_object('scope', p_scope, 'posts', posts) || charts;
 end $$;
 
 create or replace function public.post_to_city(p_track jsonb, p_note text) returns text
