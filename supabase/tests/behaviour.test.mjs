@@ -714,6 +714,9 @@ test('the city charts and the map are worked out once a minute and shared; posts
   await api.as(ana);
   assert.deepEqual(await look(), [3, 2, 2], 'the same answer for someone else');
   assert.equal((await api.rpc('get_city_feed', { p_scope: 'GTA' })).crowd[0].people, 3, 'each board has its own');
+  const { posts } = await api.rpc('get_city_feed', { p_scope: 'GTA' });
+  assert.deepEqual(await api.rpc('get_city_feed', { p_scope: 'GTA', p_newest: 2 }), { scope: 'GTA', posts: posts.slice(0, 2), trending: [], crowd: [] }, 'just the newest');
+  assert.equal((await api.rpc('get_city_feed', { p_scope: 'GTA', p_newest: 500 })).posts.length, 3);
   await api.clock.advance(61_000);
   assert.deepEqual(await look(), [3, 3, 3]);
   await api.clock.advance(61 * MIN);

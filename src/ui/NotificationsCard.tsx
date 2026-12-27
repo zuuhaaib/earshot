@@ -39,9 +39,7 @@ export function NotificationsCard() {
         setPhone(allowed ? 'on' : 'off');
         if (!allowed) return slip('Notifications are off for earshot. You can turn them on in your phone’s settings.');
       }
-      for (const { kind } of KINDS) {
-        if (what === kind || (what === 'all' && session.notify[kind] !== on)) await api.setNotify(kind, on);
-      }
+      await api.setNotify(what, on);
       Haptics.selectionAsync().catch(() => {});
     } catch {
       slip('That didn’t save. Try again.');

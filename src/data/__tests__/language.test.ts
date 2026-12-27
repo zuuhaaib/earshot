@@ -1,6 +1,6 @@
 import { Settings } from 'react-native';
 import { seedPosts } from '@/seed/posts';
-import { languageOf, phoneLanguage, readable } from '../language';
+import { enoughToRead, languageOf, phoneLanguage, readable } from '../language';
 
 jest.mock('react-native/Libraries/Settings/NativeSettingsManager', () => ({
   __esModule: true,
@@ -51,4 +51,23 @@ test('goes by the phone’s language, not the app’s', () => {
     throw new Error('not there');
   });
   expect(phoneLanguage()).toBe('en');
+});
+
+test('asks for the whole board only when the newest few aren’t enough, and shows the same three either way', async () => {
+  const post = (note: string, mine = false) => ({ note, mine });
+  const pt = () => post('essa música é boa demais');
+  const en = () => post('this song is so good');
+  const asked: (number | undefined)[] = [];
+  const from = (posts: ReturnType<typeof post>[]) => async (newest?: number) => (asked.push(newest), { posts: posts.slice(0, newest) });
+  const shown = async (board: ReturnType<typeof post>[]) => readable((await enoughToRead(from(board))).posts.filter((p) => !p.mine), 3);
+
+  const english = Array.from({ length: 80 }, (_, i) => (i % 5 ? pt() : en()));
+  expect(await shown(english)).toEqual([english[0], english[5], english[10]]);
+  expect(await shown([en(), pt()])).toHaveLength(1); // that's all there is
+  expect(asked).toEqual([20, 20]);
+
+  const portuguese = [post('this song is so good', true), ...Array.from({ length: 30 }, pt), en(), en(), en()];
+  expect(await shown(portuguese)).toEqual(portuguese.slice(-3));
+  await shown(portuguese);
+  expect(asked).toEqual([20, 20, 20, undefined, undefined]); // and doesn't try the few again
 });

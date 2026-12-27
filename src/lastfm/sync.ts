@@ -83,9 +83,10 @@ export async function checkLastfm(api: EarshotApi, userId: string): Promise<void
   };
   try {
     const playing = await nowPlaying(name);
-    const session = await api.getSession();
-    if (session.me?.id !== userId) return; // the account changed while we were asking
-    const oursIsOn = !!ourTrackId && session.nowPlaying?.track.id === ourTrackId;
+    // The same song as last time, or still nothing with none of ours to take off: nothing to do, so don't ask the server
+    const session = (playing ? playing.key === lastActedOn : !ourTrackId) ? null : await api.getSession();
+    if (session && session.me?.id !== userId) return; // the account changed while we were asking
+    const oursIsOn = !!ourTrackId && session?.nowPlaying?.track.id === ourTrackId;
     const action = decide({ playing: playing ? { spotifyId: playing.key, title: playing.title, artist: playing.artist, album: playing.album, year: null, artworkUrl: playing.artworkUrl } : null, lastActedOn, oursIsOn });
 
     let heard = playing ? `${playing.title} · ${playing.artist}` : null;
@@ -103,10 +104,9 @@ export async function checkLastfm(api: EarshotApi, userId: string): Promise<void
     } else if (action.do === 'clear') {
       if (!(await stillLinked())) return;
       await api.setNowPlaying(null);
-      ourTrackId = null;
     }
     if (state.name !== name) return; // unlinked or switched while we were asking
-    if (!playing) lastActedOn = null;
+    if (!playing) lastActedOn = ourTrackId = null; // ours is off by now, whoever took it off
     set({ problem: null, heard, checkedAt: Date.now(), standingBy: false });
   } catch (e) {
     if (state.name === name) set({ problem: lastfmWords(e), checkedAt: Date.now(), standingBy: false });

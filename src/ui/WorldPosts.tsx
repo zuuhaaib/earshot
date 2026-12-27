@@ -7,7 +7,7 @@ import React from 'react';
 import { View } from 'react-native';
 import { router } from 'expo-router';
 import { useLive } from '@/data';
-import { readable } from '@/data/language';
+import { enoughToRead, readable } from '@/data/language';
 import { ago } from '@/data/ago';
 import { EVERYWHERE } from '@/data/places';
 import { PostCard } from '@/ui/PostCard';
@@ -16,7 +16,7 @@ import { Heading, PosterButton } from '@/ui/print';
 const openArtist = (name: string) => router.push({ pathname: '/artist/[name]', params: { name, scope: EVERYWHERE } });
 
 export function WorldPosts() {
-  const { data } = useLive((a) => a.getCityFeed(EVERYWHERE), ['city', 'inbox']);
+  const { data } = useLive((a) => enoughToRead((newest) => a.getCityFeed(EVERYWHERE, newest)), ['city', 'inbox']);
   const board = data?.posts ?? [];
   const posts = readable(board.filter((p) => !p.mine), 3);
   if (!posts.length) return null;

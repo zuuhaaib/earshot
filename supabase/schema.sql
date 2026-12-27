@@ -931,6 +931,9 @@ begin
   elsif p_kind = 'likes' then update app.profiles set notify_likes = on_ where id = v;
   elsif p_kind = 'friends' then update app.profiles set notify_friends = on_ where id = v;
   elsif p_kind = 'jams' then update app.profiles set notify_jams = on_ where id = v;
+  elsif p_kind = 'all' then
+    update app.profiles set notify_songs = on_, notify_messages = on_, notify_guestbook = on_, notify_brackets = on_,
+      notify_likes = on_, notify_friends = on_, notify_jams = on_ where id = v;
   else raise exception 'bad-kind';
   end if;
 end $$;
@@ -1924,7 +1927,9 @@ begin
   return jsonb_build_object('trending', trending, 'crowd', crowd);
 end $$;
 
-create or replace function public.get_city_feed(p_scope text) returns jsonb
+-- With p_newest, only that many posts and no charts: enough for the few the Nearby tab shows.
+drop function if exists public.get_city_feed(text);
+create or replace function public.get_city_feed(p_scope text, p_newest integer default null) returns jsonb
 language plpgsql volatile security definer set search_path = '' as $$
 declare v text := app.me(); at bigint := app.now_ms(); posts jsonb; charts jsonb; k text := 'city:' || md5(coalesce(p_scope, ''));
 begin
@@ -1940,9 +1945,11 @@ begin
         'comments', (select count(*) from app.bracket_talk c where c.post_id = x.id and not app.blocked(v, c.user_id)))
       order by x.created_at desc, x.id desc), '[]'::jsonb)
   into posts
-  from (select * from app.posts p where app.in_scope(p.city, p_scope) and p.created_at <= at and not app.blocked(v, p.user_id) order by p.created_at desc, p.id desc limit 80) x
+  from (select * from app.posts p where app.in_scope(p.city, p_scope) and p.created_at <= at and not app.blocked(v, p.user_id) order by p.created_at desc, p.id desc limit least(p_newest, 80)) x
   join app.profiles u on u.id = x.user_id
   join app.tracks t on t.id = x.track_id;
+
+  if p_newest is not null then return jsonb_build_object('scope', p_scope, 'posts', posts, 'trending', '[]'::jsonb, 'crowd', '[]'::jsonb); end if;
 
   charts := app.shared_get(k);
   if charts is null then

@@ -200,6 +200,16 @@ describe('guestbook notifications and notification settings', () => {
     await api.rpc('set_notify', { p_kind: 'songs', p_on: false });
     assert.deepEqual((await api.rpc('get_session')).notify, { songs: false, messages: true, guestbook: false, brackets: true, likes: true, friends: true, jams: true });
     assert.equal(await api.fails('set_notify', { p_kind: 'everything', p_on: false }), 'bad-kind');
+    const all = (on) => ({ songs: on, messages: on, guestbook: on, brackets: on, likes: on, friends: on, jams: on });
+    const before = (await api.rpc('get_session')).notify;
+    for (const on of [true, false]) {
+      await api.rpc('set_notify', { p_kind: 'all', p_on: on });
+      assert.deepEqual((await api.rpc('get_session')).notify, all(on), 'the master switch');
+    }
+    await api.as(ben);
+    assert.deepEqual((await api.rpc('get_session')).notify, all(true), 'nobody else’s');
+    await api.as(anna);
+    for (const [kind, on] of Object.entries(before)) await api.rpc('set_notify', { p_kind: kind, p_on: on });
 
     await api.as(ben);
     await api.rpc('sign_guestbook', { p_person: anna, p_track: track('t1'), p_why: 'hi' });

@@ -89,3 +89,18 @@ export function readable<T extends { note: string }>(posts: T[], count: number, 
   const picked = new Set([...own, ...posts.filter((p) => langs.get(p) === 'en')].slice(0, count));
   return posts.filter((p) => picked.has(p));
 }
+
+const FEW = 20;
+let fewIsEnough = true; // until it isn't, so a phone that needs the whole board doesn't ask twice every time
+
+/** The newest few posts, or the whole board when those haven't got three in this phone's language (and one after, to carry on from). */
+export async function enoughToRead<T extends { posts: { note: string; mine: boolean }[] }>(get: (newest?: number) => Promise<T>): Promise<T> {
+  if (fewIsEnough) {
+    const few = await get(FEW);
+    const mine = phoneLanguage();
+    const own = few.posts.slice(0, -1).filter((p) => !p.mine && [undefined, mine].includes(languageOf(p.note)));
+    if (few.posts.length < FEW || own.length >= 3) return few;
+    fewIsEnough = false;
+  }
+  return get();
+}

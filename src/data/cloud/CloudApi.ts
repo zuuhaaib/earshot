@@ -307,7 +307,7 @@ export class CloudApi implements EarshotApi {
   setSongMatches(on: boolean) {
     return this.write<void>('set_song_matches', { p_on: on }, 'session');
   }
-  setNotify(kind: NotifyKind, on: boolean) {
+  setNotify(kind: NotifyKind | 'all', on: boolean) {
     return this.write<void>('set_notify', { p_kind: kind, p_on: on }, 'session');
   }
   getMyInvites() {
@@ -527,8 +527,8 @@ export class CloudApi implements EarshotApi {
 
   // ---- city ---------------------------------------------------------------
 
-  getCityFeed(scope: string) {
-    return this.read<CityFeed>('get_city_feed', { p_scope: scope });
+  getCityFeed(scope: string, newest?: number) {
+    return this.read<CityFeed>('get_city_feed', newest ? { p_scope: scope, p_newest: newest } : { p_scope: scope });
   }
   postToCity(track: Track, note: string) {
     return this.write<string>('post_to_city', { p_track: track, p_note: note }, 'city');

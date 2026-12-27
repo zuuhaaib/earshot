@@ -116,8 +116,8 @@ export interface EarshotApi {
   setSharing(on: boolean): Promise<void>;
   /** Turn "songs that found each other" notifications on or off. Only the backend can send them. */
   setSongMatches(on: boolean): Promise<void>;
-  /** Turn one kind of notification on or off. Only the backend sends notifications. */
-  setNotify(kind: NotifyKind, on: boolean): Promise<void>;
+  /** Turn one kind of notification on or off, or all of them. Only the backend sends notifications. */
+  setNotify(kind: NotifyKind | 'all', on: boolean): Promise<void>;
   /** Your three invite codes (backend only, members only). */
   getMyInvites(): Promise<Invite[]>;
   /** Use an invite code. */
@@ -213,8 +213,9 @@ export interface EarshotApi {
    * A home area's feed: what people who live there have posted, newest first,
    * and which artists it's paying attention to. `scope` is a city name, or
    * 'GTA' for every city in the region rolled together. Browsable from anywhere.
+   * With `newest`, only that many posts and no charts.
    */
-  getCityFeed(scope: string): Promise<CityFeed>;
+  getCityFeed(scope: string, newest?: number): Promise<CityFeed>;
   /** Post a song to your home city, with why. Separate from sharing nearby. Resolves to the post's id. */
   postToCity(track: Track, note: string): Promise<string>;
   /** Take down one of your own posts. */
