@@ -2,11 +2,11 @@
  * Where's home: your location in one tap, a search, or a country, then a state, province or region, then a city.
  * Used at sign-up and when moving home from the City tab.
  */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { locateHome } from '@/data/locate';
-import { citiesIn, COUNTRIES, homeKey, REGIONS, regionOf, regionsIn, regionWord, searchPlaces, type Country, type PlaceHit } from '@/data/places';
+import { citiesIn, COUNTRIES, homeKey, preparePlaces, REGIONS, regionOf, regionsIn, regionWord, searchPlaces, type Country, type PlaceHit } from '@/data/places';
 import { colors } from '@/theme';
 import { Field } from './Field';
 import { PosterButton, Stamp, Txt } from './print';
@@ -58,6 +58,7 @@ export function HomePicker({ home, onChange, lockCountry }: { home: string | nul
   const [locating, setLocating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
+  useEffect(() => void preparePlaces(), []); // ready before the first letter
   const hits = searchPlaces(typed, lockCountry && start ? start.country : null);
   const countryName = (c: Country) => COUNTRIES.find((x) => x.code === c)?.name ?? c;
 

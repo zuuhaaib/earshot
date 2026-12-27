@@ -8,6 +8,8 @@ type ItunesSong = {
   collectionName?: string;
   /** The album's artist, when it isn't the song's (features, compilations). */
   collectionArtistName?: string;
+  trackExplicitness?: string;
+  collectionExplicitness?: string;
   releaseDate?: string;
   primaryGenreName?: string;
   artworkUrl100: string;
@@ -30,6 +32,7 @@ type ItunesAlbum = {
   collectionId: number;
   collectionName: string;
   artistName: string;
+  collectionExplicitness?: string;
   releaseDate?: string;
   primaryGenreName?: string;
   artworkUrl100?: string;
@@ -86,6 +89,38 @@ export function albumPreview(album: Pick<Track, 'sourceId' | 'title' | 'artist'>
   return found;
 }
 
+type Artist = { artistId: number; artistName: string };
+
+/** The last few artists' song and album lists, by address (artist, store and order), so another search for the same artist doesn't fetch them again. */
+const lists = new Map<string, unknown[]>();
+const LISTS = 6;
+async function listOf<T>(artist: Artist, what: 'song' | 'album', sort: string, signal?: AbortSignal): Promise<T[]> {
+  const url = `https://itunes.apple.com/lookup?id=${artist.artistId}&entity=${what}&country=${COUNTRY}&limit=200${sort}`;
+  let list = lists.get(url);
+  if (!list) {
+    const res = await fetch(url, { signal });
+    list = res.ok ? (((await res.json()) as { results?: T[] }).results ?? []) : [];
+  }
+  lists.delete(url); // back in at the end: the one unused longest is first out
+  if (list.length) lists.set(url, list);
+  if (lists.size > LISTS) lists.delete(lists.keys().next().value!);
+  return list as T[];
+}
+
+/** One of each: an id, or a title by an artist on an album, only once (stores list some editions twice). */
+export const sameTrack = (t: Track) => `${t.artist}\n${t.title}\n${t.album}`.toLowerCase();
+const once = (tracks: Track[], limit: number) => {
+  const seen = new Set<string>();
+  return tracks
+    .filter((t) => {
+      const same = sameTrack(t);
+      if (seen.has(t.id) || seen.has(same)) return false;
+      seen.add(t.id).add(same);
+      return true;
+    })
+    .slice(0, limit);
+};
+
 /** iTunes Search API: no key, no account. Search, artwork and 30-second previews. */
 export const itunes: MusicSource = {
   name: 'iTunes',
@@ -94,28 +129,20 @@ export const itunes: MusicSource = {
     if (!q) return [];
     const limit = opts?.limit ?? 20;
     const url = `https://itunes.apple.com/search?media=music&entity=song&country=${COUNTRY}&limit=${limit}&term=${encodeURIComponent(q)}`;
-    const songs = (async () => {
-      const res = await fetch(url, { signal: opts?.signal });
-      if (!res.ok) throw new Error(`music search failed (${res.status})`);
-      return ((await res.json()) as { results: ItunesSong[] }).results;
-    })();
-    const [found, named] = await Promise.all([
-      songs,
-      fromArtistCatalogue(q, songs.then((r) => r.length < 3, () => false), opts?.signal).catch(() => []),
-    ]);
-    const seen = new Set<string>();
-    return [...named, ...found]
-      .filter((r) => r.trackId && r.trackName)
-      .map(toTrack)
-      .filter((t) => {
-        const same = `${t.artist}
-${t.title}
-${t.album}`.toLowerCase(); // one song can have two ids (store editions)
-        if (seen.has(t.id) || seen.has(same)) return false;
-        seen.add(t.id).add(same);
-        return true;
-      })
-      .slice(0, limit);
+    const asked = words(q);
+    const artists = asked.length < 2 ? [] : artistsIn(q, asked, opts?.signal).catch(() => []); // asked alongside, needed only if the song isn't there
+    const res = await fetch(url, { signal: opts?.signal });
+    if (!res.ok) throw new Error(`music search failed (${res.status})`);
+    const found = ((await res.json()) as { results: ItunesSong[] }).results.filter((r) => r.trackId && r.trackName);
+    const answer = (first: ItunesSong[]) => once([...first, ...found].map(toTrack), limit);
+
+    const asTyped = found.filter((r) => r.trackExplicitness !== 'cleaned' && isAsTyped(asked, r.artistName, r.trackName));
+    if (asTyped.length) return answer(asTyped);
+    const named = (await artists).slice(0, 2);
+    const stuck = found.length < 3;
+    if (asked.length < 2 || (!named.length && !stuck)) return answer([]);
+    if (found.length) opts?.onFirst?.(answer([]));
+    return answer(await fromArtistCatalogue(asked, named, stuck, opts?.signal).catch(() => []));
   },
   async searchAlbums(query, opts) {
     const q = query.trim();
@@ -128,41 +155,40 @@ ${t.album}`.toLowerCase(); // one song can have two ids (store editions)
     };
     const search = <T>(entity: string, n = limit) =>
       get<T>(`https://itunes.apple.com/search?media=music&entity=${entity}&country=${COUNTRY}&limit=${n}&term=${encodeURIComponent(q)}`);
+    // iTunes' album search matches loosely ("heavy metal" finds the genre, not Cameron Winter's album),
+    // while its song search is sharp: so the albums of the songs it finds come before it.
+    const [artist, songs, albums] = await Promise.all([
+      search<Artist>('musicArtist', 1).then((r) => r[0]).catch(() => undefined),
+      search<ItunesSong>('song'),
+      search<ItunesAlbum>('album'),
+    ]);
+    const asked = words(q);
+    const real = (r: ItunesAlbum) => !!(r.collectionId && r.collectionName && r.artworkUrl100);
+    const found = [...songs.map((r) => ({ ...r, artistName: r.collectionArtistName ?? r.artistName }) as ItunesAlbum), ...albums].filter(real);
+    const answer = (first: ItunesAlbum[]) => once([...first.filter(real), ...found].map(albumToTrack), limit);
+
+    const asTyped = found.filter((r) => r.collectionExplicitness !== 'cleaned' && isAsTyped(asked, r.artistName, r.collectionName));
+    if (asTyped.length) return answer(asTyped);
+    if (!artist) return answer([]);
     // Some albums never come up in iTunes' search at all (Death Grips' The Money Store), but they're on the
     // artist's page. Artist search finds the artist even with the album's name in the query, so: their albums
     // whose whole title is in the query, or all of them (singles and EPs last) when the query is just their name.
-    const byArtist = async () => {
-      const [artist] = await search<{ artistId: number; artistName: string }>('musicArtist', 1);
-      if (!artist) return [];
-      const all = (await get<ItunesAlbum & { wrapperType: string }>(`https://itunes.apple.com/lookup?id=${artist.artistId}&entity=album&country=${COUNTRY}&limit=200`)).filter(
-        (r) => r.wrapperType === 'collection' && r.collectionName,
-      );
-      const asked = words(q);
-      const name = words(artist.artistName);
-      if (asked.length && asked.every((w) => name.includes(w))) {
-        const small = (r: ItunesAlbum) => / - (single|ep)$/i.test(r.collectionName);
-        return [...all.filter((r) => !small(r)), ...all.filter(small)];
-      }
-      return all.filter((r) => {
+    const name = words(artist.artistName);
+    const justName = asked.length > 0 && asked.every((w) => name.includes(w));
+    if (found.length && !justName) opts?.onFirst?.(answer([])); // for just a name the whole list is the answer, so wait for it
+    const all = (await listOf<ItunesAlbum & { wrapperType: string }>(artist, 'album', '', opts?.signal).catch(() => [])).filter(
+      (r) => r.wrapperType === 'collection' && r.collectionName,
+    );
+    if (justName) {
+      const small = (r: ItunesAlbum) => / - (single|ep)$/i.test(r.collectionName);
+      return answer([...all.filter((r) => !small(r)), ...all.filter(small)]);
+    }
+    return answer(
+      all.filter((r) => {
         const title = words(r.collectionName);
         return title.length > 0 && title.every((w) => asked.includes(w));
-      });
-    };
-    // iTunes' album search matches loosely ("heavy metal" finds the genre, not Cameron Winter's album),
-    // while its song search is sharp: so the albums of the songs it finds come before it.
-    const [named, songs, albums] = await Promise.all([byArtist().catch(() => []), search<ItunesSong>('song'), search<ItunesAlbum>('album')]);
-    const fromSongs = songs.map((r) => ({ ...r, artistName: r.collectionArtistName ?? r.artistName }) as ItunesAlbum);
-    const seen = new Set<string>();
-    return [...named, ...fromSongs, ...albums]
-      .filter((r) => r.collectionId && r.collectionName && r.artworkUrl100)
-      .map(albumToTrack)
-      .filter((t) => {
-        const same = `${t.artist}\n${t.title}`.toLowerCase(); // one edition can have two ids
-        if (seen.has(t.id) || seen.has(same)) return false;
-        seen.add(t.id).add(same);
-        return true;
-      })
-      .slice(0, limit);
+      }),
+    );
   },
   async lookup(sourceId) {
     const res = await fetch(`https://itunes.apple.com/lookup?country=${COUNTRY}&id=${encodeURIComponent(sourceId)}`);
@@ -183,38 +209,32 @@ ${t.album}`.toLowerCase(); // one song can have two ids (store editions)
   },
 };
 
+/** Artists whose whole name is in the search, with something else typed besides. */
+async function artistsIn(term: string, asked: string[], signal?: AbortSignal): Promise<Artist[]> {
+  const res = await fetch(`https://itunes.apple.com/search?media=music&entity=musicArtist&country=${COUNTRY}&limit=10&term=${encodeURIComponent(term)}`, { signal });
+  if (!res.ok) return [];
+  return (((await res.json()) as { results?: Artist[] }).results ?? []).filter((a) => titleWords(asked, a.artistName));
+}
+
 /**
  * Songs Apple's search won't bring up at all (it buries some titles, like the Strokes' "Barely Legal"), found the long
- * way: an artist whose whole name is in the search, then their songs whose titles are the rest of it.
+ * way: an artist whose whole name is in the search (`named`), then their songs whose titles are the rest of it.
  * With a swear word in the search Apple often finds nothing, not even the artist. So when it came back nearly empty
  * (`stuck`), the first and last words are tried as the artist's name.
  * shortcut: names of three words or more are only tried after a "by"; try more if people miss songs that way.
  */
-async function fromArtistCatalogue(q: string, stuck: Promise<boolean>, signal?: AbortSignal): Promise<ItunesSong[]> {
-  const asked = words(q);
-  if (asked.length < 2) return [];
-  const get = async <T>(url: string) => {
-    const res = await fetch(url, { signal });
-    return res.ok ? (((await res.json()) as { results?: T[] }).results ?? []) : [];
-  };
-  type Artist = { artistId: number; artistName: string };
-  const artists = async (term: string) =>
-    (await get<Artist>(`https://itunes.apple.com/search?media=music&entity=musicArtist&country=${COUNTRY}&limit=10&term=${encodeURIComponent(term)}`)).filter(
-      (a) => titleWords(asked, a.artistName),
-    );
-  let named = (await artists(q)).slice(0, 2);
-  if (!named.length && (await stuck)) {
+async function fromArtistCatalogue(asked: string[], named: Artist[], stuck: boolean, signal?: AbortSignal): Promise<ItunesSong[]> {
+  if (!named.length) {
     const by = asked.lastIndexOf('by');
     const guesses = [by > 0 ? asked.slice(by + 1) : [], asked.slice(-1), asked.slice(-2), asked.slice(0, 1), asked.slice(0, 2)].map((g) => g.join(' '));
-    const hits = await Promise.all([...new Set(guesses)].filter(Boolean).map(async (g) => (await artists(g))[0]));
+    const hits = await Promise.all([...new Set(guesses)].filter(Boolean).map(async (g) => (await artistsIn(g, asked, signal))[0]));
     named = [...new Map(hits.filter(Boolean).map((a) => [a.artistId, a])).values()];
   }
   // Apple lists at most 200 songs, the most popular in that store; their newest 200 can hold one that missed the cut
-  const lists = named.length && (await stuck) ? ['', '&sort=recent'] : [''];
   const songs = await Promise.all(
     named.flatMap((a) =>
-      lists.map(async (sort) =>
-        (await get<ItunesSong & { wrapperType?: string }>(`https://itunes.apple.com/lookup?id=${a.artistId}&entity=song&country=${COUNTRY}&limit=200${sort}`)).filter(
+      (stuck ? ['', '&sort=recent'] : ['']).map(async (sort) =>
+        (await listOf<ItunesSong & { wrapperType?: string }>(a, 'song', sort, signal)).filter(
           (s) => s.wrapperType === 'track' && s.trackName && titleHas(s.trackName, titleWords(asked, a.artistName)!),
         ),
       ),
@@ -222,6 +242,21 @@ async function fromArtistCatalogue(q: string, stuck: Promise<boolean>, signal?: 
   );
   // the song itself has the shortest title; remixes, live versions and DJ mixes add to it
   return [...new Map(songs.flat().map((s) => [s.trackId, s])).values()].sort((a, b) => a.trackName.length - b.trackName.length).slice(0, 5);
+}
+
+/** What a title can say in brackets and still be the song itself; "(Live)", "(Remix)" and anything unknown can't. */
+const STILL_IT = /^(feat\.?|ft\.?|featuring|with) |\b(remaster(ed)?|explicit|deluxe|expanded|album version)\b/i;
+const NOT_IT = /\b(live|(re)?mix(es|ed)?|edit|acoustic|instrumental|karaoke|demos?|cover|sped|slowed)\b/i;
+
+/**
+ * Whether a result is surely what was typed: every word is the artist's whole name or the whole title, and it's not
+ * another version. A "no" only means looking further, so when in doubt it's no.
+ */
+export function isAsTyped(asked: string[], artistName: string, title: string): boolean {
+  const rest = titleWords(asked, artistName);
+  const inTitle = words(title);
+  if (!rest || rest.length !== inTitle.length || !rest.every((w) => inTitle.some((t) => t.length === w.length && titleHas(t, [w])))) return false;
+  return (title.match(/\(.*?\)|\[.*?\]/g) ?? []).every((b) => STILL_IT.test(b.slice(1, -1)) && !NOT_IT.test(b));
 }
 
 /** Whether every word typed starts a word of the title. A star stands for any letter: some stores write "F**k". */

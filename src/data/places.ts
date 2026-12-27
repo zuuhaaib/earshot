@@ -188,6 +188,24 @@ export type PlaceHit =
   | { kind: 'region'; country: Country; name: string }
   | { kind: 'city'; country: Country; region: string; name: string };
 
+type Listed = { hit: PlaceHit; names: string[]; after: number };
+let listed: Listed[] | null = null;
+/** Every place with its spellings ready to compare. Worked out once: doing it on each letter typed was slow. */
+export const preparePlaces = (): Listed[] => {
+  if (listed) return listed;
+  const otherNames = new Map<string, string[]>();
+  for (const [from, to] of Object.entries(CITY_ALSO)) otherNames.set(to, [...(otherNames.get(to) ?? []), from]);
+  const all: Listed[] = [];
+  const add = (hit: PlaceHit, also: string[], after: number) => all.push({ hit, names: [hit.name, ...also].map(plain), after });
+  const parted = new Set(COUNTRIES.filter((c) => regionsIn(c.code).length > 1).map((c) => c.code));
+  for (const c of COUNTRIES) if (parted.has(c.code)) add({ kind: 'country', country: c.code, name: c.name }, [], 0);
+  for (const r of REGIONS) {
+    if (parted.has(r.country)) add({ kind: 'region', country: r.country, name: r.name }, ALSO[r.name] ?? [], 0.5);
+    for (const city of citiesIn(r.name)) add({ kind: 'city', country: r.country, region: r.name, name: city }, otherNames.get(city) ?? [], 0.2);
+  }
+  return (listed = all);
+};
+
 /**
  * The home picker's search: countries, regions and listed cities whose name (or another spelling: "Bavaria", "Munich")
  * has what was typed in it, the ones starting with it first, up to `max`. `country` keeps it to one country.
@@ -195,25 +213,11 @@ export type PlaceHit =
 export function searchPlaces(typed: string, country?: Country | null, max = 8): PlaceHit[] {
   const q = plain(typed);
   if (q.length < 2) return [];
-  const otherCities = Object.entries(CITY_ALSO);
-  const score = (names: string[]) => {
-    const p = names.map(plain);
-    return p.some((n) => n.startsWith(q)) ? 0 : p.some((n) => n.includes(q)) ? 1 : null;
-  };
   const hits: { hit: PlaceHit; s: number }[] = [];
-  for (const c of COUNTRIES) {
-    if (country && c.code !== country) continue;
-    const s = score([c.name]);
-    if (s !== null && regionsIn(c.code).length > 1) hits.push({ hit: { kind: 'country', country: c.code, name: c.name }, s });
-  }
-  for (const r of REGIONS) {
-    if (country && r.country !== country) continue;
-    const s = score([r.name, ...(ALSO[r.name] ?? [])]);
-    if (s !== null && regionsIn(r.country).length > 1) hits.push({ hit: { kind: 'region', country: r.country, name: r.name }, s: s + 0.5 });
-    for (const city of citiesIn(r.name)) {
-      const cs = score([city, ...otherCities.filter(([, to]) => to === city).map(([from]) => from)]);
-      if (cs !== null) hits.push({ hit: { kind: 'city', country: r.country, region: r.name, name: city }, s: cs + 0.2 });
-    }
+  for (const { hit, names, after } of preparePlaces()) {
+    if (country && hit.country !== country) continue;
+    if (names.some((n) => n.startsWith(q))) hits.push({ hit, s: after });
+    else if (names.some((n) => n.includes(q))) hits.push({ hit, s: after + 1 });
   }
   // stable sort keeps the lists' own order (biggest places first) within a score
   return hits.sort((a, b) => a.s - b.s).slice(0, max).map((h) => h.hit);

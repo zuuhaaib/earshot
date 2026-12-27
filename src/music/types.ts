@@ -18,11 +18,14 @@ export type Track = {
   previewUrl: string | null;
 };
 
+/** `onFirst` hears the ordinary results when there's more looking to do, so they can be shown meanwhile. The promise is the whole answer. */
+export type SearchOptions = { limit?: number; signal?: AbortSignal; onFirst?: (tracks: Track[]) => void };
+
 export interface MusicSource {
   readonly name: string;
-  search(query: string, opts?: { limit?: number; signal?: AbortSignal }): Promise<Track[]>;
+  search(query: string, opts?: SearchOptions): Promise<Track[]>;
   /** Albums, as records for a wall: the title is the album's, and there's no preview. */
-  searchAlbums(query: string, opts?: { limit?: number; signal?: AbortSignal }): Promise<Track[]>;
+  searchAlbums(query: string, opts?: SearchOptions): Promise<Track[]>;
   lookup(sourceId: string): Promise<Track | null>;
   /** Artists by name, each with a cover of theirs as a picture when there is one. */
   searchArtists(query: string, opts?: { limit?: number; signal?: AbortSignal }): Promise<ArtistHit[]>;

@@ -1,4 +1,4 @@
-import { albumPreview, albumToTrack, itunes, titleHas, titleWords } from '../itunes';
+import { albumPreview, albumToTrack, isAsTyped, itunes, titleHas, titleWords } from '../itunes';
 
 it('an album becomes a wall record: its own id, the album as the title, a big cover, no preview', () => {
   expect(
@@ -69,9 +69,9 @@ it('album search for just an artist’s name lists all their albums, singles and
   const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
     const u = String(url);
     const results = u.includes('/lookup')
-      ? [{ wrapperType: 'artist', artistId: 7 }, album(1, 'Guillotine - Single'), album(2, 'The Money Store'), album(3, 'Interview 2016 - EP'), album(4, 'No Love Deep Web')]
+      ? [{ wrapperType: 'artist', artistId: 70 }, album(1, 'Guillotine - Single'), album(2, 'The Money Store'), album(3, 'Interview 2016 - EP'), album(4, 'No Love Deep Web')]
       : u.includes('entity=musicArtist')
-        ? [{ artistId: 7, artistName: 'Death Grips' }]
+        ? [{ artistId: 70, artistName: 'Death Grips' }]
         : [];
     return { ok: true, json: async () => ({ results }) } as Response;
   });
@@ -150,4 +150,68 @@ it('an album plays its top song from a search, else its first song with a clip, 
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect((await albumPreview({ sourceId: '8', title: 'Masterpiece', artist: 'Big Thief' }))?.previewUrl).toBe('https://x/first.m4a');
   fetchMock.mockRestore();
+});
+
+it('knows when a result is surely the song typed, and says no to other versions and near misses', () => {
+  const is = (q: string, artist: string, title: string) => isAsTyped(q.split(' '), artist, title);
+  expect(is('queen bohemian rhapsody', 'Queen', 'Bohemian Rhapsody')).toBe(true);
+  expect(is('queen bohemian rhapsody', 'Queen', 'Bohemian Rhapsody (Remastered 2011)')).toBe(true);
+  expect(is('strokes barely legal', 'The Strokes', 'Barely Legal')).toBe(true);
+  expect(is('sza kill bill', 'SZA', 'Kill Bill (feat. Doja Cat)')).toBe(true);
+  expect(is('ninajirachi fuck my computer', 'Ninajirachi', 'F**k My Computer')).toBe(true);
+  for (const [artist, title] of [
+    ['Queen', 'Bohemian Rhapsody (Live)'],
+    ['Queen', 'Bohemian Rhapsody [Remix]'],
+    ['Queen', 'Bohemian Rhapsody (Remastered Live)'],
+    ['Queen', 'Bohemian Rhapsody (Something Unknown)'],
+    ['Queen', 'Bohemian Rhapsody Reprise'],
+    ['Queen', 'Bohemian'],
+    ['Queen & Someone', 'Bohemian Rhapsody'],
+    ['Karaoke Kings', 'Bohemian Rhapsody'],
+  ])
+    expect([title, is('queen bohemian rhapsody', artist, title)]).toEqual([title, false]);
+  expect(is('queen bohemian rhap', 'Queen', 'Bohemian Rhapsody')).toBe(false); // still typing
+});
+
+describe('looking further', () => {
+  const art = 'https://is1-ssl.mzstatic.com/image/thumb/Music/x/100x100bb.jpg';
+  const song = (trackId: number, trackName: string, extra = {}) => ({ wrapperType: 'track', trackId, trackName, artistName: 'Test Band', collectionName: 'LP', artworkUrl100: art, ...extra });
+  let ordinary: unknown[];
+  let artistId = 9000;
+  let asked: string[];
+  let fetchMock: jest.SpyInstance;
+  beforeEach(() => {
+    asked = [];
+    artistId++;
+    fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      const u = String(url);
+      const kind = u.includes('/lookup') ? 'list' : u.includes('musicArtist') ? 'artist' : 'songs';
+      asked.push(kind);
+      const results = kind === 'list' ? [song(1, 'Hidden One'), song(2, 'Hidden Two')] : kind === 'artist' ? [{ artistId, artistName: 'Test Band' }] : ordinary;
+      return { ok: true, json: async () => ({ results }) } as Response;
+    });
+  });
+  afterEach(() => fetchMock.mockRestore());
+
+  it('stops at Apple’s own answer when the song is in it, and puts that song first', async () => {
+    ordinary = [song(5, 'Hidden One (Live)'), song(6, 'Other'), song(7, 'Hidden One')];
+    const onFirst = jest.fn();
+    expect((await itunes.search('test band hidden one', { onFirst })).map((t) => t.sourceId)).toEqual(['7', '5', '6']);
+    expect(asked).not.toContain('list');
+    expect(onFirst).not.toHaveBeenCalled();
+  });
+
+  it('a clean edition isn’t the song: it looks for the real one', async () => {
+    ordinary = [song(5, 'Hidden One', { trackExplicitness: 'cleaned', collectionName: 'LP (Clean)' }), song(6, 'Other'), song(7, 'More')];
+    expect((await itunes.search('test band hidden one'))[0].sourceId).toBe('1');
+  });
+
+  it('otherwise hands over the ordinary results first, and fetches an artist’s songs once', async () => {
+    ordinary = [song(5, 'A'), song(6, 'B'), song(7, 'C')];
+    const onFirst = jest.fn();
+    expect((await itunes.search('test band hidden one', { onFirst })).map((t) => t.sourceId)).toEqual(['1', '5', '6', '7']);
+    expect(onFirst.mock.calls[0][0].map((t: { sourceId: string }) => t.sourceId)).toEqual(['5', '6', '7']);
+    expect((await itunes.search('test band hidden two'))[0].sourceId).toBe('2');
+    expect(asked.filter((k) => k === 'list')).toHaveLength(1);
+  });
 });
