@@ -164,13 +164,22 @@ export const cityName = (said: string, region: string) => {
 /**
  * The region and city a phone's reverse geocode is in, the way earshot spells them, or nulls. A country with one
  * city (Singapore) is that city even when the phone names none.
+ *
+ * Android often leaves the city out, or puts a postcode there, and has its name in another slot: Brooklyn is the
+ * district, São Paulo the subregion, Buenos Aires the region. In København it's the region that's missing.
  */
-export function placeNames(p: { isoCountryCode?: string | null; region?: string | null; city?: string | null }) {
-  const found = findRegion(p.region, p.isoCountryCode);
+export function placeNames(p: { isoCountryCode?: string | null; region?: string | null; subregion?: string | null; city?: string | null; district?: string | null }) {
+  const from = p.isoCountryCode?.toUpperCase();
+  const found = findRegion(p.region, p.isoCountryCode) ?? (p.city && !p.region ? (REGIONS.find((r) => r.country === from && citiesIn(r.name).includes(cityName(p.city!.trim(), r.name))) ?? null) : null);
   // the capital and the province around it are both "Buenos Aires"; the city by that name is only ever the capital
   const region = found?.name === 'Buenos Aires' && plain(p.city ?? '') === 'buenosaires' ? findRegion('CABA', 'AR') : found;
   const only = region && regionsIn(region.country).length === 1 ? citiesIn(region.name)[0] : null;
-  const said = only ?? p.city?.trim();
+  const listed = region ? citiesIn(region.name) : [];
+  const known = (s?: string | null) => (s && region && listed.includes(cityName(s.trim(), region.name)) ? s.trim() : null);
+  const city = p.city?.trim();
+  // in Brazil the subregion is always the city, listed or not
+  const elsewhere = () => known(p.district) ?? known(p.subregion) ?? (region?.country === 'BR' ? p.subregion?.trim() : listed.length === 1 ? known(p.region) : null);
+  const said = only ?? (city && (!/\d/.test(city) || known(city)) ? city : elsewhere());
   return { region, city: said ? (region ? cityName(said, region.name) : said) : null };
 }
 

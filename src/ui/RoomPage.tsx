@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { router } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApi, useLive, useSession, type Link } from '@/data';
 import { loadRoom } from '@/data/hops';
@@ -9,7 +8,8 @@ import { tilt } from '@/theme';
 import { BackLink } from '@/ui/Field';
 import { FriendButton } from '@/ui/FriendButton';
 import { Card, houseInks, InkProvider, Paper, PinBadge, PosterButton, Stamp, Txt, useInks } from '@/ui/print';
-import { inksFor, isDark } from '@/ui/roomInks';
+import { inksFor } from '@/ui/roomInks';
+import { RoomStatusBar } from '@/ui/RoomStatusBar';
 import { RoomLookupProvider, RoomSectionView } from '@/ui/RoomSections';
 import { Sheet } from '@/ui/Sheet';
 import { useSlip } from '@/ui/Slip';
@@ -124,7 +124,7 @@ export function RoomPage({ id, show, under = false, foot = 0, onReady }: { id: s
 
   return (
     <InkProvider value={inks}>
-      {under ? null : <StatusBar style={isDark(inks.paper) ? 'light' : 'dark'} />}
+      {under ? null : <RoomStatusBar paper={inks.paper} />}
       <RoomLookupProvider value={lookup}>
         <Paper texture={room.theme.texture}>
           <ScrollView

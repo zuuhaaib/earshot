@@ -12,6 +12,7 @@ describe('invite-only', () => {
     const api = await freshDb({ seed: false });
     const early = await api.signUp({ handle: 'early' });
     assert.equal((await api.rpc('get_session')).member, true, 'off by default: everyone is in');
+    assert.deepEqual(await api.rpc('get_my_invites'), [], 'nobody needs a code, so there are none to give');
     await api.db.exec('select app.set_invite_only(true)');
     await api.as(early);
     assert.equal((await api.rpc('get_session')).member, true, 'here before it went on: still in');

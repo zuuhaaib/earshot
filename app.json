@@ -70,9 +70,11 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 220,
           "resizeMode": "contain",
-          "backgroundColor": "#D12639"
+          "backgroundColor": "#D12639",
+          "android": { "imageWidth": 190 }
         }
       ],
+      ["expo-navigation-bar", { "enforceContrast": false, "style": "dark" }],
       "expo-sqlite",
       "expo-asset",
       "expo-secure-store",

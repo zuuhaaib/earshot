@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1021146019384",
+    "project_id": "earshot-f73b7",
+    "storage_bucket": "earshot-f73b7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1021146019384:android:dc606c504fca7c44de18cd",
+        "android_client_info": {
+          "package_name": "lol.earshot.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDKxtIC1eAJ6sKUwlEDIxmm-zkzeqPkc7g"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

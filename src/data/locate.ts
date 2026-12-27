@@ -42,7 +42,7 @@ async function read(): Promise<Area> {
   const known = placeNamesAt(p, at.latitude, at.longitude);
   const swapped = !!known.city && known.city !== said.city;
   const names = swapped ? known : said;
-  const named = namedArea(p.isoCountryCode, names.region?.abbr ?? p.region, names.city, swapped ? null : p.district);
+  const named = namedArea(p.isoCountryCode, names.region?.abbr ?? p.region, names.city, swapped || p.district === names.city ? null : p.district);
   return named ?? areaFromCoords(at.latitude, at.longitude);
 }
 

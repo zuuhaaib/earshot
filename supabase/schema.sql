@@ -3049,12 +3049,13 @@ begin
   end loop;
 end $$;
 
--- Your invite codes: three each, made the first time you look. Members only.
+-- Your invite codes: three each, made the first time you look. Members only, and none while invite-only is off:
+-- the app hides its invite card when there are none.
 create or replace function public.get_my_invites() returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); have int;
 begin
-  if not app.is_member(v) then return '[]'::jsonb; end if;
+  if not app.invite_only() or not app.is_member(v) then return '[]'::jsonb; end if;
   select count(*) into have from app.invites where owner_id = v;
   for i in 1 .. greatest(0, 3 - have) loop
     insert into app.invites (code, owner_id, created_at) values (app.new_code(), v, app.now_ms());

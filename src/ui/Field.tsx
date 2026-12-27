@@ -1,7 +1,7 @@
 /** Form bits and small screen furniture, printed in the house style. */
-import React from 'react';
-import { Pressable, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
-import { router } from 'expo-router';
+import React, { useCallback } from 'react';
+import { BackHandler, Platform, Pressable, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
 import type { Track } from '@/music';
 import { fonts } from '@/theme';
 import { Txt, useInks, wash } from './print';
@@ -61,6 +61,17 @@ export function Field({
 export const goBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
 export function BackLink({ label = 'back', onPress }: { label?: string; onPress?: () => void }) {
+  // Android's own back button has to do what this link does, or it skips the step and leaves the screen.
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== 'android' || !onPress) return;
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        onPress();
+        return true;
+      });
+      return () => sub.remove();
+    }, [onPress]),
+  );
   return (
     <Pressable
       onPress={onPress ?? goBack}

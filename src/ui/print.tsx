@@ -5,6 +5,7 @@
 import React, { createContext, useContext, useMemo } from 'react';
 import {
   Image,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -62,7 +63,11 @@ type TxtProps = TextProps & {
   center?: boolean;
 };
 
-export function Txt({ variant = 'body', color, tone = 'ink', center, style, ...rest }: TxtProps) {
+// Some Android phones draw text a hair wider than React Native measured it, and the last word drops onto a hidden
+// second line ("All of Canada" became "All of"). A hair space at the end is measured, but may hang off the line.
+const SLACK = Platform.OS === 'android' ? '\u200A' : null;
+
+export function Txt({ variant = 'body', color, tone = 'ink', center, style, children, ...rest }: TxtProps) {
   const inks = useInks();
   const base = type[variant] as TextStyle;
   const isDisplay = variant === 'poster' || variant === 'posterSm' || variant === 'wordmark';
@@ -73,7 +78,10 @@ export function Txt({ variant = 'body', color, tone = 'ink', center, style, ...r
     <Text
       {...rest}
       style={[base, isDisplay && { fontFamily: inks.display }, { color: c }, center && { textAlign: 'center' }, style]}
-    />
+    >
+      {children}
+      {SLACK}
+    </Text>
   );
 }
 

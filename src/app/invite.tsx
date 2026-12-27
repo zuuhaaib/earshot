@@ -5,7 +5,7 @@
 import React, { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
-import { router, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { logOut as logOutOfBackend } from '@/backend/accounts';
 import { useApi, useSession } from '@/data';
@@ -50,6 +50,11 @@ export default function InviteScreen() {
       setBusy(false);
     }
   };
+
+  // An invite link opens this screen for anyone. Only someone logged in and still waiting to get in needs a code; the
+  // front door sorts out the rest (sign up, finish the profile, or straight in).
+  if (!session) return null;
+  if (!session.me || session.needsProfile || session.member) return <Redirect href="/" />;
 
   return (
     <Paper>
@@ -102,7 +107,7 @@ export default function InviteScreen() {
             />
           </View>
           <Txt variant="small" color={colors.inkSoft} style={{ marginTop: 6 }}>
-            {session?.me ? `Logged in as @${session.me.handle}.` : ''}
+            {`Logged in as @${session.me.handle}.`}
           </Txt>
         </ScrollView>
       </KeyboardAvoidingView>

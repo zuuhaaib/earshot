@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { pushState, pushSupported, turnOnPush } from '@/backend/push';
+import { pushState, pushSupported, turnOnPush, type PushState } from '@/backend/push';
 import { useApi, useSession, type NotifyKind } from '@/data';
 import { colors } from '@/theme';
 import { Card, Stamp, Txt } from './print';
@@ -22,24 +22,26 @@ export function NotificationsCard() {
   const api = useApi();
   const slip = useSlip();
   const { data: session } = useSession();
-  const [busy, setBusy] = useState<NotifyKind | null>(null);
-  const [canNotify, setCanNotify] = useState(true);
+  const [busy, setBusy] = useState<NotifyKind | 'all' | null>(null);
+  const [phone, setPhone] = useState<PushState | null>(null);
 
   useEffect(() => {
-    pushState().then((s) => setCanNotify(s !== 'off'), () => {});
+    pushState().then(setPhone, () => {});
   }, []);
 
   if (api.kind !== 'server' || !pushSupported() || !session?.me) return null;
 
-  const flip = async (kind: NotifyKind, on: boolean) => {
-    setBusy(kind);
+  const change = async (what: NotifyKind | 'all', on: boolean) => {
+    setBusy(what);
     try {
-      if (!on && (await pushState()) !== 'on' && !(await turnOnPush())) {
-        setCanNotify(false);
-        slip('Notifications are off for earshot. You can turn them on in your phone’s settings.');
-        return;
+      if (on && (await pushState()) !== 'on') {
+        const allowed = await turnOnPush();
+        setPhone(allowed ? 'on' : 'off');
+        if (!allowed) return slip('Notifications are off for earshot. You can turn them on in your phone’s settings.');
       }
-      await api.setNotify(kind, !on);
+      for (const { kind } of KINDS) {
+        if (what === kind || (what === 'all' && session.notify[kind] !== on)) await api.setNotify(kind, on);
+      }
       Haptics.selectionAsync().catch(() => {});
     } catch {
       slip('That didn’t save. Try again.');
@@ -48,14 +50,39 @@ export function NotificationsCard() {
     }
   };
 
+  // Until the phone has been asked, nothing can arrive, even with every kind on.
+  const count = phone === 'ask' ? 0 : KINDS.filter(({ kind }) => session.notify[kind]).length;
+  const allOn = count === KINDS.length;
+
   return (
     <Card rotate={0.4} style={{ marginTop: 18 }} innerStyle={{ padding: 16 }}>
+      {/* the master switch: a solid bar across the top of the card, so it doesn't read as one more kind */}
+      <Pressable
+        onPress={() => change('all', !allOn)}
+        disabled={busy !== null}
+        accessibilityRole="switch"
+        accessibilityState={{ checked: allOn, disabled: busy !== null }}
+        accessibilityLabel="All notifications"
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 12, margin: -16, marginBottom: 6, padding: 16, backgroundColor: colors.ink }}
+      >
+        <View style={{ flex: 1 }}>
+          <Txt variant="poster" color={colors.card} style={{ fontSize: 19, lineHeight: 25 }}>
+            all notifications
+          </Txt>
+          <Txt variant="small" color={colors.card}>
+            {allOn ? 'Tap to turn them all off.' : 'Tap to turn them all on.'}
+          </Txt>
+        </View>
+        <Stamp rotate={2} color={allOn ? colors.teal : colors.card} filled={allOn}>
+          {busy === 'all' ? '…' : allOn ? 'On' : count ? 'Some on' : 'Off'}
+        </Stamp>
+      </Pressable>
       {KINDS.map(({ kind, title, what }, i) => {
         const on = session.notify[kind];
         return (
           <Pressable
             key={kind}
-            onPress={() => flip(kind, on)}
+            onPress={() => change(kind, !on)}
             disabled={busy !== null}
             accessibilityRole="switch"
             accessibilityState={{ checked: on, disabled: busy !== null }}
@@ -80,7 +107,7 @@ export function NotificationsCard() {
       <Txt variant="small" tone="soft" style={{ marginTop: 8 }}>
         Turning one off only stops the buzz. Everything still shows up in the app.
       </Txt>
-      {!canNotify ? (
+      {phone === 'off' ? (
         <Txt variant="small" tone="accent" style={{ marginTop: 8 }}>
           Notifications are off for earshot in your phone’s settings, so none of these can reach you until they’re back on.
         </Txt>

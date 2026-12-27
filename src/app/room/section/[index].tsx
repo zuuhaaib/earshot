@@ -7,7 +7,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useLocalSearchParams } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import * as Haptics from 'expo-haptics';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
@@ -18,7 +17,8 @@ import type { Track } from '@/music';
 import { BackLink, Field, goBack, TrackRow } from '@/ui/Field';
 import { Card, Heading, InkLink, InkProvider, Paper, POP, PosterButton, Txt, useInks } from '@/ui/print';
 import { chooseSong, roomDraft, useRoomDraft, type Draft } from '@/ui/roomDraft';
-import { inksFor, isDark } from '@/ui/roomInks';
+import { inksFor } from '@/ui/roomInks';
+import { RoomStatusBar } from '@/ui/RoomStatusBar';
 import { RoomLookupProvider, isShelf, SECTION_NAMES, SectionBody, ShelfStickers, shelfWidth } from '@/ui/RoomSections';
 import { DashedRule } from '@/ui/SongCard';
 import { moved, Sortable } from '@/ui/Sortable';
@@ -389,7 +389,7 @@ export default function EditSection() {
 
   return (
     <InkProvider value={inks}>
-      <StatusBar style={isDark(inks.paper) ? 'light' : 'dark'} />
+      <RoomStatusBar paper={inks.paper} />
       <RoomLookupProvider value={{ tracks: draft.tracks, people: draft.people, mine: true }}>
         <Paper texture={draft.room.theme.texture}>
           <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">

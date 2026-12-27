@@ -3,10 +3,9 @@
  * so every change shows up the moment you make it.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, type ScrollViewInstance, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { router } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { pushProfile } from '@/backend/sync';
@@ -16,7 +15,8 @@ import { lookNames, looks, swatches } from '@/theme/looks';
 import { BackLink, Field, goBack } from '@/ui/Field';
 import { Card, Heading, InkLink, InkProvider, Paper, PinBadge, PosterButton, Txt, useInks, wash, type TextureName } from '@/ui/print';
 import { roomDraft, useRoomDraft } from '@/ui/roomDraft';
-import { inksFor, isDark } from '@/ui/roomInks';
+import { inksFor } from '@/ui/roomInks';
+import { RoomStatusBar } from '@/ui/RoomStatusBar';
 import { SECTION_NAMES } from '@/ui/RoomSections';
 import { useSlip } from '@/ui/Slip';
 import { moved, Sortable } from '@/ui/Sortable';
@@ -122,6 +122,7 @@ export default function EditRoom() {
   const [dragging, setDragging] = useState(false);
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const page = useRef<ScrollViewInstance>(null);
 
   const profile = about ?? (me ? { name: me.name, tagline: me.tagline, bio: me.bio, badge: me.badge, badgeColor: me.badgeColor } : null);
   const setProfile = (patch: Partial<NonNullable<typeof profile>>) => {
@@ -165,6 +166,7 @@ export default function EditRoom() {
   const close = () => {
     if (dirty && !leaving) {
       setLeaving(true);
+      page.current?.scrollTo({ y: 0 }); // Android's back button works from anywhere, and the warning is up there
       setTimeout(() => setLeaving(false), 4000);
       return;
     }
@@ -174,10 +176,11 @@ export default function EditRoom() {
 
   return (
     <InkProvider value={inks}>
-      <StatusBar style={isDark(inks.paper) ? 'light' : 'dark'} />
+      <RoomStatusBar paper={inks.paper} />
       <Paper texture={theme.texture}>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           <ScrollView
+            ref={page}
             keyboardDismissMode="interactive"
             scrollEnabled={!dragging}
             keyboardShouldPersistTaps="handled"

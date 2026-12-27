@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { Stack, usePathname } from 'expo-router';
+import { NavigationBar } from 'expo-navigation-bar';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
@@ -63,6 +64,7 @@ export default function RootLayout() {
             <SlipProvider>
               <CloudSession />
               <StatusBar style="dark" />
+              <NavigationBar style="dark" />
               <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.paper } }}>
                 <Stack.Screen name="(tabs)" />
                 <Stack.Screen name="welcome" options={{ animation: 'fade' }} />
