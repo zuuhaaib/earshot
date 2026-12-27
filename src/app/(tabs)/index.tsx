@@ -47,6 +47,13 @@ function Wordmark() {
   );
 }
 
+const openPerson = (s: Sighting) => router.push({ pathname: '/room/[id]', params: { id: s.person.id } });
+const sendTo = ({ link, person, track }: Sighting) => {
+  if (link.kind === 'chat') router.push({ pathname: '/chat/[id]', params: { id: link.id } });
+  else if (link.kind === 'none') router.push({ pathname: '/send/[id]', params: { id: person.id, artist: track.artist } });
+  else router.navigate('/inbox');
+};
+
 type Side = 'nearby' | 'friends';
 const SIDE_KEY = 'earshot.nearby-side';
 // localStorage is provided on phones by expo-sqlite (installed by the backend account code) and natively on web
@@ -385,6 +392,7 @@ export default function NearbyScreen() {
     await api.setSharing(!session.sharing).catch(() => slip('That switch stuck. Try it again.'));
   }, [api, session, slip]);
 
+  const openArtist = useCallback((s: Sighting) => router.push({ pathname: '/artist/[name]', params: { name: s.track.artist, scope: homeCity } }), [homeCity]);
   const renderItem = useCallback(
     ({ item, index }: { item: Sighting; index: number }) => (
       <SongCard
@@ -392,17 +400,12 @@ export default function NearbyScreen() {
         index={index}
         cityLabel={homeCity}
         corner={side === 'friends' ? 'your friend' : undefined}
-        onOpenPerson={() => router.push({ pathname: '/room/[id]', params: { id: item.person.id } })}
-        onSend={() => {
-          const { link } = item;
-          if (link.kind === 'chat') router.push({ pathname: '/chat/[id]', params: { id: link.id } });
-          else if (link.kind === 'none') router.push({ pathname: '/send/[id]', params: { id: item.person.id, artist: item.track.artist } });
-          else router.navigate('/inbox');
-        }}
-        onOpenArtist={() => router.push({ pathname: '/artist/[name]', params: { name: item.track.artist, scope: homeCity } })}
+        onOpenPerson={openPerson}
+        onSend={sendTo}
+        onOpenArtist={openArtist}
       />
     ),
-    [homeCity, side],
+    [homeCity, openArtist, side],
   );
 
   // pin in, then the page falls off round its corner, faster as it goes, leaving bare wall for the first room to land on

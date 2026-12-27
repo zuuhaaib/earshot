@@ -72,9 +72,9 @@ type Props = {
   sighting: Sighting;
   /** Position in the feed; staggers the drop. */
   index: number;
-  onOpenPerson: () => void;
-  onSend: () => void;
-  onOpenArtist: () => void;
+  onOpenPerson: (item: Sighting) => void;
+  onSend: (item: Sighting) => void;
+  onOpenArtist: (item: Sighting) => void;
   /** Where the artist link points, e.g. "Toronto". */
   cityLabel: string;
   /** The top corner: why you're seeing this person. */
@@ -173,7 +173,7 @@ export const SongCard = React.memo(function SongCard({
         </View>
 
         <Pressable
-          onPress={onOpenPerson}
+          onPress={() => onOpenPerson(item)}
           accessibilityRole="button"
           accessibilityLabel={`Open ${person.name}'s room`}
           style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}
@@ -194,7 +194,7 @@ export const SongCard = React.memo(function SongCard({
             label={SEND_LABEL[item.link.kind]}
             kind={item.link.kind === 'sent' ? 'plain' : 'primary'}
             small
-            onPress={onSend}
+            onPress={() => onSend(item)}
             style={{ flex: 1 }}
           />
           <PosterButton
@@ -207,7 +207,7 @@ export const SongCard = React.memo(function SongCard({
           />
         </View>
 
-        <InkLink label={`${track.artist} · ${cityLabel}`} onPress={onOpenArtist} style={{ alignSelf: 'flex-start', marginTop: 14 }} />
+        <InkLink label={`${track.artist} · ${cityLabel}`} onPress={() => onOpenArtist(item)} style={{ alignSelf: 'flex-start', marginTop: 14 }} />
       </Card>
     </Animated.View>
   );

@@ -10,6 +10,7 @@ import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApi, useLive, usePulse, useSession, type ArtistCrowd, type ArtistHeat, type CityPost } from '@/data';
 import { cities } from '@/data/areas';
+import { ago } from '@/data/ago';
 import { cityOf, countryOf, EVERYWHERE, isWide, scopeName, scopesFor } from '@/data/places';
 import { ArtistSearch } from '@/ui/ArtistSearch';
 import { BracketStrip } from '@/ui/BracketStrip';
@@ -162,7 +163,7 @@ export default function CityScreen() {
   );
 
   const renderItem = useCallback(
-    ({ item }: { item: CityPost }) => <PostCard post={item} showCity={isWide(scope)} onOpenArtist={openArtist} />,
+    ({ item }: { item: CityPost }) => <PostCard post={item} posted={ago(item.postedAt)} showCity={isWide(scope)} onOpenArtist={openArtist} />,
     [openArtist, scope],
   );
 

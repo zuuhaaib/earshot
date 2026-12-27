@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { FlatList, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -103,7 +103,7 @@ function Waiting({ request }: { request: SongRequest }) {
   );
 }
 
-function ChatRow({ chat, meId, onHold }: { chat: ChatSummary; meId: string; onHold: () => void }) {
+const ChatRow = React.memo(function ChatRow({ chat, meId, onHold }: { chat: ChatSummary; meId: string; onHold: (chat: ChatSummary) => void }) {
   const fresh = chat.unread > 0;
   const label = fresh ? newLabel(chat) : null;
   const counted = label !== null && label !== 'New';
@@ -114,7 +114,7 @@ function ChatRow({ chat, meId, onHold }: { chat: ChatSummary; meId: string; onHo
       onPress={() => openChat(chat.id)}
       onLongPress={() => {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-        onHold();
+        onHold(chat);
       }}
       accessibilityRole="button"
       accessibilityLabel={`Chat with ${chat.other.name}${counted ? `, ${label}` : ''}${unsent ? '. A message didn’t send' : ''}`}
@@ -169,7 +169,7 @@ function ChatRow({ chat, meId, onHold }: { chat: ChatSummary; meId: string; onHo
       </Card>
     </Holdable>
   );
-}
+});
 
 function SentRow({ request, onHold }: { request: SongRequest; onHold: () => void }) {
   return (
@@ -199,6 +199,12 @@ function SentRow({ request, onHold }: { request: SongRequest; onHold: () => void
   );
 }
 
+type Row =
+  | { kind: 'heading'; id: string; title: string; note?: string }
+  | { kind: 'waiting' | 'sent'; id: string; request: SongRequest }
+  | { kind: 'chat'; id: string; chat: ChatSummary };
+const GAP = { heading: 0, waiting: 20, chat: 12, sent: 0 };
+
 export default function InboxScreen() {
   const insets = useSafeAreaInsets();
   const api = useApi();
@@ -211,7 +217,7 @@ export default function InboxScreen() {
   // one sheet for the held chat; "delete" swaps it for the are-you-sure
   const [sheet, setSheet] = useState<SheetSpec | null>(null);
 
-  const hold = (c: ChatSummary) => {
+  const hold = useCallback((c: ChatSummary) => {
     const first = c.other.name.split(' ')[0];
     const sure: SheetSpec = {
       title: `Delete your chat with ${first}?`,
@@ -247,7 +253,7 @@ export default function InboxScreen() {
         { label: 'block or report', onPress: () => router.push({ pathname: '/safety/[id]', params: { id: c.other.id, kind: 'chat', cid: c.id } }) },
       ],
     });
-  };
+  }, [api, slip]);
 
   const holdSent = (r: SongRequest) => {
     const first = r.to.name.split(' ')[0];
@@ -270,11 +276,26 @@ export default function InboxScreen() {
 
   if (!session?.me || !inbox) return <Paper><SkeletonScreen kind="inbox" back={false} /></Paper>;
   const meId = session.me.id;
+  const rows: Row[] = [];
+  if (inbox.waiting.length) rows.push({ kind: 'heading', id: 'waiting', title: inbox.waiting.some((r) => r.reply) ? 'for you' : inbox.waiting.length === 1 ? 'a song for you' : 'songs for you' });
+  rows.push(...inbox.waiting.map((request): Row => ({ kind: 'waiting', id: request.id, request })));
+  if (inbox.chats.length) rows.push({ kind: 'heading', id: 'chats', title: 'chats' });
+  rows.push(...inbox.chats.map((chat): Row => ({ kind: 'chat', id: chat.id, chat })));
+  if (inbox.sent.length)
+    rows.push({
+      kind: 'heading',
+      id: 'sent',
+      title: 'sent, no answer yet',
+      note: 'If someone accepts, it moves up to chats. If they don’t, it just stays here. Nobody gets a rejection, including you.',
+    });
+  rows.push(...inbox.sent.map((request): Row => ({ kind: 'sent', id: request.id, request })));
   const empty = !asks.length && !inbox.waiting.length && !inbox.chats.length && !inbox.sent.length;
 
   return (
     <Paper>
-      <ScrollView
+      <FlatList
+        data={rows}
+        keyExtractor={(r) => r.kind + r.id}
         refreshControl={refreshControl}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
@@ -285,61 +306,51 @@ export default function InboxScreen() {
           maxWidth: 560,
           alignSelf: 'center',
         }}
-      >
-        <Txt variant="poster" accessibilityRole="header">
-          inbox
-        </Txt>
-
-        <PushCard />
-
-        {empty ? (
-          <Card rotate={-1.2} style={{ marginTop: 28 }} innerStyle={{ padding: 20 }}>
-            <Txt variant="title">Nothing yet, and not because nobody likes you.</Txt>
-            <Txt variant="body" tone="soft" style={{ marginTop: 8 }}>
-              Songs people send you land here. So do the chats that open when one of you says yes. To get things moving, send
-              someone a song from Nearby, or go on air with something playing and see who bites.
+        ListHeaderComponent={
+          <View>
+            <Txt variant="poster" accessibilityRole="header">
+              inbox
             </Txt>
-            <PosterButton label="see who’s nearby" onPress={() => router.navigate('/')} style={{ marginTop: 16, alignSelf: 'flex-start' }} />
-          </Card>
-        ) : null}
 
-        <FriendAsks asks={asks} />
+            <PushCard />
 
-        {inbox.waiting.length ? (
-          <View style={{ marginTop: 24 }}>
-            <Heading>{inbox.waiting.some((r) => r.reply) ? 'for you' : inbox.waiting.length === 1 ? 'a song for you' : 'songs for you'}</Heading>
-            <View style={{ gap: 20 }}>
-              {inbox.waiting.map((r) => (
-                <Waiting key={r.id} request={r} />
-              ))}
+            {empty ? (
+              <Card rotate={-1.2} style={{ marginTop: 28 }} innerStyle={{ padding: 20 }}>
+                <Txt variant="title">Nothing yet, and not because nobody likes you.</Txt>
+                <Txt variant="body" tone="soft" style={{ marginTop: 8 }}>
+                  Songs people send you land here. So do the chats that open when one of you says yes. To get things moving, send
+                  someone a song from Nearby, or go on air with something playing and see who bites.
+                </Txt>
+                <PosterButton label="see who’s nearby" onPress={() => router.navigate('/')} style={{ marginTop: 16, alignSelf: 'flex-start' }} />
+              </Card>
+            ) : null}
+
+            <FriendAsks asks={asks} />
+          </View>
+        }
+        renderItem={({ item: r, index }) =>
+          r.kind === 'heading' ? (
+            <View style={{ marginTop: r.id === 'waiting' ? 24 : 30 }}>
+              <Heading>{r.title}</Heading>
+              {r.note ? (
+                <Txt variant="small" tone="soft" style={{ marginBottom: 6 }}>
+                  {r.note}
+                </Txt>
+              ) : null}
             </View>
-          </View>
-        ) : null}
-
-        {inbox.chats.length ? (
-          <View style={{ marginTop: 30 }}>
-            <Heading>chats</Heading>
-            <View style={{ gap: 12 }}>
-              {inbox.chats.map((c) => (
-                <ChatRow key={c.id} chat={c} meId={meId} onHold={() => hold(c)} />
-              ))}
+          ) : (
+            <View style={{ marginTop: rows[index - 1]?.kind === r.kind ? GAP[r.kind] : 0 }}>
+              {r.kind === 'waiting' ? (
+                <Waiting request={r.request} />
+              ) : r.kind === 'chat' ? (
+                <ChatRow chat={r.chat} meId={meId} onHold={hold} />
+              ) : (
+                <SentRow request={r.request} onHold={() => holdSent(r.request)} />
+              )}
             </View>
-          </View>
-        ) : null}
-
-        {inbox.sent.length ? (
-          <View style={{ marginTop: 30 }}>
-            <Heading>sent, no answer yet</Heading>
-            <Txt variant="small" tone="soft" style={{ marginBottom: 6 }}>
-              If someone accepts, it moves up to chats. If they don’t, it just stays here. Nobody gets a rejection, including
-              you.
-            </Txt>
-            {inbox.sent.map((r) => (
-              <SentRow key={r.id} request={r} onHold={() => holdSent(r)} />
-            ))}
-          </View>
-        ) : null}
-      </ScrollView>
+          )
+        }
+      />
       <Sheet spec={sheet} onClose={() => setSheet(null)} />
     </Paper>
   );

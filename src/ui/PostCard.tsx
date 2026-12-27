@@ -14,7 +14,6 @@ import { Card, InkLink, PinBadge, PosterButton, Tape, Txt } from '@/ui/print';
 import { Sleeve } from '@/ui/Sleeve';
 import { useSlip } from '@/ui/Slip';
 import { SEND_LABEL } from '@/ui/SongCard';
-import { ago } from '@/ui/SongPicker';
 import { useSave } from '@/ui/useSave';
 
 /** The heart on a post: tap to like. On your own it opens who liked it, and stays away until somebody has. */
@@ -104,10 +103,13 @@ function CommentBubble({ post }: { post: CityPost }) {
 
 export const PostCard = React.memo(function PostCard({
   post,
+  posted,
   showCity,
   onOpenArtist,
 }: {
   post: CityPost;
+  /** How long ago, in words: handed in so it moves on even when nothing else about the post has. */
+  posted: string;
   showCity: boolean;
   onOpenArtist: (artist: string) => void;
 }) {
@@ -135,7 +137,7 @@ export const PostCard = React.memo(function PostCard({
               </Txt>
               {/* wraps for a long city, with the time kept in one piece */}
               <Txt variant="meta" tone="soft">
-                {showCity ? `posted to ${post.city}` : 'posted'}{'\u00a0· '}{ago(post.postedAt).replace(/ /g, '\u00a0')}
+                {showCity ? `posted to ${post.city}` : 'posted'}{'\u00a0· '}{posted.replace(/ /g, '\u00a0')}
               </Txt>
             </View>
           </Pressable>

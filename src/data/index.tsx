@@ -15,6 +15,7 @@ import { callServer, isLoggedIn, logOut as logOutOfBackend } from '@/backend/acc
 import { cloudConfigured } from '@/backend/config';
 import { listenToServer } from '@/backend/live';
 import { CloudApi } from './cloud/CloudApi';
+import { keep } from './keep';
 import { openExpoDriver } from './local/expoDriver';
 import { expoSecurity } from './local/expoSecurity';
 import { LocalApi } from './local/LocalApi';
@@ -141,7 +142,7 @@ export function useLive<T>(load: (api: EarshotApi) => Promise<T>, topics: Topic[
     const n = ++seq.current;
     return loader.current(api).then(
       (data) => {
-        if (alive.current && n === seq.current) setState({ data, error: null, loading: false });
+        if (alive.current && n === seq.current) setState((s) => ({ data: keep(s.data, data), error: null, loading: false }));
         return true;
       },
       (e) => {

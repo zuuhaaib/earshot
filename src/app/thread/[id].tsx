@@ -51,7 +51,7 @@ function DeleteLink({ label, onPress }: { label: string; onPress: () => void }) 
   );
 }
 
-function Byline({ person, when, city, threadCity }: { person: Person; when: number; city?: boolean; threadCity: string }) {
+function Byline({ person, when, city, threadCity }: { person: Person; when: string; city?: boolean; threadCity: string }) {
   return (
     <Pressable
       onPress={() => openRoom(person.id)}
@@ -65,7 +65,7 @@ function Byline({ person, when, city, threadCity }: { person: Person; when: numb
           {person.name}
         </Txt>
         <Txt variant="meta" tone="soft" numberOfLines={1}>
-          {ago(when)}
+          {when}
           {/* say so when someone's dropped in from another city */}
           {city && person.homeCity !== threadCity ? ` · visiting from ${cityOf(person.homeCity)}` : ''}
         </Txt>
@@ -76,18 +76,21 @@ function Byline({ person, when, city, threadCity }: { person: Person; when: numb
 
 const Reply = React.memo(function Reply({
   reply,
+  when,
   threadCity,
   meId,
   onDelete,
 }: {
   reply: ThreadReply;
+  /** How long ago, in words: handed in so it moves on even when the reply hasn't changed. */
+  when: string;
   threadCity: string;
   meId: string;
   onDelete: (id: string) => void;
 }) {
   return (
     <View style={{ paddingVertical: 14 }}>
-      <Byline person={reply.person} when={reply.at} city threadCity={threadCity} />
+      <Byline person={reply.person} when={when} city threadCity={threadCity} />
       {reply.body ? (
         <Txt variant="body" style={{ marginTop: 8 }}>
           {reply.body}
@@ -179,7 +182,7 @@ export default function ThreadScreen() {
             refreshControl={refreshControl}
             data={thread.replies}
             keyExtractor={(r) => r.id}
-            renderItem={({ item }) => <Reply reply={item} threadCity={thread.city} meId={meId} onDelete={deleteReply} />}
+            renderItem={({ item }) => <Reply reply={item} when={ago(item.at)} threadCity={thread.city} meId={meId} onDelete={deleteReply} />}
             ItemSeparatorComponent={DashedRule}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="interactive"
@@ -204,7 +207,7 @@ export default function ThreadScreen() {
                     </Txt>
                   ) : null}
                   <View style={{ marginTop: 14 }}>
-                    <Byline person={thread.starter} when={thread.startedAt} threadCity={thread.city} />
+                    <Byline person={thread.starter} when={ago(thread.startedAt)} threadCity={thread.city} />
                   </View>
                   {thread.starter.id === meId ? (
                     <DeleteLink label="Delete your thread" onPress={() => setDoomed({ kind: 'thread', id: thread.id })} />

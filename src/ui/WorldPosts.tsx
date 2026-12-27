@@ -8,6 +8,7 @@ import { View } from 'react-native';
 import { router } from 'expo-router';
 import { useLive } from '@/data';
 import { readable } from '@/data/language';
+import { ago } from '@/data/ago';
 import { EVERYWHERE } from '@/data/places';
 import { PostCard } from '@/ui/PostCard';
 import { Heading, PosterButton } from '@/ui/print';
@@ -28,7 +29,7 @@ export function WorldPosts() {
     <View style={{ marginTop: 30 }}>
       <Heading>meanwhile, on earshot</Heading>
       {posts.map((p) => (
-        <PostCard key={p.id} post={p} showCity onOpenArtist={openArtist} />
+        <PostCard key={p.id} post={p} posted={ago(p.postedAt)} showCity onOpenArtist={openArtist} />
       ))}
       <PosterButton label="see what everyone’s posting" onPress={carryOn} />
     </View>

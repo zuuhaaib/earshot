@@ -448,7 +448,7 @@ export default function ChatScreen() {
   const box = useOutbox(outbox);
   useEffect(() => {
     if (chat) outbox.settle(chat.messages);
-  }, [outbox, chat]);
+  }, [outbox, box, chat]); // box: one you tried again may have been here all along
   // settled again here, so the two copies are never on screen together while the effect above catches up
   const waiting = useMemo(() => settle(box, chat?.messages ?? []), [box, chat]);
   // One you tried again that had got there the first time, long ago: its copy is further back, so go and find it.
