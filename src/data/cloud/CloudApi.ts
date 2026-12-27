@@ -75,6 +75,8 @@ const WAIT_MS = 30_000;
 const SETTLE_MS = 120;
 /** While notices are arriving live, asking the server "anything new?" drops back to this often, unless a screen needs it sooner. */
 const LIVE_PULSE_MS = 60_000;
+/** Just opened: every screen is loading its own data anyway, so the first "anything new?" can wait for the next beat. */
+const OPENING_MS = 3000;
 
 /** Which screens a notice of each kind makes stale. */
 const STALE: Record<string, Topic[]> = {
@@ -120,6 +122,7 @@ export class CloudApi implements EarshotApi {
   private recent = new Map<string, { at: number; waiting: boolean; answer: Promise<unknown> }>();
   private pulsing: Promise<void> | null = null;
   private pulsedAt = 0;
+  private openedAt = 0; // when we first heard who's here
   private tuned = '';
   private stopListening: (() => void) | null = null;
   private live = false;
@@ -187,7 +190,10 @@ export class CloudApi implements EarshotApi {
     const trip = { at: Date.now(), waiting: true, answer };
     this.recent.set(key, trip);
     answer.then(
-      () => (trip.waiting = false),
+      () => {
+        trip.waiting = false;
+        trip.at = Date.now(); // good for a moment from when it arrived
+      },
       () => this.recent.get(key) === trip && this.recent.delete(key),
     );
     return answer as Promise<T>;
@@ -224,6 +230,7 @@ export class CloudApi implements EarshotApi {
       return { me: null, sharing: false, area: null, areaSource: null, nowPlaying: null, needsPassword: false, needsProfile: false, songMatches: false, notify: NOTIFY_ALL_ON, findable: false, member: true };
     }
     const s = await this.read<ServerSession>('get_session');
+    this.openedAt ||= Date.now();
     this.tune(s.me, s.areaId);
     return {
       me: s.me,
@@ -344,6 +351,7 @@ export class CloudApi implements EarshotApi {
   }
 
   refreshNearby(liveMs = LIVE_PULSE_MS): Promise<void> {
+    if (Date.now() - this.openedAt < OPENING_MS) return Promise.resolve();
     // While notices are arriving live there is rarely anything to ask for, so most beats are
     // skipped. The slow beat that remains keeps the residents moving and covers a missed notice.
     if (this.live && !this.pulsing && Date.now() - this.pulsedAt < liveMs) return Promise.resolve();

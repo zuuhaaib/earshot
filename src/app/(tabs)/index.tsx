@@ -422,7 +422,7 @@ export default function NearbyScreen() {
   const onFriends = side === 'friends';
 
   const items = areaId ? (feed.data ?? []) : [];
-  const waiting = !!areaId && pulsed !== areaId && items.length === 0;
+  const waiting = !!areaId && (pulsed !== areaId || feed.loading) && items.length === 0;
   const listening = items.filter((i) => i.status === 'playing').length;
   const aroundCode = items[0]?.around;
   const canHop = session.hoppable !== undefined; // the server knows how

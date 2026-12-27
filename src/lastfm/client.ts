@@ -6,7 +6,7 @@
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { FunctionsHttpError } from '@supabase/supabase-js';
-import { backendClient, callServer, serverIsSetUp } from '@/backend/accounts';
+import { backendClient, callServer } from '@/backend/accounts';
 import { cloudConfigured } from '@/backend/config';
 import { LASTFM_API, LASTFM_API_KEY, LASTFM_FUNCTION } from './config';
 import { cleanUsername, looksLikeUsername, readProblem, readRecent, readUser, type LastfmPlaying, type LastfmProblem } from './match';
@@ -37,7 +37,6 @@ async function save(userId: string, username: string | null) {
   else await SecureStore.deleteItemAsync(key);
 }
 
-const onServer = async () => cloudConfigured() && (await serverIsSetUp());
 let changes = 0;
 
 /**
@@ -46,7 +45,7 @@ let changes = 0;
  */
 async function change(userId: string, username: string | null) {
   changes++;
-  if (await onServer()) await callServer('set_lastfm', { p_user: username });
+  if (cloudConfigured()) await callServer('set_lastfm', { p_user: username });
   changes++;
   await save(userId, username);
 }
@@ -100,7 +99,7 @@ async function ask(method: string, username: string, extra: Record<string, strin
  */
 export async function connectedAs(userId: string): Promise<string | null> {
   const here = await load(userId);
-  if (!(await onServer())) return here;
+  if (!cloudConfigured()) return here;
   const before = changes;
   try {
     const there = (await callServer('get_lastfm')) as string | null;

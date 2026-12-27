@@ -25,7 +25,6 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('@/backend/config', () => ({ cloudConfigured: () => true }));
 jest.mock('@/backend/accounts', () => ({
-  serverIsSetUp: async () => true,
   isLoggedIn: async () => true,
   logOut: async () => {},
   callServer: async (fn: string) => {
@@ -108,6 +107,8 @@ async function cost(event: () => unknown) {
 beforeAll(async () => {
   jest.useFakeTimers();
   for (const [name, files] of Object.entries(FILES)) for (const f of files) if (!loads([f]).length) throw new Error(`nothing found in ${f} for ${name}`);
+  await show('nearby', 'tabs');
+  await wait(3000); // past opening, when the first beat sits out
   // been everywhere once, so nothing is waiting to catch up
   for (const tab of ['nearby', 'city', 'inbox']) await show(tab, 'tabs');
   await show('chat');

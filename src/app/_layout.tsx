@@ -18,7 +18,7 @@ import { CourierPrime_400Regular, CourierPrime_700Bold } from '@expo-google-font
 import { NanumPenScript_400Regular } from '@expo-google-fonts/nanum-pen-script';
 import { onScreen } from '@/backend/push';
 import { useCloudSessionSync } from '@/backend/sync';
-import { DataProvider, useApi } from '@/data';
+import { DataProvider, startEarly, useApi } from '@/data';
 import { stopPreview } from '@/music';
 import { colors } from '@/theme';
 import { Offline } from '@/ui/Offline';
@@ -39,6 +39,7 @@ export default function RootLayout() {
   useEffect(() => stopPreview(), [pathname]);
   useEffect(() => onScreen(pathname), [pathname]);
 
+  useEffect(startEarly, []);
   const [loaded, error] = useFonts({
     BowlbyOne_400Regular,
     Besley_500Medium,

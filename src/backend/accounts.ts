@@ -11,7 +11,7 @@ import { AppState, Platform } from 'react-native';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { makeRedirectUri } from 'expo-auth-session';
 import * as WebBrowser from 'expo-web-browser';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createClient, isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js';
 import { cloudConfigured, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from './config';
 import { dropOutbox } from '@/data/outbox';
 
@@ -167,17 +167,6 @@ const cleanHandle = (handle: string) =>
 
 // ---- profile ----------------------------------------------------------------
 
-type ProfileRow = {
-  id: string;
-  handle: string;
-  name: string;
-  badge: string;
-  badge_color: string;
-  tagline: string;
-  bio: string;
-  home_city: string;
-};
-
 /** Call one of the backend's functions. Rejects with an Error whose message is the server's reason code. */
 export async function callServer(fn: string, args: Record<string, unknown> = {}, retried = false): Promise<unknown> {
   if (!cloudConfigured()) throw new CloudError('not-configured');
@@ -201,53 +190,22 @@ export async function callServer(fn: string, args: Record<string, unknown> = {},
   return result.data;
 }
 
-/** Whether anyone is logged in to the backend on this phone. Reads the stored session; no network. */
+/**
+ * Whether anyone is logged in to the backend on this phone. Reads the stored session; no network unless it's an hour old
+ * and has to be renewed. Failing to reach the server for that isn't being logged out, so it throws instead of saying no.
+ */
 export async function isLoggedIn(): Promise<boolean> {
   if (!cloudConfigured()) return false;
-  const { data } = await supabase().auth.getSession();
+  const { data, error } = await supabase().auth.getSession();
+  if (!data.session && isAuthRetryableFetchError(error)) throw new CloudError('network', error.message);
   return !!data.session;
 }
 
-let setUp: boolean | null = null;
-
-/**
- * Whether the backend has earshot's full database (supabase/schema.sql), as
- * opposed to nothing, or only the first accounts-only script. Asked once.
- */
-export async function serverIsSetUp(): Promise<boolean> {
-  if (setUp !== null) return setUp;
-  try {
-    await callServer('get_session');
-    setUp = true;
-  } catch (e) {
-    // "no such function" is a definite no. Anything else (offline, say) is a maybe; assume yes so
-    // the app doesn't quietly switch to phone-only data because the wifi blinked.
-    setUp = !(e instanceof CloudError && e.code === 'no-setup');
-  }
-  return setUp;
-}
-
-async function profileFor(userId: string, email: string): Promise<CloudProfile> {
-  if (await serverIsSetUp()) {
-    const session = (await callServer('get_session')) as { me: (Omit<CloudProfile, 'email' | 'badgeColor' | 'homeCity'> & { badgeColor: string; homeCity: string }) | null };
-    if (!session.me) throw new CloudError('no-setup', 'no profile for this account');
-    const me = session.me;
-    return { id: me.id, email, name: me.name, handle: me.handle, badge: me.badge, badgeColor: me.badgeColor, tagline: me.tagline, bio: me.bio, homeCity: me.homeCity };
-  }
-  // Only the first, accounts-only script has been run: profiles are a plain table.
-  const { data } = await attempt(async () => await supabase().from('profiles').select('*').eq('id', userId).maybeSingle<ProfileRow>());
-  if (!data) throw new CloudError('no-setup', 'no profile row for this account');
-  return {
-    id: data.id,
-    email,
-    name: data.name,
-    handle: data.handle,
-    badge: data.badge,
-    badgeColor: data.badge_color,
-    tagline: data.tagline,
-    bio: data.bio,
-    homeCity: data.home_city,
-  };
+/** The profile of whoever is logged in. */
+async function profileFor(email: string): Promise<CloudProfile> {
+  const { me } = (await callServer('get_session')) as { me: Omit<CloudProfile, 'email'> | null };
+  if (!me) throw new CloudError('no-setup', 'no profile for this account');
+  return { id: me.id, email, name: me.name, handle: me.handle, badge: me.badge, badgeColor: me.badgeColor, tagline: me.tagline, bio: me.bio, homeCity: me.homeCity };
 }
 
 /** Whoever is logged in to the backend on this phone, or null. Doesn't need the network if nobody is. */
@@ -256,7 +214,7 @@ export async function currentAccount(): Promise<CloudProfile | null> {
   const { data } = await supabase().auth.getSession();
   const user = data.session?.user;
   if (!user) return null;
-  return profileFor(user.id, user.email ?? '');
+  return profileFor(user.email ?? '');
 }
 
 /** Be told when the backend session ends (logged out elsewhere, revoked, expired). */
@@ -266,25 +224,6 @@ export function onLoggedOut(listener: () => void): () => void {
     if (event === 'SIGNED_OUT') listener();
   });
   return () => data.subscription.unsubscribe();
-}
-
-/** Save profile changes to the backend. Only your own row can be changed; the database enforces that. */
-export async function saveProfile(profile: Pick<CloudProfile, 'id' | 'name' | 'badge' | 'badgeColor' | 'tagline' | 'bio' | 'homeCity'>): Promise<void> {
-  if (await serverIsSetUp()) return; // the server-backed data layer already saved it through its own function
-  await attempt(
-    async () =>
-      await supabase()
-        .from('profiles')
-        .update({
-          name: profile.name,
-          badge: profile.badge,
-          badge_color: profile.badgeColor,
-          tagline: profile.tagline,
-          bio: profile.bio,
-          home_city: profile.homeCity,
-        })
-        .eq('id', profile.id),
-  );
 }
 
 // ---- sign-up ----------------------------------------------------------------
@@ -321,7 +260,7 @@ export async function confirmEmail(email: string, code: string): Promise<CloudPr
     async () => await supabase().auth.verifyOtp({ email: email.trim().toLowerCase(), token: code.replace(/\D/g, ''), type: 'email' }),
   );
   if (!data.user) throw new CloudError('bad-code');
-  return profileFor(data.user.id, data.user.email ?? email);
+  return profileFor(data.user.email ?? email);
 }
 
 /** Send the sign-up code again. The server allows one a minute. */
@@ -335,7 +274,7 @@ export async function logIn(email: string, password: string): Promise<CloudProfi
   if (!looksLikeEmail(email)) throw new CloudError('bad-email');
   const { data } = await attempt(async () => await supabase().auth.signInWithPassword({ email: email.trim().toLowerCase(), password }));
   if (!data.user) throw new CloudError('wrong');
-  return profileFor(data.user.id, data.user.email ?? email);
+  return profileFor(data.user.email ?? email);
 }
 
 // push.ts hands this over when it loads (it imports this file, so this file can't import it).
@@ -366,7 +305,7 @@ export async function finishReset(email: string, code: string, password: string)
   );
   if (!data.user) throw new CloudError('bad-code');
   await attempt(async () => await supabase().auth.updateUser({ password }));
-  return profileFor(data.user.id, data.user.email ?? email);
+  return profileFor(data.user.email ?? email);
 }
 
 /** Change the password of whoever is logged in. */
@@ -440,7 +379,7 @@ export async function signInWithGoogle(): Promise<CloudProfile> {
   );
   const user = session.data.user;
   if (!user) throw new CloudError('network', 'no user after Google sign-in');
-  return profileFor(user.id, user.email ?? '');
+  return profileFor(user.email ?? '');
 }
 
 // ---- Sign in with Apple ---------------------------------------------------------
@@ -488,7 +427,7 @@ export async function signInWithApple(): Promise<CloudProfile> {
   const parts = [credential.fullName?.givenName, credential.fullName?.familyName].filter(Boolean);
   if (parts.length) await supabase().auth.updateUser({ data: { full_name: parts.join(' ') } }).catch(() => {});
 
-  return profileFor(user.id, user.email ?? credential.email ?? '');
+  return profileFor(user.email ?? credential.email ?? '');
 }
 
 /** Whether this login came from Sign in with Apple on an iPhone, so deleting it has to tell Apple too. */

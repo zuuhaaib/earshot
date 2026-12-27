@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Pressable, View } from 'react-native';
 import { Redirect, type Href } from 'expo-router';
 import { Tabs } from 'expo-router/js-tabs';
@@ -90,7 +90,13 @@ function TabBar({ state, navigateToTab }: TabBarProps) {
 
 export default function TabsLayout() {
   const api = useApi();
-  const { data: session } = useSession();
+  const { data: session, error, reload } = useSession();
+  // Nothing to show until we know who's here, so if that didn't get through keep asking.
+  useEffect(() => {
+    if (session || !error) return;
+    const timer = setTimeout(reload, 2000);
+    return () => clearTimeout(timer);
+  }, [session, error, reload]);
   // Keeps "what you've got on" in step with Spotify while the signed-in app is open.
   useSpotifySync(api, SPOTIFY_ENABLED ? (session?.me?.id ?? null) : null);
   useLastfmSync(api, session?.me?.id ?? null);

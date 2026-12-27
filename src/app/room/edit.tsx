@@ -8,7 +8,6 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { pushProfile } from '@/backend/sync';
 import { useApi, useSession, type DisplayFont, type RoomSection, type RoomTheme, type SectionKind } from '@/data';
 import { fonts } from '@/theme';
 import { lookNames, looks, swatches } from '@/theme/looks';
@@ -148,10 +147,7 @@ export default function EditRoom() {
     }
     setSaving(true);
     try {
-      if (aboutDirty) {
-        await api.updateProfile(profile);
-        pushProfile(api); // and to the backend, if this account lives there
-      }
+      if (aboutDirty) await api.updateProfile(profile);
       await api.saveRoom(room, draft.added, draft.signedUpTo);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       slip('Saved. It looks like you live here now.');

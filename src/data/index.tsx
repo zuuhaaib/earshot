@@ -11,7 +11,7 @@ import { useFocusEffect } from 'expo-router';
 import { colors } from '@/theme';
 import { Card, Paper, PosterButton, Txt } from '@/ui/print';
 import type { EarshotApi, Topic } from './api';
-import { callServer, isLoggedIn, logOut as logOutOfBackend, serverIsSetUp } from '@/backend/accounts';
+import { callServer, isLoggedIn, logOut as logOutOfBackend } from '@/backend/accounts';
 import { cloudConfigured } from '@/backend/config';
 import { listenToServer } from '@/backend/live';
 import { CloudApi } from './cloud/CloudApi';
@@ -43,9 +43,8 @@ export function openPhone(): Promise<LocalApi> {
 
 function openLocal(): Promise<EarshotApi> {
   shared.__earshotApi ??= (async () => {
-    // With the backend configured and its database set up, everything lives there.
-    // If only the first accounts script has been run, data stays on the phone as before.
-    if (cloudConfigured() && (await serverIsSetUp())) return new CloudApi(callServer, logOutOfBackend, isLoggedIn, listenToServer);
+    // With the backend configured, everything lives there.
+    if (cloudConfigured()) return new CloudApi(callServer, logOutOfBackend, isLoggedIn, listenToServer);
     return openPhone();
   })().catch((e) => {
     shared.__earshotApi = undefined; // let "try again" really try again
@@ -53,6 +52,9 @@ function openLocal(): Promise<EarshotApi> {
   });
   return shared.__earshotApi;
 }
+
+/** Ask who's here before the screens can be drawn (the fonts are still loading), so the answer is ready or on its way when they are. */
+export const startEarly = () => void openLocal().then((api) => api.getSession()).catch(() => {}); // the screens ask again, and say so if it fails
 
 const ApiContext = createContext<EarshotApi | null>(null);
 

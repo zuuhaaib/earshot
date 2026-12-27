@@ -8,7 +8,6 @@ import { FlatList, Pressable, ScrollView, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { pushProfile } from '@/backend/sync';
 import { useApi, useLive, usePulse, useSession, type ArtistCrowd, type ArtistHeat, type CityPost } from '@/data';
 import { cities } from '@/data/areas';
 import { cityOf, countryOf, EVERYWHERE, isWide, scopeName, scopesFor } from '@/data/places';
@@ -285,7 +284,6 @@ export default function CityScreen() {
                     if (c === home) return setMoving(false);
                     api.setHomeCity(c).then(
                       () => {
-                        pushProfile(api);
                         setPicked(c);
                         setMoving(false);
                         slip(`Home is ${cityOf(c)} now. Welcome to the neighbourhood.`);

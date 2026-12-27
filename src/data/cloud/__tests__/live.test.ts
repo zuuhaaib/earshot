@@ -111,6 +111,10 @@ test('asks the server "anything new?" far less often while notices are live', as
   const pulses = () => calls.filter((c) => c === 'pulse').length;
 
   await api.refreshNearby();
+  expect(pulses()).toBe(0); // just opened: everything is loading anyway
+  jest.advanceTimersByTime(3000);
+
+  await api.refreshNearby();
   await api.refreshNearby();
   expect(pulses()).toBe(2); // not connected yet: every beat goes
 
