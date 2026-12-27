@@ -49,7 +49,7 @@ jest.mock('@/ui/print', () => ({ Paper: () => null }));
 /** Each useLive in a file: which call it makes and what it listens for. */
 const loads = (files: string[]) =>
   files.flatMap((f) =>
-    [...readFileSync(`src/${f}`, 'utf8').matchAll(/useLive\(\(a\) => a\.(\w+)\(.*?\), (\[[^\]]*\])/g)].map((m) => ({
+    [...readFileSync(`src/${f}`, 'utf8').matchAll(/useLive\(\s*(?:async )?\(a\) =>[^]*?\ba\.(\w+)\([^]*?(\['[^\]]*\])/g)].map((m) => ({
       call: m[1] as keyof EarshotApi,
       topics: JSON.parse(m[2].replace(/'/g, '"')) as Topic[],
     })),

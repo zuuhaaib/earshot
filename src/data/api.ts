@@ -184,7 +184,8 @@ export interface EarshotApi {
   /** How many things in the inbox want your attention. */
   getInboxCount(): Promise<number>;
   getLink(personId: string): Promise<Link>;
-  getChat(chatId: string): Promise<Chat | null>;
+  /** The newest `older` messages. With `since` (a time), everything from then on and `older` more before it. */
+  getChat(chatId: string, older: number, since?: number): Promise<Chat | null>;
   /** `replyTo` is the id of the message this one answers. Sending the same `clientId` again never makes a second copy. */
   sendMessage(chatId: string, body: string, replyTo?: string, clientId?: string): Promise<void>;
   /** Unsend one of your own messages: gone for both of you. */

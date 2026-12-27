@@ -3,7 +3,7 @@
  * the top of the conversation for as long as the conversation exists.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, FlatList, Linking, Pressable, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, AppState, FlatList, Linking, Pressable, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming, type SharedValue } from 'react-native-reanimated';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -332,13 +332,50 @@ const Bubble = React.memo(function Bubble({
   );
 });
 
+/** How many messages a chat opens with. */
+const PAGE = 50;
+const RETRY_MS = 3000;
+
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
   const api = useApi();
   const slip = useSlip();
   const { data: session } = useSession();
-  const { data: chat, loading } = useLive((a) => a.getChat(id), ['inbox', 'chat', 'session'], [id]);
+  // What's loaded: everything from `since` on, plus `older` more before it that have been asked for. Every refresh asks for
+  // all of it again, so reactions and unsends are right however far back you've gone, and new messages push nothing out.
+  // shortcut: far back in a very long chat that's a lot per refresh; past a few hundred, load pages apart if people do that.
+  const loaded = useRef<{ id: string; since?: number; older: number }>({ id, older: PAGE });
+  const { data: chat, loading, reload } = useLive(
+    async (a) => {
+      if (loaded.current.id !== id) loaded.current = { id, older: PAGE };
+      const asked = loaded.current;
+      const got = await a.getChat(id, asked.older, asked.since);
+      const oldest = got?.messages[0]?.sentAt;
+      // not if more was asked for meanwhile: that answer is still to come
+      if (oldest && loaded.current === asked) loaded.current = { id, since: Math.min(oldest, asked.since ?? oldest), older: 0 };
+      return got;
+    },
+    ['inbox', 'chat', 'session'],
+    [id],
+  );
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => void (here.current = false);
+  }, []);
+  const fetching = useRef(false);
+  const loadOlder = useCallback(() => {
+    if (!chat?.earlier || fetching.current) return;
+    loaded.current = { ...loaded.current, older: Math.max(PAGE, chat.messages.length) }; // twice as many each time
+    fetching.current = true;
+    // the list asks once per length, so if this doesn't get through it's up to us to try again
+    const fetchIt = async () => {
+      if (!here.current || (await reload())) fetching.current = false;
+      else setTimeout(fetchIt, RETRY_MS);
+    };
+    fetchIt();
+  }, [chat, reload]);
   usePulse(5_000);
 
   const [draft, setDraft] = useState('');
@@ -414,6 +451,11 @@ export default function ChatScreen() {
   }, [outbox, chat]);
   // settled again here, so the two copies are never on screen together while the effect above catches up
   const waiting = useMemo(() => settle(box, chat?.messages ?? []), [box, chat]);
+  // One you tried again that had got there the first time, long ago: its copy is further back, so go and find it.
+  useEffect(() => {
+    const oldest = chat?.messages[0]?.sentAt;
+    if (oldest && waiting.some((o) => !o.failed && o.sentAt < oldest)) loadOlder();
+  }, [chat, waiting, loadOlder]);
   const outgoing = useMemo(() => new Map(waiting.map((o) => [o.key, o])), [waiting]);
   // The list is drawn bottom-up, so newest first.
   const newestFirst = useMemo(
@@ -424,11 +466,6 @@ export default function ChatScreen() {
       ].reverse(),
     [chat, waiting, meId],
   );
-  const here = useRef(true);
-  useEffect(() => {
-    here.current = true;
-    return () => void (here.current = false);
-  }, []);
   const notSent = useCallback(
     (e: unknown) => {
       if (hitLimit(e)) slip('That’s a lot of messages very fast. Give it a minute, then try again.');
@@ -653,7 +690,7 @@ export default function ChatScreen() {
               renderItem={({ item, index }) => {
                 const newer = newestFirst[index - 1]; // drawn bottom-up, so the next message in time is the one before
                 const showTime = !newer || newer.fromId !== item.fromId || newer.sentAt - item.sentAt > GROUP_MS;
-                const quoted = item.replyTo ? byId.get(item.replyTo) : undefined;
+                const quoted = item.replyTo ? (byId.get(item.replyTo) ?? item.quoted ?? undefined) : undefined;
                 return (
                   <Bubble
                     message={item}
@@ -676,10 +713,16 @@ export default function ChatScreen() {
               }}
               // the song that started it is the first thing in the conversation, and scrolls away like the rest (inverted: the footer is the top)
               ListFooterComponent={
-                <View style={{ marginHorizontal: -16 }}>
-                  <Pinned chat={chat} meId={meId} />
-                </View>
+                chat.earlier ? (
+                  <ActivityIndicator color={colors.ink} accessibilityLabel="Loading older messages" style={{ paddingVertical: 20 }} />
+                ) : (
+                  <View style={{ marginHorizontal: -16 }}>
+                    <Pinned chat={chat} meId={meId} />
+                  </View>
+                )
               }
+              onEndReached={loadOlder}
+              onEndReachedThreshold={1}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="interactive"
               showsVerticalScrollIndicator={false}

@@ -1516,26 +1516,42 @@ language sql stable security definer set search_path = '' as $$
     where f.to_id = app.me() and f.status = 'pending' and not f.withdrawn and not app.blocked(f.to_id, f.from_id)))::integer
 $$;
 
-create or replace function public.get_chat(p_chat text) returns jsonb
+-- The newest p_older messages; with p_since, everything from that moment on and p_older more before it. That's how the app
+-- asks again for all it has on screen, so reactions and unsends in it are never out of date. Without p_older (apps from
+-- before this) it's the whole chat. 'earlier' says whether there's more to load.
+drop function if exists public.get_chat(text);
+create or replace function public.get_chat(p_chat text, p_older integer default null, p_since bigint default null) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
-declare v text := app.me(); q app.requests;
+declare v text := app.me(); q app.requests; hidden bigint; since bigint;
 begin
   if v is null or p_chat !~ '^\d+$' then return null; end if;
   select * into q from app.requests where id = p_chat::bigint and status = 'accepted' and (from_id = v or to_id = v);
   if not found then return null; end if; -- not yours to read
   if app.i_blocked(v, case when q.from_id = v then q.to_id else q.from_id end) then return null; end if;
+  hidden := coalesce((select ch.hidden_at from app.chat_hides ch where ch.request_id = q.id and ch.user_id = v), 0);
+  if p_older is not null then
+    select min(x.created_at) into since from (
+      select m.created_at from app.messages m
+      where m.request_id = q.id and m.created_at > hidden and (p_since is null or m.created_at < p_since)
+      order by m.created_at desc limit greatest(p_older, 0)) x;
+    since := coalesce(since, p_since);
+  end if;
+  since := greatest(since, hidden + 1);
   return jsonb_build_object(
     'id', q.id::text,
+    'earlier', exists (select 1 from app.messages m where m.request_id = q.id and m.created_at > hidden and m.created_at < since),
     'other', app.person_by_id(case when q.from_id = v then q.to_id else q.from_id end),
     'opener', app.request_json(q),
     'muted', exists (select 1 from app.chat_mutes cm where cm.request_id = q.id and cm.user_id = v),
     'messages', (select coalesce(jsonb_agg(
         jsonb_build_object('id', m.id::text, 'fromId', m.from_id, 'body', m.body, 'track', app.track_by_id(m.track_id), 'sentAt', m.created_at,
           'replyTo', m.reply_to::text, 'clientId', case when m.from_id = v then m.client_id end,
+          -- what it answers, if that's further back than this (never from before you deleted the chat)
+          'quoted', (select jsonb_build_object('id', r.id::text, 'fromId', r.from_id, 'body', left(r.body, 200), 'track', app.track_by_id(r.track_id), 'sentAt', r.created_at)
+                     from app.messages r where r.id = m.reply_to and r.created_at > hidden and r.created_at < since),
           'reactions', (select coalesce(jsonb_agg(jsonb_build_object('fromId', mr.user_id, 'emoji', mr.emoji) order by mr.created_at, mr.user_id), '[]'::jsonb)
                         from app.message_reactions mr where mr.message_id = m.id and mr.emoji is not null))
-        order by m.created_at, m.id), '[]'::jsonb) from app.messages m where m.request_id = q.id
-          and m.created_at > coalesce((select ch.hidden_at from app.chat_hides ch where ch.request_id = q.id and ch.user_id = v), 0)));
+        order by m.created_at, m.id), '[]'::jsonb) from app.messages m where m.request_id = q.id and m.created_at >= since));
 end $$;
 
 drop function if exists public.send_message(text, text);

@@ -412,8 +412,8 @@ export class CloudApi implements EarshotApi {
   getLink(personId: string) {
     return this.read<Link>('get_link', { p_person: personId });
   }
-  getChat(chatId: string) {
-    return this.read<Chat | null>('get_chat', { p_chat: chatId });
+  getChat(chatId: string, older: number, since?: number) {
+    return this.read<Chat | null>('get_chat', { p_chat: chatId, p_older: older, p_since: since ?? null });
   }
   async sendMessage(chatId: string, body: string, replyTo?: string, clientId?: string) {
     if (!body.trim()) return;

@@ -116,6 +116,8 @@ export type ChatMessage = {
   sentAt: number;
   /** The message this one answers. It may not be in the chat any more (unsent, or from before you deleted the chat). */
   replyTo?: string | null;
+  /** That message, when it's further back than what's loaded. */
+  quoted?: ChatMessage | null;
   /** On your own messages: the id this phone gave it when it was sent, which is how the copy on its way finds it. */
   clientId?: string | null;
   /** At most one each. Missing from a server that predates them. */
@@ -132,6 +134,8 @@ export type Chat = {
   other: Person;
   opener: SongRequest;
   messages: ChatMessage[];
+  /** There are older messages than these to load. */
+  earlier?: boolean;
   /** You've muted this chat's notifications. Only the backend sends notifications, so phone-only chats never are. */
   muted?: boolean;
 };
