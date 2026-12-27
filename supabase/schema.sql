@@ -1495,9 +1495,26 @@ language plpgsql stable security definer set search_path = '' as $$
 declare v text := app.me();
 begin
   if v is null then return 0; end if;
+  -- The chats app.chat_summaries would call unread, counted without putting together what each one says.
   return (select count(*)::integer from app.requests q where q.to_id = v and q.status = 'pending' and not app.i_blocked(v, q.from_id))
-       + (select count(*)::integer from jsonb_array_elements(app.chat_summaries(v)) c where (c ->> 'unread')::integer > 0);
+       + (select count(*)::integer
+          from app.requests q
+          left join app.chat_reads cr on cr.request_id = q.id and cr.user_id = v
+          left join app.chat_hides ch on ch.request_id = q.id and ch.user_id = v
+          where q.status = 'accepted' and (q.from_id = v or q.to_id = v)
+            and not app.i_blocked(v, case when q.from_id = v then q.to_id else q.from_id end)
+            and case when cr.read_at is null and ch.hidden_at is null then true -- never opened
+                else exists (select 1 from app.messages m where m.request_id = q.id and (cr.read_at is null or m.from_id <> v)
+                             and m.created_at > greatest(coalesce(cr.read_at, 0), coalesce(ch.hidden_at, 0))) end);
 end $$;
+
+-- The number on the inbox tab. Friend requests count as one however many there are, so new messages still show. Apart
+-- from get_inbox_count, because apps from before friends would show a number with nothing behind it.
+create or replace function public.get_inbox_badge() returns integer
+language sql stable security definer set search_path = '' as $$
+  select public.get_inbox_count() + (exists (select 1 from app.friends f
+    where f.to_id = app.me() and f.status = 'pending' and not f.withdrawn and not app.blocked(f.to_id, f.from_id)))::integer
+$$;
 
 create or replace function public.get_chat(p_chat text) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
@@ -1615,20 +1632,26 @@ begin
         '/chat/' || q.id);
     end if;
   end if;
-  perform app.tell('person:' || v, 'inbox');
-  perform app.tell('person:' || other, 'inbox');
+  perform app.tell('person:' || v, 'chat');
+  perform app.tell('person:' || other, 'chat');
 end $$;
 
-create or replace function public.mark_chat_read(p_chat text) returns void
+-- Read up to p_seen, the newest message on their screen ('' for a chat with none), so one that lands meanwhile stays
+-- unread. Without p_seen (apps up to 1.2.2 before this) it's everything so far. Never goes back to unread.
+drop function if exists public.mark_chat_read(text);
+create or replace function public.mark_chat_read(p_chat text, p_seen text default null) returns void
 language plpgsql security definer set search_path = '' as $$
-declare v text := app.need_me();
+declare v text := app.need_me(); q app.requests; at bigint := app.now_ms();
 begin
-  if p_chat !~ '^\d+$' or not exists (
-    select 1 from app.requests where id = p_chat::bigint and status = 'accepted' and (from_id = v or to_id = v)) then
-    return;
+  if p_chat !~ '^\d+$' then return; end if;
+  select * into q from app.requests where id = p_chat::bigint and status = 'accepted' and (from_id = v or to_id = v);
+  if not found then return; end if;
+  if p_seen is not null then
+    at := coalesce(case when p_seen ~ '^\d{1,18}$' then (select created_at from app.messages where id = p_seen::bigint and request_id = q.id) end,
+                   q.answered_at, q.created_at);
   end if;
-  insert into app.chat_reads (request_id, user_id, read_at) values (p_chat::bigint, v, app.now_ms())
-    on conflict (request_id, user_id) do update set read_at = excluded.read_at;
+  insert into app.chat_reads as cr (request_id, user_id, read_at) values (q.id, v, at)
+    on conflict (request_id, user_id) do update set read_at = greatest(cr.read_at, excluded.read_at);
 end $$;
 
 -- Delete a chat, for you only. Everything said so far disappears from your
@@ -2249,7 +2272,8 @@ begin
   if position(key in told) > 0 then return; end if;
   perform set_config('earshot.told', told || key, true);
   begin
-    perform realtime.send(jsonb_build_object('what', what), 'changed', topic, true);
+    -- 'chat' is said as an 'inbox' with a detail: apps from before it would reload everything on a kind they don't know
+    perform realtime.send(case when what = 'chat' then '{"what":"inbox","only":"chat"}'::jsonb else jsonb_build_object('what', what) end, 'changed', topic, true);
   exception when others then null;
   end;
 end $$;
@@ -2287,8 +2311,8 @@ language plpgsql security definer set search_path = '' as $$
 declare q app.requests;
 begin
   select * into q from app.requests where id = new.request_id;
-  perform app.tell('person:' || q.from_id, 'inbox');
-  perform app.tell('person:' || q.to_id, 'inbox');
+  perform app.tell('person:' || q.from_id, 'chat');
+  perform app.tell('person:' || q.to_id, 'chat');
   return null;
 end $$;
 
@@ -3576,9 +3600,12 @@ end $$;
 -- Unsend: gone for both of you.
 create or replace function public.unsend_message(p_message text) returns void
 language plpgsql security definer set search_path = '' as $$
-declare v text := app.need_me();
+declare v text := app.need_me(); q app.requests;
 begin
-  if p_message ~ '^\d+$' then delete from app.messages where id = p_message::bigint and from_id = v; end if;
+  if p_message !~ '^\d+$' then return; end if;
+  delete from app.messages m using app.requests r where m.id = p_message::bigint and m.from_id = v and r.id = m.request_id returning r.* into q;
+  perform app.tell('person:' || q.from_id, 'chat'); -- nobody, if there was nothing to unsend
+  perform app.tell('person:' || q.to_id, 'chat');
 end $$;
 
 -- Take your entry out of someone's guestbook.

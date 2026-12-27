@@ -74,6 +74,12 @@ test('a burst of notices reloads the right screens once', async () => {
   expect(reloads.sort()).toEqual(['city', 'inbox', 'nearby']);
 
   reloads.length = 0;
+  api.subscribe('chat', () => reloads.push('chat'));
+  listening[0].notice('chat');
+  jest.advanceTimersByTime(200);
+  expect(reloads).toEqual(['chat']);
+
+  reloads.length = 0;
   listening[0].notice('something-new');
   jest.advanceTimersByTime(200);
   expect(reloads.sort()).toEqual(['artist', 'city', 'inbox', 'nearby', 'room']);
@@ -112,11 +118,38 @@ test('asks the server "anything new?" far less often while notices are live', as
   await api.refreshNearby();
   await api.refreshNearby();
   expect(pulses()).toBe(2);
-  jest.advanceTimersByTime(16_000);
+  jest.advanceTimersByTime(31_000);
   await api.refreshNearby();
+  expect(pulses()).toBe(2);
+  await api.refreshNearby(30_000); // a screen that needs it sooner
   expect(pulses()).toBe(3);
+  jest.advanceTimersByTime(61_000);
+  await api.refreshNearby();
+  expect(pulses()).toBe(4);
 
   listening[0].state(false); // connection lost: back to every beat
   await api.refreshNearby();
-  expect(pulses()).toBe(4);
+  expect(pulses()).toBe(5);
+});
+
+test('screens share an answer still on its way, but never one that set off before a change', async () => {
+  const answers: ((v: unknown) => void)[] = [];
+  const api = new CloudApi((fn) => (fn === 'get_inbox' ? new Promise((done) => answers.push(done)) : Promise.resolve(null)), async () => {});
+  const first = api.getInbox();
+  jest.advanceTimersByTime(5000); // a slow connection
+  const second = api.getInbox();
+  expect(answers).toHaveLength(1);
+
+  await api.markChatRead('1', '');
+  const after = api.getInbox();
+  expect(answers).toHaveLength(2);
+  answers[0]('old');
+  answers[1]('new');
+  expect(await Promise.all([first, second, after])).toEqual(['old', 'old', 'new']);
+
+  jest.advanceTimersByTime(1000); // come and gone: ask afresh
+  api.getInbox();
+  jest.advanceTimersByTime(31_000); // lost on the way: stop waiting for it
+  api.getInbox();
+  expect(answers).toHaveLength(4);
 });

@@ -204,7 +204,7 @@ export default function InboxScreen() {
   const api = useApi();
   const slip = useSlip();
   const { data: session } = useSession();
-  const { data: inbox, reload } = useLive((a) => a.getInbox(), ['inbox', 'session']);
+  const { data: inbox, reload } = useLive((a) => a.getInbox(), ['inbox', 'chat', 'unread', 'session']);
   const { data: asks = [], reload: reloadAsks } = useLive((a) => a.getFriendAsks(), ['inbox', 'session']);
   const refreshControl = usePull(async () => (await Promise.all([reload(), reloadAsks()]))[0]);
   usePulse(15_000);

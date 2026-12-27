@@ -119,9 +119,10 @@ export const reloadEverything = () => reloaders.forEach((reload) => reload());
 
 /**
  * Load something and keep it current: reloads whenever one of `topics`
- * changes, or when `deps` do.
+ * changes, or when `deps` do. A screen that's covered or on another tab waits,
+ * and reloads once when you're back on it, unless it's `always` needed.
  */
-export function useLive<T>(load: (api: EarshotApi) => Promise<T>, topics: Topic[], deps: unknown[] = []): Live<T> {
+export function useLive<T>(load: (api: EarshotApi) => Promise<T>, topics: Topic[], deps: unknown[] = [], always = false): Live<T> {
   const api = useApi();
   const [state, setState] = useState<Omit<Live<T>, 'reload'>>({ data: undefined, error: null, loading: true });
   const loader = useRef(load);
@@ -130,8 +131,11 @@ export function useLive<T>(load: (api: EarshotApi) => Promise<T>, topics: Topic[
   });
   const seq = useRef(0);
   const alive = useRef(true);
+  const shown = useRef(false);
+  const stale = useRef(false); // something changed while it was hidden
 
   const run = useCallback(() => {
+    stale.current = false;
     const n = ++seq.current;
     return loader.current(api).then(
       (data) => {
@@ -146,40 +150,56 @@ export function useLive<T>(load: (api: EarshotApi) => Promise<T>, topics: Topic[
     );
   }, [api]);
 
+  const changed = useCallback(() => {
+    if (always || shown.current) run();
+    else stale.current = true;
+  }, [always, run]);
+  useFocusEffect(
+    useCallback(() => {
+      shown.current = true;
+      if (stale.current) run();
+      return () => {
+        shown.current = false;
+      };
+    }, [run]),
+  );
+
   const topicKey = topics.join(',');
   useEffect(() => {
     alive.current = true;
     run();
-    const stops = topicKey ? topicKey.split(',').map((t) => api.subscribe(t as Topic, run)) : [];
-    reloaders.add(run);
+    const stops = topicKey ? topicKey.split(',').map((t) => api.subscribe(t as Topic, changed)) : [];
+    reloaders.add(changed);
     return () => {
       alive.current = false;
       stops.forEach((stop) => stop());
-      reloaders.delete(run);
+      reloaders.delete(changed);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, run, topicKey, ...deps]);
+  }, [api, run, changed, topicKey, ...deps]);
 
   return { ...state, reload: run };
 }
 
 /** Who's signed in, whether they're on air, and roughly where the phone is. */
-export const useSession = () => useLive((api) => api.getSession(), ['session']);
+export const useSession = () => useLive((api) => api.getSession(), ['session'], [], true);
 
 /**
  * While the screen using this is in front, ask for anything new every `ms`.
- * (Locally this is what lets residents' songs and replies arrive.)
+ * (Locally this is what lets residents' songs and replies arrive.) `liveMs` is how
+ * often while changes are being announced as they happen: the default suits anything
+ * the server sends notices about; say less for what it doesn't, like comments.
  */
-export function usePulse(ms: number) {
+export function usePulse(ms: number, liveMs?: number) {
   const api = useApi();
   useFocusEffect(
     useCallback(() => {
       const beat = () => {
-        api.refreshNearby().catch(() => {});
+        api.refreshNearby(liveMs).catch(() => {});
       };
       beat();
       const timer = setInterval(beat, ms);
       return () => clearInterval(timer);
-    }, [api, ms]),
+    }, [api, ms, liveMs]),
   );
 }

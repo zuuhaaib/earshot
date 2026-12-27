@@ -27,6 +27,7 @@ import { WorldPosts } from '@/ui/WorldPosts';
 
 /** How often the feed asks for fresh data while you're looking at it. */
 const PULSE_MS = 15_000;
+const LIVE_PULSE_MS = 30_000; // nobody announces that a song has ended
 /** How long the page takes to fall off when the pin goes in. */
 const FALL_MS = 380;
 /** Fewer people nearby than this, and the World board's latest goes underneath. */
@@ -321,7 +322,7 @@ export default function NearbyScreen() {
     if ((!areaId && side !== 'friends') || busy.current) return;
     busy.current = true;
     try {
-      await api.refreshNearby();
+      await api.refreshNearby(LIVE_PULSE_MS);
       setPulsed(areaId);
     } catch {
       // A missed beat is fine; the next one will catch up.

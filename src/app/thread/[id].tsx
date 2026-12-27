@@ -123,7 +123,7 @@ export default function ThreadScreen() {
   const { data: session } = useSession();
   const { data: thread, loading, reload } = useLive((a) => a.getThread(id), ['artist', 'session'], [id]);
   const refreshControl = usePull(reload);
-  usePulse(20_000);
+  usePulse(20_000, 20_000);
 
   const [draft, setDraft] = useState('');
   const [attached, setAttached] = useState<Track | null>(null);

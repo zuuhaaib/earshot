@@ -22,7 +22,7 @@ const LABELS: Record<string, string> = { index: 'nearby', city: 'city', inbox: '
  */
 function TabBar({ state, navigateToTab }: TabBarProps) {
   const insets = useSafeAreaInsets();
-  const { data: waiting } = useLive((a) => a.getInboxCount(), ['inbox', 'session']);
+  const { data: waiting } = useLive((a) => a.getInboxCount(), ['inbox', 'chat', 'unread', 'session']);
   return (
     <View
       style={{

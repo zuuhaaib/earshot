@@ -49,6 +49,87 @@ describe('deleting a chat', () => {
     assert.equal((await api.rpc('get_chat', { p_chat: id })).opener.note, 'hello');
   });
 
+  test('the number on the inbox tab always agrees with the inbox, and friend requests add one', async () => {
+    const { api, anna, ben, chat } = await talking();
+    const agrees = async (why) => {
+      const { waiting, chats } = await api.rpc('get_inbox');
+      const n = waiting.length + chats.filter((c) => c.unread > 0).length;
+      assert.equal(await api.rpc('get_inbox_count'), n, why);
+      assert.equal(await api.rpc('get_inbox_badge'), n, why);
+      return n;
+    };
+    const seen = {};
+    for (const [why, who, fn, args] of [
+      ['they wrote', ben, 'send_message', { p_chat: chat, p_body: 'hey' }],
+      ['read', anna, 'mark_chat_read', { p_chat: chat }],
+      ['you wrote', anna, 'send_message', { p_chat: chat, p_body: 'hi' }],
+      ['deleted', anna, 'delete_chat', { p_chat: chat }],
+      ['you wrote after deleting', anna, 'send_message', { p_chat: chat, p_body: 'still here' }],
+      ['they wrote after deleting', ben, 'send_message', { p_chat: chat, p_body: 'me too' }],
+    ]) {
+      await api.clock.advance(1000);
+      await api.as(who);
+      await api.rpc(fn, args);
+      await api.as(ben);
+      await agrees(`${why}, their side`);
+      await api.as(anna);
+      seen[why] = await agrees(why);
+    }
+    assert.deepEqual(Object.values(seen), [1, 0, 0, 0, 0, 1]);
+
+    const cy = await api.signUp({ handle: 'cy' });
+    const di = await api.signUp({ handle: 'di' });
+    for (const who of [cy, di]) {
+      await api.as(who);
+      await api.rpc('ask_friend', { p_person: anna });
+    }
+    await api.as(anna);
+    assert.deepEqual([await api.rpc('get_inbox_count'), await api.rpc('get_inbox_badge')], [1, 2], 'two requests count once');
+    await api.as(null);
+    assert.equal(await api.rpc('get_inbox_badge'), 0);
+  });
+
+  test('reading covers what was on your screen, not a message that landed meanwhile', async () => {
+    const { api, anna, ben, chat } = await talking();
+    const unread = async () => (await api.rpc('get_inbox')).chats[0].unread;
+    const say = async (body) => {
+      await api.clock.advance(1000);
+      await api.as(ben);
+      await api.rpc('send_message', { p_chat: chat, p_body: body });
+      await api.as(anna);
+      return (await api.rpc('get_chat', { p_chat: chat })).messages.at(-1).id;
+    };
+    const one = await say('one');
+    const two = await say('two');
+    await api.clock.advance(1000);
+    assert.equal(await unread(), 2);
+    await api.rpc('mark_chat_read', { p_chat: chat, p_seen: one });
+    assert.equal(await unread(), 1, 'the second is still news');
+    await api.rpc('mark_chat_read', { p_chat: chat, p_seen: two });
+    assert.equal(await unread(), 0);
+    await api.rpc('mark_chat_read', { p_chat: chat, p_seen: one });
+    assert.equal(await unread(), 0, 'a late answer never makes it unread again');
+    await say('three');
+    await api.rpc('mark_chat_read', { p_chat: chat, p_seen: 'nonsense' });
+    assert.equal(await unread(), 1);
+    await api.rpc('mark_chat_read', { p_chat: chat });
+    assert.equal(await unread(), 0, 'older apps: everything so far');
+
+    // a brand new chat, opened with nothing in it
+    const cy = await api.signUp({ handle: 'cy' });
+    await api.as(anna);
+    const sent = await api.rpc('send_song', { p_to: cy, p_track: track('s2'), p_note: null });
+    await api.clock.advance(1000);
+    await api.as(cy);
+    await api.rpc('answer_song', { p_request: sent.id, p_accept: true });
+    await api.clock.advance(1000);
+    await api.rpc('send_message', { p_chat: sent.id, p_body: 'first' });
+    await api.as(anna);
+    const fresh = async () => (await api.rpc('get_inbox')).chats.find((c) => c.id === sent.id).unread;
+    await api.rpc('mark_chat_read', { p_chat: sent.id, p_seen: '' });
+    assert.equal(await fresh(), 1, 'the first message came after you looked');
+  });
+
   test('a declined song you deleted stays gone', async () => {
     const api = await freshDb({ seed: false });
     const anna = await api.signUp({ handle: 'anna' });

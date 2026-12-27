@@ -14,7 +14,7 @@ export default function NominationTalk() {
   const { id, title } = useLocalSearchParams<{ id: string; title?: string }>();
   const insets = useSafeAreaInsets();
   const { data } = useLive((a) => a.getBrackets(), ['city'], []);
-  usePulse(30_000); // new comments come in while you're reading
+  usePulse(30_000, 30_000); // new comments come in while you're reading
   const [replyTo, setReplyTo] = useState<ReplyTo | null>(null);
   const where: Where = { kind: 'noms', id };
   const next = data?.next?.id === id ? data.next : null; // gone once nominations close and the bracket starts

@@ -26,8 +26,8 @@ export const listenToServer: Listen = (topics, onNotice, onState) => {
         sb
           .channel(topic, { config: { private: true } })
           .on('broadcast', { event: 'changed' }, (message) => {
-            const what = (message.payload as { what?: unknown } | undefined)?.what;
-            onNotice(typeof what === 'string' ? what : 'all');
+            const { what, only } = (message.payload ?? {}) as { what?: unknown; only?: unknown };
+            onNotice(only === 'chat' ? only : typeof what === 'string' ? what : 'all');
           })
           .on('broadcast', { event: 'typing' }, (message) => {
             const chat = (message.payload as { chat?: unknown } | undefined)?.chat;

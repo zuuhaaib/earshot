@@ -66,17 +66,20 @@ export type ServerCall = (fn: string, args?: Record<string, unknown>) => Promise
 export type Listen = (topics: string[], onNotice: (what: string) => void, onState: (live: boolean) => void) => () => void;
 
 const SEND_CODES = ['self', 'already-sent', 'they-sent-first', 'unknown-person'] as const;
-const ALL: Topic[] = ['session', 'nearby', 'crate', 'inbox', 'room', 'city', 'artist', 'jam'];
+const ALL: Topic[] = ['session', 'nearby', 'crate', 'inbox', 'chat', 'room', 'city', 'artist', 'jam'];
 /** How long an answer may be reused when several screens ask the same thing at once. */
 const REUSE_MS = 800;
+/** One that hasn't come back yet is waited for instead of asked again, but not forever: it may be lost. */
+const WAIT_MS = 30_000;
 /** Notices that land together (a busy street) become one reload. */
 const SETTLE_MS = 120;
-/** While notices are arriving live, asking the server "anything new?" drops back to this often. */
-const LIVE_PULSE_MS = 15_000;
+/** While notices are arriving live, asking the server "anything new?" drops back to this often, unless a screen needs it sooner. */
+const LIVE_PULSE_MS = 60_000;
 
 /** Which screens a notice of each kind makes stale. */
 const STALE: Record<string, Topic[]> = {
   inbox: ['inbox', 'nearby', 'city'],
+  chat: ['chat'],
   nearby: ['nearby'],
   city: ['city'],
   artist: ['artist'],
@@ -114,7 +117,7 @@ export class CloudApi implements EarshotApi {
   readonly kind = 'server' as const;
   private listeners = new Map<Topic, Set<() => void>>();
   private typing = new Map<string, Set<() => void>>(); // by chat
-  private recent = new Map<string, { at: number; answer: Promise<unknown> }>();
+  private recent = new Map<string, { at: number; waiting: boolean; answer: Promise<unknown> }>();
   private pulsing: Promise<void> | null = null;
   private pulsedAt = 0;
   private tuned = '';
@@ -172,14 +175,21 @@ export class CloudApi implements EarshotApi {
 
   // ---- plumbing -----------------------------------------------------------
 
-  /** A read. Screens that ask the same question within a moment share one trip to the server. */
+  /**
+   * A read. Screens that ask the same question within a moment, or while the answer is still on its way, share one trip to
+   * the server. Never one that set off before a change: those are forgotten the moment something changes.
+   */
   private read<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
     const key = fn + JSON.stringify(args);
     const hit = this.recent.get(key);
-    if (hit && Date.now() - hit.at < REUSE_MS) return hit.answer as Promise<T>;
+    if (hit && Date.now() - hit.at < (hit.waiting ? WAIT_MS : REUSE_MS)) return hit.answer as Promise<T>;
     const answer = this.call(fn, args);
-    this.recent.set(key, { at: Date.now(), answer });
-    answer.catch(() => this.recent.delete(key));
+    const trip = { at: Date.now(), waiting: true, answer };
+    this.recent.set(key, trip);
+    answer.then(
+      () => (trip.waiting = false),
+      () => this.recent.get(key) === trip && this.recent.delete(key),
+    );
     return answer as Promise<T>;
   }
 
@@ -194,7 +204,8 @@ export class CloudApi implements EarshotApi {
   }
 
   private emit(...topics: Topic[]) {
-    for (const t of topics) this.listeners.get(t)?.forEach((l) => l());
+    // a screen listening for several of these reloads once
+    new Set(topics.flatMap((t) => [...(this.listeners.get(t) ?? [])])).forEach((l) => l());
   }
 
   subscribe(topic: Topic, listener: () => void) {
@@ -332,10 +343,10 @@ export class CloudApi implements EarshotApi {
     return this.read<TasteMatch | null>('get_taste_match', { p_person: personId });
   }
 
-  refreshNearby(): Promise<void> {
+  refreshNearby(liveMs = LIVE_PULSE_MS): Promise<void> {
     // While notices are arriving live there is rarely anything to ask for, so most beats are
     // skipped. The slow beat that remains keeps the residents moving and covers a missed notice.
-    if (this.live && !this.pulsing && Date.now() - this.pulsedAt < LIVE_PULSE_MS) return Promise.resolve();
+    if (this.live && !this.pulsing && Date.now() - this.pulsedAt < liveMs) return Promise.resolve();
     // Several screens may ask at once; they share one trip.
     this.pulsing ??= (async () => {
       try {
@@ -395,13 +406,8 @@ export class CloudApi implements EarshotApi {
   getInbox() {
     return this.read<Inbox>('get_inbox');
   }
-  /**
-   * Friend requests count as one however many there are, so new messages still show. Added here, not by the server: apps
-   * from before friends would show a number with nothing behind it.
-   */
-  async getInboxCount() {
-    const [songs, asks] = await Promise.all([this.read<number>('get_inbox_count'), this.getFriendAsks().catch(() => [])]);
-    return songs + (asks.length ? 1 : 0);
+  getInboxCount() {
+    return this.read<number>('get_inbox_badge');
   }
   getLink(personId: string) {
     return this.read<Link>('get_link', { p_person: personId });
@@ -411,13 +417,13 @@ export class CloudApi implements EarshotApi {
   }
   async sendMessage(chatId: string, body: string, replyTo?: string, clientId?: string) {
     if (!body.trim()) return;
-    await this.write<void>('send_message', { p_chat: chatId, p_body: body, p_reply_to: replyTo ?? null, p_id: clientId ?? null }, 'inbox');
+    await this.write<void>('send_message', { p_chat: chatId, p_body: body, p_reply_to: replyTo ?? null, p_id: clientId ?? null }, 'chat');
   }
   unsendMessage(messageId: string) {
-    return this.write<void>('unsend_message', { p_message: messageId }, 'inbox');
+    return this.write<void>('unsend_message', { p_message: messageId }, 'chat');
   }
   reactToMessage(messageId: string, emoji: string | null) {
-    return this.write<void>('react_to_message', { p_message: messageId, p_emoji: emoji }, 'inbox');
+    return this.write<void>('react_to_message', { p_message: messageId, p_emoji: emoji }, 'chat');
   }
   sayTyping(chatId: string) {
     this.call('say_typing', { p_chat: chatId }).catch(() => {});
@@ -427,15 +433,15 @@ export class CloudApi implements EarshotApi {
     this.typing.get(chatId)!.add(listener);
     return () => void this.typing.get(chatId)?.delete(listener);
   }
-  markChatRead(chatId: string) {
-    return this.write<void>('mark_chat_read', { p_chat: chatId }, 'inbox');
+  markChatRead(chatId: string, lastSeen: string) {
+    return this.write<void>('mark_chat_read', { p_chat: chatId, p_seen: lastSeen }, 'unread');
   }
   async deleteChat(chatId: string) {
-    await this.write<void>('delete_chat', { p_chat: chatId }, 'inbox');
+    await this.write<void>('delete_chat', { p_chat: chatId }, 'chat');
     dropOutbox(chatId);
   }
   setChatMuted(chatId: string, on: boolean) {
-    return this.write<void>('set_chat_muted', { p_chat: chatId, p_on: on }, 'inbox');
+    return this.write<void>('set_chat_muted', { p_chat: chatId, p_on: on }, 'chat');
   }
 
   // ---- community brackets -------------------------------------------------

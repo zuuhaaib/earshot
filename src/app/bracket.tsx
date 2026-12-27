@@ -239,7 +239,7 @@ export default function BracketScreen() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id?: string }>(); // set when looking back at a finished one
   const { data, loading } = useLive((a): Promise<Brackets> => (id ? a.getBracket(id).then((current) => ({ current, next: null, past: [] })) : a.getBrackets()), ['city'], [id]);
-  usePulse(30_000); // matchups close and new talk comes in while you're looking
+  usePulse(30_000, 30_000); // matchups close and new talk comes in while you're looking
   const [replyTo, setReplyTo] = useState<ReplyTo | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
 

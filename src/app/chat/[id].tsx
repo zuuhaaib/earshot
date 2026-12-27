@@ -3,10 +3,10 @@
  * the top of the conversation for as long as the conversation exists.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Linking, Pressable, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { AppState, FlatList, Linking, Pressable, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming, type SharedValue } from 'react-native-reanimated';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { clearNotificationsFor } from '@/backend/push';
@@ -338,7 +338,7 @@ export default function ChatScreen() {
   const api = useApi();
   const slip = useSlip();
   const { data: session } = useSession();
-  const { data: chat, loading } = useLive((a) => a.getChat(id), ['inbox', 'session'], [id]);
+  const { data: chat, loading } = useLive((a) => a.getChat(id), ['inbox', 'chat', 'session'], [id]);
   usePulse(5_000);
 
   const [draft, setDraft] = useState('');
@@ -359,13 +359,26 @@ export default function ChatScreen() {
     input.current?.focus();
   }, []);
 
-  // Seeing it counts as reading it, and clears this chat's notifications (only this chat's) from the tray.
-  const count = chat?.messages.length ?? -1;
-  useEffect(() => {
-    if (count < 0) return;
-    api.markChatRead(id).catch(() => {});
-    clearNotificationsFor(`/chat/${id}`).catch(() => {});
-  }, [api, id, count]);
+  // Seeing it counts as reading it, and clears this chat's notifications (only this chat's) from the tray. Seeing means
+  // this screen is in front and the app is open: not behind another screen, and not while the phone is in a pocket.
+  const lastFromThem = chat?.messages.findLast((m) => m.fromId === chat.other.id)?.id;
+  const newest = chat && `${id}/${lastFromThem ?? ''}`; // the chat itself counts: opening a new one is news read
+  const read = useRef<string | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      const see = () => {
+        if (!newest || read.current === newest || AppState.currentState !== 'active') return;
+        read.current = newest;
+        api.markChatRead(id, lastFromThem ?? '').catch(() => {
+          read.current = null; // tried again next time you look
+        });
+        clearNotificationsFor(`/chat/${id}`).catch(() => {});
+      };
+      see();
+      const sub = AppState.addEventListener('change', see);
+      return () => sub.remove();
+    }, [api, id, newest, lastFromThem]),
+  );
   useEffect(() => () => stopPreview(), []);
 
   const toldTyping = useRef(0);
@@ -376,7 +389,6 @@ export default function ChatScreen() {
     api.sayTyping(id);
   };
   const [typing, setTyping] = useState(false);
-  const lastFromThem = chat?.messages.findLast((m) => m.fromId === chat.other.id)?.id;
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const stop = api.onTyping(id, () => {

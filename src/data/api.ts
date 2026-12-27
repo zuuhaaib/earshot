@@ -48,8 +48,11 @@ import type {
   ReportReason,
 } from './types';
 
-/** What changed, so screens showing it can reload. */
-export type Topic = 'session' | 'nearby' | 'crate' | 'inbox' | 'room' | 'city' | 'artist' | 'jam';
+/**
+ * What changed, so screens showing it can reload. `inbox` is a song request or a friend, which also changes the buttons on
+ * people's cards everywhere; `chat` is only something inside a conversation; `unread` is only having read one.
+ */
+export type Topic = 'session' | 'nearby' | 'crate' | 'inbox' | 'chat' | 'unread' | 'room' | 'city' | 'artist' | 'jam';
 
 /** Thrown by sign-up, log-in and password changes. `code` says what went wrong. */
 export class AuthError extends Error {
@@ -146,8 +149,9 @@ export interface EarshotApi {
   /**
    * Ask for anything new: nearby listeners, and songs or messages sent to you.
    * Locally, this is what moves the simulation on.
+   * `liveMs`: while the server is telling us about changes as they happen, don't ask more often than this.
    */
-  refreshNearby(): Promise<void>;
+  refreshNearby(liveMs?: number): Promise<void>;
 
   // ---- friends (backend only) ------------------------------------------
   /** Your friends, whoever has something on first. */
@@ -191,7 +195,8 @@ export interface EarshotApi {
   sayTyping(chatId: string): void;
   /** Be told each time the other person in this chat says they're typing. Returns an unsubscribe function. */
   onTyping(chatId: string, listener: () => void): () => void;
-  markChatRead(chatId: string): Promise<void>;
+  /** `lastSeen`: their newest message on your screen ('' if there's none), so one that lands meanwhile stays unread. */
+  markChatRead(chatId: string, lastSeen: string): Promise<void>;
   /**
    * Delete a chat for you only. It empties and leaves your inbox; the other
    * person keeps their copy and isn't told. If either of you writes again it

@@ -30,7 +30,18 @@ describe('change notices', () => {
     assert.deepEqual(sorted(await api.notices()), both);
 
     await api.rpc('send_message', { p_chat: sent.id, p_body: 'ok this is very good' });
-    assert.deepEqual(sorted(await api.notices()), both);
+    const [first] = (await api.db.query('select payload from realtime.sent')).rows;
+    assert.deepEqual(first.payload, { what: 'inbox', only: 'chat' }, 'apps from before "chat" still hear a kind they know');
+    const chat = sorted([`person:${anna} chat`, `person:${ben} chat`]);
+    assert.deepEqual(sorted(await api.notices()), chat);
+
+    const { id } = (await api.rpc('get_chat', { p_chat: sent.id })).messages.at(-1);
+    await api.as(anna);
+    await api.rpc('unsend_message', { p_message: id });
+    assert.deepEqual(await api.notices(), [], 'not yours to unsend');
+    await api.as(ben);
+    await api.rpc('unsend_message', { p_message: id });
+    assert.deepEqual(sorted(await api.notices()), chat, 'an unsent message goes from both screens at once');
   });
 
   test('declining tells the sender nothing at all', async () => {

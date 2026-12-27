@@ -87,7 +87,7 @@ export async function freshDb({ seed = true, schema = 'schema.sql' } = {}) {
     },
     /** The notices sent since this was last asked, as "topic what", in order. */
     async notices() {
-      const res = await db.query("select topic, payload ->> 'what' as what from realtime.sent order by n");
+      const res = await db.query("select topic, coalesce(payload ->> 'only', payload ->> 'what') as what from realtime.sent order by n");
       await db.exec('delete from realtime.sent');
       return res.rows.map((r) => `${r.topic} ${r.what}`);
     },

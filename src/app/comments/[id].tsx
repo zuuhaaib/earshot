@@ -18,7 +18,7 @@ export default function PostComments() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
   const { data, error } = useLive((a) => a.getPostTalk(id), ['city'], [id]);
-  usePulse(30_000); // new comments come in while you're reading
+  usePulse(30_000, 30_000); // new comments come in while you're reading
   const [replyTo, setReplyTo] = useState<ReplyTo | null>(null);
   const where: Where = { kind: 'post', id };
   const post = data?.post;
