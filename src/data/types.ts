@@ -184,6 +184,8 @@ export type Session = {
   findable: boolean;
   /** Your room can come up when people hop rooms. Undefined: the server doesn't do room hopping yet. */
   hoppable?: boolean;
+  /** You can find your taste twins, and be shown as someone's. Undefined: the server doesn't do twins yet. */
+  twinnable?: boolean;
   /** In, for invite-only: free to go on air, send songs, chat and post. False until an invite code works. */
   member: boolean;
 };
@@ -216,6 +218,26 @@ export type TasteMatch = {
   /** A song you both show, if any. */
   sameSong: string | null;
 };
+
+/** 'week': a new one every Monday, from what you play lately. 'life': from your all-time artists, until somebody closer turns up. */
+export type TwinKind = 'week' | 'life';
+export type TwinPerson = {
+  person: Person;
+  link: Link;
+  /** 1–99, like a taste match. */
+  percent: number;
+  /** Up to three artists you share, theirs first. */
+  shared: string[];
+  /** Both of you compared on the past month of Last.fm. */
+  monthly: boolean;
+};
+export type Twin =
+  | { state: 'found'; twin: TwinPerson }
+  /** They'd rather not be found: roughly where they are (country is a code), and the closest person who can be shown. */
+  | { state: 'hidden'; percent: number; place: { city: string | null; country: string | null }; around: TwinPerson | null }
+  /** off: you turned twins off. thin: too little music to go on. none: nobody close enough. gone: they left, or a block's in the way. */
+  | { state: 'thin'; linked: boolean }
+  | { state: 'off' | 'none' | 'gone' };
 
 /** One area on the city map: counts and a song, never who. */
 export type MapArea = {

@@ -49,6 +49,7 @@ import type {
   MapArea,
   RedeemResult,
   TasteMatch,
+  Twin,
   NewAccount,
   Person,
   ProfileEdit,
@@ -578,6 +579,10 @@ export class LocalApi implements EarshotApi, SimHost {
   async setNotify(): Promise<void> {}
   async setFindable(): Promise<void> {}
   async setHoppable(): Promise<void> {}
+  async setTwinnable(): Promise<void> {}
+  async getTwin(): Promise<Twin> {
+    return { state: 'none' }; // twins need everyone, so the backend
+  }
   async getMyInvites(): Promise<Invite[]> {
     return [];
   }

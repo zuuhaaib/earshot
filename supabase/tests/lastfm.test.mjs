@@ -27,7 +27,7 @@ describe('Last.fm, checked by the server', () => {
     assert.ok(quiet);
 
     const may = async (role, fn) => (await api.db.query(`select has_function_privilege('${role}', '${fn}', 'execute') as ok`)).rows[0].ok;
-    for (const fn of ['public.lastfm_due(integer)', 'public.lastfm_set(text, text, jsonb, text)', 'public.lastfm_set_top(text, text[], text[], text)', 'public.lastfm_known(text)']) {
+    for (const fn of ['public.lastfm_due(integer)', 'public.lastfm_set(text, text, jsonb, text)', 'public.lastfm_set_top(text, text[], text[], text, text[])', 'public.lastfm_known(text)']) {
       assert.equal(await may('authenticated', fn), false, `${fn} is not for phones`);
       assert.equal(await may('service_role', fn), true);
     }
@@ -266,6 +266,7 @@ describe('the city map', () => {
   });
 });
 
+const lifted = (s) => Math.min(99, Math.round(100 * (s + 0.6 * s * (1 - s)))); // app.match_percent
 describe('taste match', () => {
   const wall = async (api, me, tracks) => {
     const room = (await api.rpc('get_room', { p_person: me })).room;
@@ -285,7 +286,7 @@ describe('taste match', () => {
     const m = await api.rpc('get_taste_match', { p_person: anna });
     assert.equal(m.basis, 'earshot');
     assert.equal(m.confidence, 'thin');
-    assert.equal(m.score, Math.round(100 * Math.sqrt(2 / 4)), 'Big Thief and Alvvays, any case');
+    assert.equal(m.score, lifted(Math.sqrt(2 / 4)), 'Big Thief and Alvvays, any case');
     assert.deepEqual(m.shared.map((s) => s.toLowerCase()).sort(), ['alvvays', 'big thief']);
     assert.equal(m.sameSong, 'Not');
     assert.equal(await api.rpc('get_taste_match', { p_person: ben }), null, 'not with yourself');
@@ -304,7 +305,7 @@ describe('taste match', () => {
     assert.equal(m.basis, 'lastfm');
     assert.equal(m.confidence, 'solid');
     assert.deepEqual(m.shared, ['Big Thief', 'Mitski'], 'in their order, most-played first');
-    assert.equal(m.score, Math.round(100 * Math.sqrt(2 / 23)));
+    assert.equal(m.score, lifted(Math.sqrt(2 / 23)));
 
     const cleo = await api.signUp({ handle: 'cleo' });
     await api.rpc('set_now_playing', { p_track: track('c1', 'Big Thief'), p_note: null }); // off air: never counts
@@ -333,13 +334,13 @@ describe('taste match, past year and all-time', () => {
     await api.rpc('lastfm_set_top', { p_id: ben, p_artists: [...year, ...fill('b', 20)], p_all: [...ever, ...fill('bb', 30)] });
 
     const m = await api.rpc('get_taste_match', { p_person: anna });
-    const expected = Math.round(100 * (0.7 * Math.sqrt(5 / 25) + 0.3 * Math.sqrt(10 / 40)));
+    const expected = lifted(0.7 * Math.sqrt(5 / 25) + 0.3 * Math.sqrt(10 / 40));
     assert.equal(m.score, expected);
     assert.equal(m.basis, 'lastfm');
     assert.deepEqual(m.shared, ['Big Thief', 'Mitski', 'Sade']);
     assert.deepEqual(m.roots, ['Radiohead', 'old 0'], 'all-time favourites not already in this year’s list, theirs first');
 
     await api.rpc('lastfm_set_top', { p_id: anna, p_artists: [...year, ...fill('a', 20)], p_all: null });
-    assert.equal((await api.rpc('get_taste_match', { p_person: anna })).score, Math.round(100 * Math.sqrt(5 / 25)), 'no all-time list: the past year alone');
+    assert.equal((await api.rpc('get_taste_match', { p_person: anna })).score, lifted(Math.sqrt(5 / 25)), 'no all-time list: the past year alone');
   });
 });

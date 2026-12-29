@@ -34,6 +34,8 @@ import type {
   NewAccount,
   RedeemResult,
   TasteMatch,
+  Twin,
+  TwinKind,
   NotifyKind,
   Person,
   ProfileEdit,
@@ -126,6 +128,8 @@ export interface EarshotApi {
   setFindable(on: boolean): Promise<void>;
   /** Let your room come up when people hop rooms, or keep it out. */
   setHoppable(on: boolean): Promise<void>;
+  /** Find taste twins and be shown as one, or neither. */
+  setTwinnable(on: boolean): Promise<void>;
   /** The person a room link points at, or null if they haven't turned links on (or a block is in the way). */
   findByHandle(handle: string): Promise<string | null>;
   /** Place this phone in a coarse area. The id is all that's kept. */
@@ -309,6 +313,8 @@ export interface EarshotApi {
   // ---- rooms (profiles) -------------------------------------------------
   /** Whose decorated rooms to hop to next, leaving out `seen`. Empty once you've been round them all. */
   getRoomHops(seen: string[]): Promise<string[]>;
+  /** Your taste twin. Picked the first time you ask, then the same one until it runs out. */
+  getTwin(kind: TwinKind): Promise<Twin>;
   /** Someone's room and everything needed to draw it. New accounts get a starter room. */
   getRoom(personId: string): Promise<RoomView | null>;
   /**

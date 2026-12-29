@@ -76,6 +76,15 @@ alter table app.profiles add column if not exists friends_told_at bigint not nul
 alter table app.profiles add column if not exists findable boolean not null default false;
 -- Whether your room can come up when people hop rooms, once it's decorated. On until you turn it off.
 alter table app.profiles add column if not exists hoppable boolean not null default true;
+-- Whether you've a taste twin, and can be shown as someone's. On until you turn it off, except for anyone who had already
+-- kept their room out of hopping when twins arrived.
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'app' and table_name = 'profiles' and column_name = 'twinnable') then
+    alter table app.profiles add column twinnable boolean not null default true;
+    update app.profiles set twinnable = false where not hoppable;
+  end if;
+end $$;
 -- Last.fm, followed by the server so your song keeps up while the app is closed: the
 -- username you linked, the Last.fm song last acted on, the track that put on, and when it was last checked.
 alter table app.profiles add column if not exists lastfm_user text;
@@ -87,6 +96,8 @@ alter table app.profiles add column if not exists lastfm_top text[];
 alter table app.profiles add column if not exists lastfm_top_at bigint not null default 0;
 -- And their all-time top artists, the long-time favourites (30% of a Last.fm match).
 alter table app.profiles add column if not exists lastfm_top_all text[];
+-- And the past month's, for the twin of the week.
+alter table app.profiles add column if not exists lastfm_month text[];
 alter table app.profiles drop constraint if exists handle_shape;
 alter table app.profiles add constraint handle_shape check (handle ~ '^[a-z0-9._]{2,28}$');
 create unique index if not exists profiles_handle_unique on app.profiles (lower(handle));
@@ -484,10 +495,35 @@ alter table app.bracket_talk drop constraint if exists bracket_talk_guest_pair;
 alter table app.bracket_talk add constraint bracket_talk_guest_pair check ((guest_room is null) = (guest_signer is null));
 create index if not exists bracket_talk_by_guest on app.bracket_talk (guest_room, guest_signer, created_at) where guest_room is not null;
 
+-- Each person's artists, ready to compare for taste twins: working them out for everyone each time someone looks is too slow.
+-- lately: the past month on Last.fm, or the past year if that's thin, or what they show in earshot. ever: all-time, Last.fm only.
+create table if not exists app.twin_tastes (
+  user_id text primary key references app.profiles (id) on delete cascade,
+  lately text[] not null,
+  ever text[] not null,
+  monthly boolean not null, -- lately really is the past month
+  made_at bigint not null
+);
+-- Who somebody's twin is. week: the Monday it's for (0 for the one for life). around: the closest who can be shown, when
+-- the twin can't. A twin who deletes their account leaves a gap, so nobody gets a second go that week.
+create table if not exists app.twins (
+  user_id text not null references app.profiles (id) on delete cascade,
+  kind text not null check (kind in ('week', 'life')),
+  week bigint not null,
+  twin_id text references app.profiles (id) on delete set null,
+  percent integer not null,
+  around_id text references app.profiles (id) on delete set null,
+  around_percent integer,
+  made_at bigint not null,
+  primary key (user_id, kind, week)
+);
+create index if not exists twins_by_twin on app.twins (twin_id, kind, week);
+create index if not exists twins_by_around on app.twins (around_id, kind, week);
+
 do $$
 declare t text;
 begin
-  foreach t in array array['profiles','tracks','plays','saves','requests','messages','chat_reads','rooms','posts','threads','replies','presence','tastes','openers','sim_state','blocks','reports','chat_hides','push_tokens','song_matches','area_moves','waitlist','chat_mutes','config','invites','invite_tries','brackets','bracket_noms','bracket_backers','bracket_entries','bracket_matchups','bracket_votes','bracket_talk','post_likes','message_reactions','friends','hand_me_downs']
+  foreach t in array array['profiles','tracks','plays','saves','requests','messages','chat_reads','rooms','posts','threads','replies','presence','tastes','openers','sim_state','blocks','reports','chat_hides','push_tokens','song_matches','area_moves','waitlist','chat_mutes','config','invites','invite_tries','brackets','bracket_noms','bracket_backers','bracket_entries','bracket_matchups','bracket_votes','bracket_talk','post_likes','message_reactions','friends','hand_me_downs','twin_tastes','twins']
   loop
     execute format('alter table app.%I enable row level security', t);
   end loop;
@@ -894,7 +930,7 @@ begin
     'me', app.person_json(p), 'sharing', p.sharing, 'areaId', p.area_id, 'areaSource', p.area_source,
     'nowPlaying', np, 'needsProfile', not p.onboarded, 'songMatches', p.song_matches,
     'notify', jsonb_build_object('songs', p.notify_songs, 'messages', p.notify_messages, 'guestbook', p.notify_guestbook, 'brackets', p.notify_brackets, 'likes', p.notify_likes, 'friends', p.notify_friends, 'jams', p.notify_jams),
-    'findable', p.findable, 'hoppable', p.hoppable,
+    'findable', p.findable, 'hoppable', p.hoppable, 'twinnable', p.twinnable,
     'member', app.is_member(p.id));
 end $$;
 
@@ -2852,8 +2888,9 @@ language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); u text := nullif(trim(coalesce(p_user, '')), '');
 begin
   if u is not null and u !~ '^[A-Za-z][A-Za-z0-9_-]{1,14}$' then raise exception 'bad-username'; end if;
-  update app.profiles set lastfm_user = u, lastfm_key = null, lastfm_track = null, lastfm_top = null, lastfm_top_all = null, lastfm_top_at = 0
+  update app.profiles set lastfm_user = u, lastfm_key = null, lastfm_track = null, lastfm_top = null, lastfm_top_all = null, lastfm_month = null, lastfm_top_at = 0
     where id = v and lastfm_user is distinct from u;
+  if found then delete from app.twin_tastes where user_id = v; end if;
 end $$;
 
 -- The username being followed, so every phone on the account agrees and unlinking on one unlinks them all.
@@ -2894,6 +2931,11 @@ language sql immutable set search_path = '' as $$
   from (select least((select count(distinct lower(x)) from unnest(mine) x), (select count(distinct lower(x)) from unnest(theirs) x)) as s) z
 $$;
 
+-- The number people see for an overlap (0..1). Comparing two top-50 lists misses a lot of common ground, so the middle is
+-- lifted most (50 reads as 65) and the ends hardly at all; it never changes who's closer, and never says 100.
+create or replace function app.match_percent(s numeric) returns integer
+language sql immutable strict set search_path = '' as $$ select least(99, round(100 * (s + 0.6 * s * (1 - s))))::integer $$;
+
 -- How much your taste and theirs overlap. With Last.fm on both sides (10+ artists each): 70% the past year's
 -- top artists, 30% all-time, so long-time favourites count without old phases taking over. Otherwise the
 -- artists each person shows in earshot (or their past year on Last.fm, if only one of you linked it).
@@ -2926,7 +2968,7 @@ begin
   select t.title into same from app.tracks t
     where t.id in (select * from app.shown_tracks(v)) and t.id in (select * from app.shown_tracks(p_person)) limit 1;
   return jsonb_build_object(
-    'score', round(100 * score)::int,
+    'score', app.match_percent(score),
     'basis', case when fm then 'lastfm' else 'earshot' end,
     'confidence', case when score is null then 'none' when small < 20 then 'thin' else 'solid' end,
     'shared', to_jsonb(coalesce(shared[1:3], '{}'::text[])),
@@ -2974,6 +3016,133 @@ language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me();
 begin
   update app.profiles set hoppable = coalesce(p_on, true) where id = v;
+end $$;
+
+-- ---- taste twins --------------------------------------------------------------
+
+create or replace function public.set_twinnable(p_on boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me();
+begin
+  update app.profiles set twinnable = coalesce(p_on, true) where id = v;
+end $$;
+
+-- Each name once (any case), in order.
+create or replace function app.one_each(names text[]) returns text[]
+language sql immutable set search_path = '' as $$
+  select coalesce(array_agg(x.name order by x.i), '{}')
+  from (select distinct on (lower(t.name)) t.name, t.i from unnest(names) with ordinality t(name, i) order by lower(t.name), t.i) x
+$$;
+
+create or replace function app.note_tastes(p_id text) returns void
+language sql set search_path = '' as $$
+  insert into app.twin_tastes (user_id, lately, ever, monthly, made_at)
+  select p.id,
+    app.one_each(case when cardinality(p.lastfm_month) >= 10 then p.lastfm_month when cardinality(p.lastfm_top) >= 10 then p.lastfm_top
+      else array(select distinct t.artist from app.shown_tracks(p.id) s join app.tracks t on t.id = s) end),
+    app.one_each(case when cardinality(p.lastfm_top_all) >= 10 then p.lastfm_top_all end),
+    coalesce(cardinality(p.lastfm_month), 0) >= 10, app.now_ms()
+  from app.profiles p where p.id = p_id
+  on conflict (user_id) do update set lately = excluded.lately, ever = excluded.ever, monthly = excluded.monthly, made_at = excluded.made_at
+$$;
+
+-- Keeps everyone's artists under a day old, a few people a minute.
+-- shortcut: rides lastfm_due, as brackets do; 50 a minute is enough for 72,000 people
+create or replace function app.twin_tick() returns void
+language plpgsql set search_path = '' as $$
+declare who text;
+begin
+  if not pg_try_advisory_xact_lock(hashtextextended('twin_tick', 0)) then return; end if;
+  for who in select p.id from app.profiles p left join app.twin_tastes t on t.user_id = p.id
+    where p.onboarded and not p.seeded and (t.made_at is null or t.made_at < app.now_ms() - 86400000)
+    order by t.made_at nulls first limit 50
+  loop
+    perform app.note_tastes(who);
+  end loop;
+exception when others then raise warning 'tastes could not be noted: %', sqlerrm; -- songs still have to be followed
+end $$;
+
+-- Somebody who can be shown, as a twin.
+create or replace function app.twin_json(v text, other text, p_kind text, p_percent integer) returns jsonb
+language sql stable set search_path = '' as $$
+  select jsonb_build_object('person', app.person_json(p), 'link', app.link_json(v, p.id), 'percent', p_percent,
+    'shared', to_jsonb((case when p_kind = 'life' then app.shared_artists(m.ever, t.ever) else app.shared_artists(m.lately, t.lately) end)[1:3]),
+    'monthly', coalesce(m.monthly and t.monthly, false))
+  from app.profiles p left join app.twin_tastes t on t.user_id = p.id left join app.twin_tastes m on m.user_id = v
+  where p.id = other
+$$;
+
+-- Where a twin who doesn't want to be found is: their country, and their city if at least 20 people here call it home.
+-- Fewer, and it could give them away.
+create or replace function app.vague_place(home text) returns jsonb
+language sql stable set search_path = '' as $$
+  select jsonb_build_object(
+    'city', case when (select count(*) from app.profiles p where p.home_city = home and p.onboarded and not p.seeded) >= 20 then home end,
+    'country', app.city_country(home))
+$$;
+
+-- Your twin: 'week', a new one every Monday (Toronto time), or 'life', from all-time artists. Picked the first
+-- time you look, then the same until it runs out; the one for life is checked again once a month, and only changes if
+-- somebody closer has turned up. The closest taste wins, people who've opened earshot this month first,
+-- and nobody from your last four weeks. Someone who turned twins off can still be yours, but you only hear roughly where
+-- they are, and get the closest person who can be shown as well. Turned off yourself, you don't get one.
+-- shortcut: compares you with everyone here; past some tens of thousands of people, narrow it to those who share an artist first
+create or replace function public.get_twin(p_kind text) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare v text := app.need_me(); at bigint := app.now_ms(); me app.profiles; w app.twins; twin app.profiles; mine text[]; wk bigint := 0;
+begin
+  if p_kind is null or p_kind not in ('week', 'life') then raise exception 'bad-kind'; end if;
+  select * into me from app.profiles where id = v;
+  if not me.twinnable then return jsonb_build_object('state', 'off'); end if;
+  if p_kind = 'week' then
+    wk := (extract(epoch from date_trunc('week', to_timestamp(at / 1000.0) at time zone 'America/Toronto') at time zone 'America/Toronto') * 1000)::bigint;
+  end if;
+
+  -- the one for life is replaced if they've gone, or either of you blocked the other
+  delete from app.twins t where t.user_id = v and t.kind = 'life' and p_kind = 'life' and (t.twin_id is null or app.blocked(v, t.twin_id));
+  select * into w from app.twins t where t.user_id = v and t.kind = p_kind and t.week = wk;
+  if not found or (p_kind = 'life' and w.made_at < at - 30 * 86400000::bigint) then
+    perform app.note_tastes(v);
+    select case when p_kind = 'life' then t.ever else t.lately end into mine from app.twin_tastes t where t.user_id = v;
+    if cardinality(mine) < 3 and w.user_id is null then return jsonb_build_object('state', 'thin', 'linked', me.lastfm_user is not null); end if;
+    with alike as (
+      select t.user_id as id, count(*) as same, cardinality(case when p_kind = 'life' then t.ever else t.lately end) as n
+      from app.twin_tastes t cross join lateral unnest(case when p_kind = 'life' then t.ever else t.lately end) x
+      where t.user_id <> v and lower(x) in (select lower(m) from unnest(mine) m)
+      group by t.user_id having count(*) >= 3
+    ), scored as ( -- as in a room, but a list of three counts as ten, or three songs in common would beat everybody
+      select a.id, sqrt(a.same::numeric / greatest(least(a.n, cardinality(mine)), 10)) as score from alike a
+    ), able as (
+      select s.id, s.score, p.twinnable,
+        coalesce(p.id in (w.twin_id, w.around_id), false) as already,
+        -- a phone renews its login as the app is used
+        exists (select 1 from auth.sessions c where c.user_id = p.auth_id and c.updated_at > to_timestamp(at / 1000.0) - interval '30 days') as active
+      from scored s join app.profiles p on p.id = s.id
+      where s.score >= 0.35 and p.onboarded and not p.seeded and not app.blocked(v, p.id)
+        and not exists (select 1 from app.twins o where p_kind = 'week' and o.user_id = v and o.kind = 'week' and o.week > wk - 29 * 86400000::bigint
+          and p.id in (o.twin_id, o.around_id))
+        -- so nobody's flooded with songs from strangers; someone who can't be found can't be
+        and (not p.twinnable or (select count(*) from app.twins o where o.kind = p_kind and o.week = wk and o.twin_id = p.id and o.user_id <> v)
+          + (select count(*) from app.twins o where o.kind = p_kind and o.week = wk and o.around_id = p.id and o.user_id <> v) < case p_kind when 'week' then 5 else 20 end)
+    ), best as (
+      select * from able order by active or already desc, score desc, already desc, id limit 1
+    ), near as (
+      select a.* from able a, best b where not b.twinnable and a.twinnable order by a.active or a.already desc, a.score desc, a.already desc, a.id limit 1
+    )
+    insert into app.twins (user_id, kind, week, twin_id, percent, around_id, around_percent, made_at)
+    select v, p_kind, wk, b.id, app.match_percent(b.score), n.id, app.match_percent(n.score), at from best b left join near n on true
+    on conflict (user_id, kind, week) do update set twin_id = excluded.twin_id, percent = excluded.percent, around_id = excluded.around_id,
+      around_percent = excluded.around_percent, made_at = excluded.made_at where excluded.kind = 'life';
+    if not found then update app.twins t set made_at = at where t.user_id = v and t.kind = 'life' and p_kind = 'life'; end if; -- nobody: keep the one you had
+    select * into w from app.twins t where t.user_id = v and t.kind = p_kind and t.week = wk;
+    if not found then return jsonb_build_object('state', 'none'); end if;
+  end if;
+
+  if w.twin_id is null or app.blocked(v, w.twin_id) then return jsonb_build_object('state', 'gone'); end if;
+  select * into twin from app.profiles where id = w.twin_id;
+  if twin.twinnable then return jsonb_build_object('state', 'found', 'twin', app.twin_json(v, twin.id, p_kind, w.percent)); end if;
+  return jsonb_build_object('state', 'hidden', 'percent', w.percent, 'place', app.vague_place(twin.home_city),
+    'around', (select app.twin_json(v, p.id, p_kind, w.around_percent) from app.profiles p where p.id = w.around_id and p.twinnable and not app.blocked(v, p.id)));
 end $$;
 
 -- People whose Last.fm top artists are over a day old, oldest first, marked so overlapping runs split them.
@@ -3032,12 +3201,16 @@ end $$;
 
 -- p_user, here and in lastfm_set: whose Last.fm this came from. If they've unlinked or switched since it was asked, it's dropped.
 drop function if exists public.lastfm_set_top(text, text[], text[]);
-create or replace function public.lastfm_set_top(p_id text, p_artists text[], p_all text[] default null, p_user text default null) returns void
+drop function if exists public.lastfm_set_top(text, text[], text[], text);
+create or replace function public.lastfm_set_top(p_id text, p_artists text[], p_all text[] default null, p_user text default null, p_month text[] default null) returns void
 language sql security definer set search_path = '' as $$
   update app.profiles set
+    lastfm_month = case when p_month is null then lastfm_month -- it wouldn't say
+      else (select array_agg(left(trim(a), 200) order by n) from unnest(p_month[1:50]) with ordinality as x(a, n) where trim(a) <> '') end,
     lastfm_top = (select array_agg(left(trim(a), 200) order by n) from unnest(p_artists[1:50]) with ordinality as x(a, n) where trim(a) <> ''),
     lastfm_top_all = (select array_agg(left(trim(a), 200) order by n) from unnest(p_all[1:50]) with ordinality as x(a, n) where trim(a) <> '')
-  where id = p_id and lastfm_user = coalesce(p_user, lastfm_user)
+  where id = p_id and lastfm_user = coalesce(p_user, lastfm_user);
+  select app.note_tastes(p_id);
 $$;
 
 -- The next people to check, longest-waiting first, marked as checked so overlapping runs split the work.
@@ -3048,6 +3221,7 @@ begin
   -- shortcut: brackets have no timer of their own; riding this once-a-minute call settles matchups (and sends their
   -- notifications) on time even when nobody has the app open. Give brackets their own cron job if this one ever stops.
   perform app.bracket_tick(app.now_ms());
+  perform app.twin_tick();
   -- Once a clock minute for anyone listening (a song on, or one started in the last half hour); every tenth minute for
   -- everyone else, spread out by id so they don't all come due together. Eleven minutes unchecked is always due.
   with due as (
@@ -4228,8 +4402,8 @@ revoke execute on function public.lastfm_due(integer) from authenticated;
 revoke execute on function public.lastfm_set(text, text, jsonb, text) from authenticated;
 grant execute on function public.lastfm_due(integer), public.lastfm_set(text, text, jsonb, text) to service_role;
 revoke execute on function public.lastfm_top_due(integer) from authenticated;
-revoke execute on function public.lastfm_set_top(text, text[], text[], text) from authenticated;
-grant execute on function public.lastfm_top_due(integer), public.lastfm_set_top(text, text[], text[], text) to service_role;
+revoke execute on function public.lastfm_set_top(text, text[], text[], text, text[]) from authenticated;
+grant execute on function public.lastfm_top_due(integer), public.lastfm_set_top(text, text[], text[], text, text[]) to service_role;
 revoke execute on function public.lastfm_known(text) from public, anon, authenticated;
 grant execute on function public.lastfm_known(text) to service_role;
 revoke execute on function public.tracks_to_check(integer) from authenticated;

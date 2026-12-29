@@ -11,6 +11,7 @@ import { SPOTIFY_ENABLED } from '@/spotify/config';
 import { colors, tilt } from '@/theme';
 import { BackLink } from '@/ui/Field';
 import { HopCard } from '@/ui/HopCards';
+import { TwinSwitch } from '@/ui/TwinCards';
 import { InviteCard } from '@/ui/InviteCard';
 import { LastfmCard } from '@/ui/LastfmCard';
 import { NotificationsCard } from '@/ui/NotificationsCard';
@@ -103,6 +104,7 @@ export default function SettingsScreen() {
 
         <RoomLinkCard />
         <HopCard />
+        <TwinSwitch />
         <InviteCard />
 
         <Heading style={{ marginTop: 34 }}>your account</Heading>

@@ -12,6 +12,7 @@ import { HandMeDowns } from '@/ui/HandMeDowns';
 import { PhoneImportCard } from '@/ui/PhoneImportCard';
 import { Card, Heading, InkLink, Paper, PinBadge, PosterButton, Stamp, Txt } from '@/ui/print';
 import { useSlip } from '@/ui/Slip';
+import { TwinCard } from '@/ui/TwinCards';
 import { DashedRule } from '@/ui/SongCard';
 
 /** Saved songs shown before "see all", so a full crate doesn't bury what's under it. */
@@ -115,6 +116,8 @@ export default function YouScreen() {
             />
           </View>
         </Card>
+
+        <TwinCard />
 
         {phoneOnly ? (
           <Card rotate={-0.6} style={{ marginTop: 26 }} fill={colors.highlighter} innerStyle={{ padding: 14 }}>

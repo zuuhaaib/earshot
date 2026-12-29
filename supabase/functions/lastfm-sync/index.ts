@@ -145,17 +145,18 @@ async function lastfm(params: Record<string, string>, run: Run): Promise<unknown
 }
 
 /** One period of someone's top artists, or null if Last.fm wouldn't say (private, gone, or a hiccup). */
-async function topArtists(user: string, period: '12month' | 'overall', apiKey: string, run: Run): Promise<string[] | null> {
+async function topArtists(user: string, period: '1month' | '12month' | 'overall', apiKey: string, run: Run): Promise<string[] | null> {
   const json = await lastfm({ method: 'user.gettopartists', user, period, limit: '50', api_key: apiKey }, run);
   return json ? readTopArtists(json) : null;
 }
 
-/** Refresh one person's top artists, for taste matches: the past year, and all-time for long-time favourites. */
+/** Refresh one person's top artists, for taste matches: the past year, and all-time for long-time favourites. And the past month, for the twin of the week. */
 async function topOne(person: { id: string; user: string }, apiKey: string, run: Run): Promise<void> {
   const year = await topArtists(person.user, '12month', apiKey, run);
   if (!year) return; // try again tomorrow
   const all = await topArtists(person.user, 'overall', apiKey, run);
-  await rpc('lastfm_set_top', { p_id: person.id, p_artists: year, p_all: all, p_user: person.user });
+  const month = await topArtists(person.user, '1month', apiKey, run);
+  await rpc('lastfm_set_top', { p_id: person.id, p_artists: year, p_all: all, p_user: person.user, p_month: month });
 }
 
 /** Run jobs `size` at a time, one batch a second (size × calls per job ≤ AT_ONCE keeps to Last.fm's limit). Resolves to how many failed. */
@@ -282,8 +283,8 @@ export async function handle(req: Request): Promise<Response> {
   const started = Date.now();
   const run: Run = { apple: APPLE_PER_RUN, held: 0, refused: false };
   // shortcut: 20 taste refreshes a run (28,800 a day) come out of the same minute as the checks; raise it if people wait over a day
-  const tops = (await rpc('lastfm_top_due', { p_limit: 20 })) as { id: string; user: string }[];
-  let failed = await paced(tops, (p) => topOne(p, apiKey, run), AT_ONCE / 2); // two Last.fm calls each
+  const tops = (await rpc('lastfm_top_due', { p_limit: 10 })) as { id: string; user: string }[];
+  let failed = await paced(tops, (p) => topOne(p, apiKey, run), 1); // three Last.fm calls each
   // a few people at a time: asking for them marks them checked, so nobody is marked and then not reached
   let checked = 0;
   while (!run.refused && Date.now() - started < RUN_MS) {

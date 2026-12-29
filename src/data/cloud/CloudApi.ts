@@ -38,6 +38,8 @@ import type {
   MapArea,
   RedeemResult,
   TasteMatch,
+  Twin,
+  TwinKind,
   NewAccount,
   NotifyKind,
   NowPlaying,
@@ -112,6 +114,7 @@ type ServerSession = {
   notify?: Record<NotifyKind, boolean>;
   findable?: boolean;
   hoppable?: boolean;
+  twinnable?: boolean;
   member?: boolean;
 };
 
@@ -244,6 +247,7 @@ export class CloudApi implements EarshotApi {
       notify: { ...NOTIFY_ALL_ON, ...s.notify }, // an older server without some of the settings: those are on
       findable: !!s.findable,
       hoppable: s.hoppable,
+      twinnable: s.twinnable,
       member: s.member ?? true, // an older server without invites: everyone is in
     };
   }
@@ -616,6 +620,12 @@ export class CloudApi implements EarshotApi {
   }
   setHoppable(on: boolean) {
     return this.write<void>('set_hoppable', { p_on: on }, 'session');
+  }
+  setTwinnable(on: boolean) {
+    return this.write<void>('set_twinnable', { p_on: on }, 'session');
+  }
+  getTwin(kind: TwinKind) {
+    return this.read<Twin>('get_twin', { p_kind: kind });
   }
   getRoom(personId: string) {
     return this.read<RoomView | null>('get_room', { p_person: personId });
