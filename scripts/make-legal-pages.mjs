@@ -107,6 +107,7 @@ const PAGES = [
   ['terms', 'src/legal/terms.json', 'Terms'],
   ['support', 'src/legal/support.json', 'Help and contact'],
   ['delete-account', 'src/legal/deletion.json', 'Delete your account'],
+  ['child-safety', 'src/legal/child-safety.json', 'Child safety'],
 ];
 const all = PAGES.map(([slug, , label]) => ({ href: `/${slug}`, label }));
 
@@ -196,5 +197,12 @@ writeFileSync(
   join(out, '.well-known', 'apple-app-site-association'),
   JSON.stringify({ applinks: { details: [{ appIDs: ['M4ASC3FD97.lol.earshot.app'], components: [{ '/': '/@*', comment: 'room links' }, { '/': '/invite/*', comment: 'invite links' }] }] } }, null, 2),
 );
+// The same for Android. SHA-256 fingerprints of the keys that sign the app: EAS's (expo.dev, Credentials, Android) for
+// test builds, and Google's (Play Console, App signing) for the Play Store. They're public. Installs signed by a key not here open the website instead.
+const ANDROID_KEYS = ['00:3E:80:B1:EE:26:6E:C1:5D:79:91:22:B7:46:08:EC:C3:46:FE:7F:D7:14:2F:1C:A4:25:33:9B:83:94:72:47']; // Google's is still to add
+writeFileSync(
+  join(out, '.well-known', 'assetlinks.json'),
+  JSON.stringify([{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: 'lol.earshot.app', sha256_cert_fingerprints: ANDROID_KEYS } }], null, 2),
+);
 writeFileSync(join(out, '.nojekyll'), ''); // without it, GitHub Pages hides folders starting with a dot, like .well-known
-console.log('Wrote docs/: index, privacy, terms, support, delete-account, 404 (room links), .well-known/apple-app-site-association, CNAME');
+console.log('Wrote docs/: index, privacy, terms, support, delete-account, child-safety, 404 (room links), .well-known (apple-app-site-association, assetlinks.json), CNAME');

@@ -1,0 +1,37 @@
+{
+  "title": "Child safety",
+  "updated": "30 December 2026",
+  "intro": "earshot is for adults: you must be {age} or older to have an account. Child sexual abuse and exploitation (CSAE) is banned on earshot, in every form and with no warnings. These are the standards everyone on earshot is held to.",
+  "sections": [
+    {
+      "heading": "What is banned",
+      "points": [
+        "Any content or behaviour that sexually exploits, abuses or endangers a child. That includes child sexual abuse material (CSAM), or asking for it, sharing it or linking to it; grooming; sexual comments about a child; threatening a child for sexual content; and trafficking.",
+        "This applies everywhere on earshot: names, bios, chats, rooms, guestbooks, city posts, comments, threads and jams.",
+        "Nobody under {age} may use earshot. An account that seems to belong to a child is removed."
+      ]
+    },
+    {
+      "heading": "How to report it",
+      "points": [
+        "In the app: open the person’s room, or your chat with them, and tap “block or report”. Pick the closest reason, such as “Seems to be a child”, and add a note. To report one message, press and hold it. To report a city post, a thread or a reply, tap “report” under it. The person is not told who reported them.",
+        "By email: write to {email} with “child safety” in the subject. You don’t need an account.",
+        "If a child is in danger right now, call your local emergency number first."
+      ]
+    },
+    {
+      "heading": "What we do about it",
+      "points": [
+        "Reports are read by a person, within 24 hours.",
+        "When we learn of content that exploits a child, we remove it and delete the account behind it.",
+        "We report child sexual abuse material to the authorities: Cybertip.ca in Canada, the National Center for Missing & Exploited Children (NCMEC) in the United States, or the police or reporting service where it happened. We follow the child safety laws that apply to us, including keeping what the authorities need."
+      ]
+    },
+    {
+      "heading": "Who to contact",
+      "points": [
+        "Questions or notices about child safety on earshot, including from app stores and the police, go to {email}."
+      ]
+    }
+  ]
+}

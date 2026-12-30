@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "lol.earshot.app",
+      "sha256_cert_fingerprints": [
+        "00:3E:80:B1:EE:26:6E:C1:5D:79:91:22:B7:46:08:EC:C3:46:FE:7F:D7:14:2F:1C:A4:25:33:9B:83:94:72:47"
+      ]
+    }
+  }
+]

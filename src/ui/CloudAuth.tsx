@@ -5,7 +5,7 @@
  * the server.
  */
 import React, { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Haptics from 'expo-haptics';
 import { useApi } from '@/data';
@@ -426,6 +426,7 @@ export function CloudLogin({ onDone }: { onDone: (account: CloudProfile) => void
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fresh, setFresh] = useState('');
+  const [fromApple, setFromApple] = useState(false); // Android has no Apple button: an emailed code sets a password instead
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -499,10 +500,17 @@ export function CloudLogin({ onDone }: { onDone: (account: CloudProfile) => void
   if (stage === 'reset') {
     return (
       <View>
-        <Heading>forgot it. happens.</Heading>
+        <Heading>{fromApple ? 'no Apple button here' : 'forgot it. happens.'}</Heading>
         <Txt variant="body" tone="soft">
-          Tell us the email on the account and we’ll send a code for choosing a new password.
+          {fromApple
+            ? 'Same account, different door. Tell us the email you used with Apple and we’ll send a code for setting a password. Next time, log in with that.'
+            : 'Tell us the email on the account and we’ll send a code for choosing a new password.'}
         </Txt>
+        {fromApple ? (
+          <Txt variant="small" tone="soft" style={{ marginTop: 10 }}>
+            Hid your email? Use the address ending in privaterelay.appleid.com. It’s on your iPhone: Settings, your name, Sign in with Apple, earshot.
+          </Txt>
+        ) : null}
         <Field
           label="Email"
           value={email}
@@ -556,6 +564,17 @@ export function CloudLogin({ onDone }: { onDone: (account: CloudProfile) => void
     <View>
       <AppleButton onDone={onDone} />
       <GoogleButton onDone={onDone} />
+      {Platform.OS === 'android' ? (
+        <InkLink
+          label="I signed up with Apple"
+          onPress={() => {
+            setError(null);
+            setFromApple(true);
+            setStage('reset');
+          }}
+          style={{ alignSelf: 'flex-start', marginTop: 14 }}
+        />
+      ) : null}
       <Or />
       <Field
         label="Email"
@@ -590,6 +609,7 @@ export function CloudLogin({ onDone }: { onDone: (account: CloudProfile) => void
           label="forgot password"
           onPress={() => {
             setError(null);
+            setFromApple(false);
             setStage('reset');
           }}
         />
