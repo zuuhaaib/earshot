@@ -1,6 +1,6 @@
 {
   "title": "Privacy",
-  "updated": "29 December 2026",
+  "updated": "30 December 2026",
   "intro": "This is what earshot knows about you, who else can see it, and how to get rid of it. It is written to be read, so it is short.",
   "sections": [
     {
@@ -25,7 +25,8 @@
         "If you turn on “songs that found each other”: a note of which songs it has told you about and when, so it never repeats itself or sends more than three a day. A match names the other person to you and you to them, so it only ever matches two people who have both switched it on, and only songs you both played while sharing.",
         "Safety records: the list of people you have blocked, and any reports you make.",
         "Invites, while earshot is invite-only: your invite codes, and which code you joined with (so who invited you).",
-        "If you joined the waitlist before earshot opened to everyone: your email address, whether you have an iPhone or an Android phone, and the neighbourhood you gave, if any. It was only ever used to invite you to try earshot, it is not linked to an account, and the waitlist is closed to new names."
+        "If you joined the waitlist before earshot opened to everyone: your email address, whether you have an iPhone or an Android phone, and the neighbourhood you gave, if any. It was only ever used to invite you to try earshot, it is not linked to an account, and the waitlist is closed to new names.",
+        "If you sign up on earshot.lol to test the Android app: your Google account email, the phone you said you have and your country. Your email goes on the test’s list in Google Play, so Google can let you in. It is used only for the test, it is not linked to an earshot account, and the list is deleted when the test is over."
       ]
     },
     {
@@ -66,7 +67,7 @@
         "Delete your account: on the You tab, open Settings and tap “delete account”. This immediately and permanently removes your profile, room, crate, listening history, songs sent and received, chats, city posts (with the comments under them), likes, your comments, your jams and what you said in jams, threads you started (with their replies), your replies, your guestbook signatures, your friends, your blocked list and your login.",
         "What survives account deletion: reports you made are kept with your name removed from them, and reports made about you are kept, so that safety problems can still be acted on.",
         "If you cannot get into your account, write to the support address and it will be deleted for you once you have shown the email address is yours.",
-        "To come off the waitlist, write to the support address from the email you joined with, and it will be deleted."
+        "To come off the waitlist or the Android test list, write to the support address from the email you joined with, and it will be deleted."
       ]
     },
     {

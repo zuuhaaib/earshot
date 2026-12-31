@@ -398,6 +398,14 @@ create table if not exists app.waitlist (
   joined_at bigint not null
 );
 
+-- People who signed up on earshot.lol/android to test the Android app. Kept only for the test; deleted when it's over, or on request.
+create table if not exists app.testers (
+  email text primary key,          -- the Google account on their phone, lowercased
+  phone text not null,             -- the model, as they typed it
+  country text not null,           -- two letters
+  joined_at bigint not null
+);
+
 -- Invite-only: while it's on, a new account needs an invite code before it can go on air, send songs,
 -- chat, post or sign guestbooks. Turning it on (app.set_invite_only) makes every account at that moment a member.
 alter table app.profiles add column if not exists member boolean not null default false;
@@ -523,7 +531,7 @@ create index if not exists twins_by_around on app.twins (around_id, kind, week);
 do $$
 declare t text;
 begin
-  foreach t in array array['profiles','tracks','plays','saves','requests','messages','chat_reads','rooms','posts','threads','replies','presence','tastes','openers','sim_state','blocks','reports','chat_hides','push_tokens','song_matches','area_moves','waitlist','chat_mutes','config','invites','invite_tries','brackets','bracket_noms','bracket_backers','bracket_entries','bracket_matchups','bracket_votes','bracket_talk','post_likes','message_reactions','friends','hand_me_downs','twin_tastes','twins']
+  foreach t in array array['profiles','tracks','plays','saves','requests','messages','chat_reads','rooms','posts','threads','replies','presence','tastes','openers','sim_state','blocks','reports','chat_hides','push_tokens','song_matches','area_moves','waitlist','chat_mutes','config','invites','invite_tries','brackets','bracket_noms','bracket_backers','bracket_entries','bracket_matchups','bracket_votes','bracket_talk','post_likes','message_reactions','friends','hand_me_downs','twin_tastes','twins','testers']
   loop
     execute format('alter table app.%I enable row level security', t);
   end loop;
@@ -913,6 +921,21 @@ $$;
 
 -- The waitlist closed when earshot opened to everyone. The emails already on it stay in app.waitlist.
 drop function if exists public.join_waitlist(text, text, text);
+
+-- Sign up to test the Android app, from earshot.lol/android, without an account. Signing up twice is fine and changes
+-- nothing, and it never says whether an email was already there.
+create or replace function public.join_testers(p_email text, p_phone text, p_country text) returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare e text := lower(trim(p_email)); m text := trim(p_phone); n bigint := app.now_ms();
+begin
+  if e is null or length(e) > 254 or e !~ '^[^@[:space:],;]+@[^@[:space:],;]+\.[^@[:space:],;]+$' then raise exception 'bad-email'; end if;
+  if m is null or length(m) not between 2 and 60 then raise exception 'bad-phone'; end if;
+  if p_country is null or p_country !~ '^[A-Z]{2}$' then raise exception 'bad-country'; end if;
+  -- a bot filling the list: cap the pace and the size, both far above what real people do
+  if (select count(*) from app.testers where joined_at > n - 60000) >= 60 then raise exception 'busy'; end if;
+  if (select count(*) from app.testers) >= 5000 then raise exception 'testers-full'; end if;
+  insert into app.testers (email, phone, country, joined_at) values (e, m, p_country, n) on conflict (email) do nothing;
+end $$;
 
 create or replace function public.get_session() returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
@@ -3767,7 +3790,8 @@ $$;
 -- ---------------------------------------------------------------------------
 -- Only signed-in people may call the app's functions. The exceptions are
 -- handle_available, which the sign-up screen needs before anyone has logged in,
--- and get_session, which simply answers "nobody" to someone who isn't.
+-- get_session, which simply answers "nobody" to someone who isn't, and
+-- join_testers, which earshot.lol/android calls for people who don't have the app yet.
 
 -- ---------------------------------------------------------------------------
 -- taking back what you said: only ever your own. A comment or a thread goes with the replies under it.
@@ -4398,6 +4422,7 @@ grant execute on all functions in schema public to authenticated;
 revoke execute on function public.handle_new_user() from authenticated;
 grant execute on function public.handle_available(text) to anon, authenticated;
 grant execute on function public.get_session() to anon, authenticated;
+grant execute on function public.join_testers(text, text, text) to anon, authenticated;
 revoke execute on function public.lastfm_due(integer) from authenticated;
 revoke execute on function public.lastfm_set(text, text, jsonb, text) from authenticated;
 grant execute on function public.lastfm_due(integer), public.lastfm_set(text, text, jsonb, text) to service_role;

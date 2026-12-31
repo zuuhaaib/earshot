@@ -24,7 +24,7 @@ if (!email) console.warn('No EXPO_PUBLIC_SUPPORT_EMAIL set: the pages will say s
 const APP_STORE = 'https://apps.apple.com/app/id6838103408'; // no country: Apple sends each visitor to their own store
 /** The App Store button, in the same poster style as the app's buttons. */
 const download = () => `<p><a href="${APP_STORE}" style="display:inline-block;margin-top:14px;font:700 17px/1 'Courier New',monospace;letter-spacing:0.04em;color:#FFFDF7;background:#F0502F;border:2px solid #1F2A6B;box-shadow:4px 4px 0 #1F2A6B;padding:14px 20px;text-decoration:none">Get it on the App Store</a></p>
-<p class="meta">For iPhone, in 15 countries so far. Android is coming later.</p>`;
+<p class="meta">For iPhone, in 27 countries so far. Got an Android? <a href="/android">Help test it</a>.</p>`;
 
 /** What Google and link previews show for the home page, and the "Open in earshot" banner in Safari on iPhone. */
 const ABOUT = 'earshot is a social music app. Open it anywhere and see what the people nearby are playing, then say hello by sending them a song.';
@@ -61,7 +61,86 @@ const support = () => `<h2>Keep it running</h2>
 
 const MIN_AGE = 18; // keep in step with MIN_AGE in src/legal/config.ts
 const esc = (s) => s.split('&').join('&amp;').split('<').join('&lt;').split('>').join('&gt;');
-const fill = (s) => esc(s).split('{age}').join(String(MIN_AGE)).split('{email}').join(email ? `<a href="mailto:${esc(email)}">${esc(email)}</a>` : 'the support address (not set up yet)');
+const fill = (s) => esc(s).split('{android}').join('<a href="/android">sign up here</a>').split('{age}').join(String(MIN_AGE)).split('{email}').join(email ? `<a href="mailto:${esc(email)}">${esc(email)}</a>` : 'the support address (not set up yet)');
+
+/** Signing up to test the Android app: a taped index card that calls join_testers (supabase/schema.sql). */
+const COUNTRIES = {
+  AU: 'Australia', AT: 'Austria', BR: 'Brazil', CA: 'Canada', CO: 'Colombia', DK: 'Denmark', FI: 'Finland', FR: 'France', DE: 'Germany',
+  IN: 'India', IE: 'Ireland', IT: 'Italy', MY: 'Malaysia', MX: 'Mexico', NL: 'Netherlands', NZ: 'New Zealand', NO: 'Norway', PK: 'Pakistan',
+  PH: 'Philippines', PL: 'Poland', PT: 'Portugal', SG: 'Singapore', ES: 'Spain', SE: 'Sweden', AE: 'United Arab Emirates', GB: 'United Kingdom', US: 'United States',
+}; // where earshot is on the App Store
+// The form talks to the same Supabase project as the app, with the publishable key the app already ships.
+const supabaseUrl = env('EXPO_PUBLIC_SUPABASE_URL').replace(/\/+$/, ''), supabaseKey = env('EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY');
+if (!supabaseUrl || !supabaseKey) throw new Error('No Supabase URL and publishable key in .env: the Android tester form would go out broken.');
+const testerForm = () => `<style>
+  .card { position: relative; background: #F9F3E5; border: 2px solid #1F2A6B; box-shadow: 6px 6px 0 #1F2A6B; padding: 26px 22px 20px; margin: 34px 4px 10px; transform: rotate(-0.6deg); }
+  .tape { position: absolute; top: -13px; left: 38px; width: 110px; height: 26px; background: rgba(255, 210, 63, 0.75); transform: rotate(-4deg); }
+  .card h2 { margin-top: 0; }
+  .card label { display: block; font: 700 15px/1.3 'Courier New', monospace; margin: 18px 0 6px; }
+  .card label.tick { display: flex; align-items: flex-start; gap: 10px; font: 17px/1.4 Georgia, serif; }
+  .card input:not([type=checkbox]), .card select { box-sizing: border-box; width: 100%; font: 17px Georgia, serif; color: #1F2A6B; background: #FFFDF7; border: 2px solid #1F2A6B; border-radius: 0; padding: 10px 12px; }
+  .card input[type=checkbox] { accent-color: #F0502F; width: 20px; height: 20px; margin: 2px 0 0; flex: none; }
+  .card .hint { font-size: 15px; margin: 6px 0 0; }
+  .card button { margin-top: 20px; font: 700 17px/1 'Courier New', monospace; letter-spacing: 0.04em; color: #FFFDF7; background: #F0502F; border: 2px solid #1F2A6B; box-shadow: 4px 4px 0 #1F2A6B; padding: 14px 20px; cursor: pointer; }
+  .card button:disabled { opacity: 0.6; cursor: wait; }
+  .card :focus-visible { outline: 3px solid #FFD23F; outline-offset: 2px; }
+  .hp { position: absolute; left: -9999px; }
+</style>
+<section class="card" aria-labelledby="t-title">
+<span class="tape" aria-hidden="true"></span>
+<h2 id="t-title">Sign up to test</h2>
+<form id="t" novalidate>
+<label for="t-email">Your Google account email</label>
+<input id="t-email" type="email" name="email" required maxlength="254" autocomplete="email" inputmode="email" aria-describedby="t-hint">
+<p class="hint" id="t-hint">The one your phone uses for the Play Store. The test won’t open with a different one.</p>
+<label for="t-phone">Your phone</label>
+<input id="t-phone" type="text" name="phone" required maxlength="60" placeholder="Galaxy A54 (for example)">
+<label for="t-country">Your country</label>
+<select id="t-country" name="country" required autocomplete="country"><option value="">Pick one</option>${Object.entries(COUNTRIES).map(([c, n]) => `<option value="${c}">${n}</option>`).join('')}</select>
+<label class="tick"><input type="checkbox" name="ok" required> <span>I’m ${MIN_AGE} or older, and I can stay in the test for 14 days.</span></label>
+<input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+<button type="submit">Count me in</button>
+<p id="t-msg" class="hint" role="status" aria-live="polite"></p>
+</form>
+</section>
+<script>
+(() => {
+  const URL = ${JSON.stringify(supabaseUrl)}, KEY = ${JSON.stringify(supabaseKey)};
+  const SAY = {
+    'bad-email': 'That email doesn’t look right. Check it and try again.',
+    'bad-phone': 'Tell us which phone you have.',
+    'bad-country': 'Pick your country.',
+    'busy': 'Lots of people at once. Try again in a minute.',
+    'testers-full': 'The list is full for now. Thank you, though.',
+  };
+  const form = document.getElementById('t'), msg = document.getElementById('t-msg'), button = form.querySelector('button');
+  const done = () => { form.innerHTML = '<p role="status" tabindex="-1"><strong>You’re on the list.</strong> We’ll email you a link when the test opens.</p>'; form.firstChild.focus(); };
+  const fix = (field, words) => { msg.textContent = words; field.focus(); };
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { email, phone, country, ok, website } = form.elements;
+    if (website.value) return done(); // only a bot fills the hidden field
+    if (!/^[^@\\s,;]+@[^@\\s,;]+\\.[^@\\s,;]+$/.test(email.value.trim())) return fix(email, SAY['bad-email']);
+    if (phone.value.trim().length < 2) return fix(phone, SAY['bad-phone']);
+    if (!country.value) return fix(country, SAY['bad-country']);
+    if (!ok.checked) return fix(ok, 'Tick the box if that’s you.');
+    button.disabled = true; msg.textContent = 'Adding you…';
+    try {
+      const res = await fetch(URL + '/rest/v1/rpc/join_testers', {
+        method: 'POST',
+        headers: { apikey: KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_email: email.value.trim(), p_phone: phone.value.trim(), p_country: country.value }),
+      });
+      if (res.ok) return done();
+      const why = (await res.json().catch(() => ({}))).message;
+      msg.textContent = SAY[why] || 'Something went wrong. Try again in a minute.';
+    } catch {
+      msg.textContent = 'Couldn’t reach earshot. Check your connection and try again.';
+    }
+    button.disabled = false;
+  });
+})();
+</script>`;
 
 function page(doc, links, extra = '', head = '') {
   const sections = doc.sections
@@ -138,13 +217,13 @@ writeFileSync(
         },
         {
           heading: 'Is it only in Toronto?',
-          points: ['No. It’s on iPhone in 15 countries, and your home city can be anywhere in them. It started in Toronto, so that’s where it’s busiest right now.'],
+          points: ['No. It’s on iPhone in 27 countries, and your home city can be anywhere in them. It started in Toronto, so that’s where it’s busiest right now.'],
         },
         {
           heading: 'How do I say hi to someone?',
           points: ['Send them a song. If they say yes, a chat opens. If they don’t, nothing happens and nobody is told.'],
         },
-        { heading: 'Is there an Android version?', points: ['Not yet. It’s coming later.'] },
+        { heading: 'Is there an Android version?', points: ['Soon. We’re looking for people to test it first: {android}.'] },
         { heading: 'Who can use it?', points: ['Anyone {age} or older.'] },
         { heading: 'Something else?', points: ['Write to {email} and a person will reply.'] },
       ],
@@ -152,6 +231,41 @@ writeFileSync(
     all,
     download() + demo() + support(),
     SEARCH_TAGS,
+  ),
+);
+const TEST_ABOUT = 'earshot is coming to Android. Sign up to test it before it’s in the Play Store.';
+writeFileSync(
+  join(out, 'android.html'),
+  page(
+    {
+      title: 'Got an Android?',
+      intro: 'earshot is a social music app: see what people nearby are playing, and say hello by sending them a song. It’s on iPhone, and Android is next. Before Google lets it into the Play Store, real people have to test it for two weeks. Want to be one of them?',
+      sections: [
+        {
+          heading: 'What you’ll do',
+          points: [
+            'When the test opens, we email you a link. Open it on your Android phone, tap to join, and install earshot from Google Play.',
+            'Then use it like you normally would. Put a song on, send one to somebody, decorate your room, post to your city. Open it as often as you can.',
+            'Stay in the test for 14 days in a row. If you leave early, you stop counting towards the people Google asks for.',
+            'If something breaks or feels off, write to {email}. A screenshot helps a lot.',
+            'It’s free, and your account and room stay yours after the test.',
+          ],
+        },
+        {
+          heading: 'What we do with your email',
+          points: [
+            'It goes on the test’s list in Google Play, which is how Google knows to let you in. We use what you write here only for the test, and delete the list when the test is over. To come off it sooner, write to {email}.',
+          ],
+        },
+      ],
+    },
+    [home, ...all],
+    testerForm(),
+    `<meta name="description" content="${TEST_ABOUT}">
+${canonical('android')}
+<meta property="og:title" content="Got an Android? Test earshot.">
+<meta property="og:description" content="${TEST_ABOUT}">
+<meta property="og:image" content="https://earshot.lol/icon-192.png">`,
   ),
 );
 writeFileSync(join(out, 'CNAME'), 'earshot.lol'); // tells GitHub Pages which domain these pages belong to
@@ -186,7 +300,7 @@ writeFileSync(
     {
       title: 'Nothing playing here.',
       intro: 'That page isn’t on earshot.lol.',
-      sections: [{ heading: 'No earshot yet?', points: ['It’s on the App Store for iPhone, in 15 countries so far. Android is coming later. Questions go to {email}.'] }],
+      sections: [{ heading: 'No earshot yet?', points: ['It’s on the App Store for iPhone, in 27 countries so far. Android is next: {android}. Questions go to {email}.'] }],
     },
     [home, ...all],
     ROOM_LINK + download(),
@@ -205,4 +319,4 @@ writeFileSync(
   JSON.stringify([{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: 'lol.earshot.app', sha256_cert_fingerprints: ANDROID_KEYS } }], null, 2),
 );
 writeFileSync(join(out, '.nojekyll'), ''); // without it, GitHub Pages hides folders starting with a dot, like .well-known
-console.log('Wrote docs/: index, privacy, terms, support, delete-account, child-safety, 404 (room links), .well-known (apple-app-site-association, assetlinks.json), CNAME');
+console.log('Wrote docs/: index, android, privacy, terms, support, delete-account, child-safety, 404 (room links), .well-known (apple-app-site-association, assetlinks.json), CNAME');

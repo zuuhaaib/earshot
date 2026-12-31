@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>earshot: Got an Android?</title>
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="description" content="earshot is coming to Android. Sign up to test it before it’s in the Play Store.">
+<link rel="canonical" href="https://earshot.lol/android">
+<meta property="og:title" content="Got an Android? Test earshot.">
+<meta property="og:description" content="earshot is coming to Android. Sign up to test it before it’s in the Play Store.">
+<meta property="og:image" content="https://earshot.lol/icon-192.png">
+<style>
+  body { margin: 0; background: #EFE6D2; color: #1F2A6B; font: 17px/1.55 Georgia, 'Times New Roman', serif; }
+  main { max-width: 620px; margin: 0 auto; padding: 32px 20px 64px; }
+  .mark { font: 900 15px/1 'Courier New', monospace; letter-spacing: 0.08em; text-transform: uppercase; }
+  h1 { font-size: 44px; line-height: 1.05; margin: 14px 0 4px; }
+  h2 { font-size: 22px; margin: 36px 0 8px; display: inline-block; background: linear-gradient(transparent 55%, #FFD23F 55%); }
+  p { margin: 10px 0; }
+  .meta { font: 13px/1.4 'Courier New', monospace; opacity: 0.7; }
+  a { color: #1F2A6B; text-decoration-color: #F0502F; text-decoration-thickness: 2px; }
+</style>
+</head>
+<body>
+<main>
+<div class="mark">earshot</div>
+<h1>Got an Android?</h1>
+
+<p>earshot is a social music app: see what people nearby are playing, and say hello by sending them a song. It’s on iPhone, and Android is next. Before Google lets it into the Play Store, real people have to test it for two weeks. Want to be one of them?</p>
+<style>
+  .card { position: relative; background: #F9F3E5; border: 2px solid #1F2A6B; box-shadow: 6px 6px 0 #1F2A6B; padding: 26px 22px 20px; margin: 34px 4px 10px; transform: rotate(-0.6deg); }
+  .tape { position: absolute; top: -13px; left: 38px; width: 110px; height: 26px; background: rgba(255, 210, 63, 0.75); transform: rotate(-4deg); }
+  .card h2 { margin-top: 0; }
+  .card label { display: block; font: 700 15px/1.3 'Courier New', monospace; margin: 18px 0 6px; }
+  .card label.tick { display: flex; align-items: flex-start; gap: 10px; font: 17px/1.4 Georgia, serif; }
+  .card input:not([type=checkbox]), .card select { box-sizing: border-box; width: 100%; font: 17px Georgia, serif; color: #1F2A6B; background: #FFFDF7; border: 2px solid #1F2A6B; border-radius: 0; padding: 10px 12px; }
+  .card input[type=checkbox] { accent-color: #F0502F; width: 20px; height: 20px; margin: 2px 0 0; flex: none; }
+  .card .hint { font-size: 15px; margin: 6px 0 0; }
+  .card button { margin-top: 20px; font: 700 17px/1 'Courier New', monospace; letter-spacing: 0.04em; color: #FFFDF7; background: #F0502F; border: 2px solid #1F2A6B; box-shadow: 4px 4px 0 #1F2A6B; padding: 14px 20px; cursor: pointer; }
+  .card button:disabled { opacity: 0.6; cursor: wait; }
+  .card :focus-visible { outline: 3px solid #FFD23F; outline-offset: 2px; }
+  .hp { position: absolute; left: -9999px; }
+</style>
+<section class="card" aria-labelledby="t-title">
+<span class="tape" aria-hidden="true"></span>
+<h2 id="t-title">Sign up to test</h2>
+<form id="t" novalidate>
+<label for="t-email">Your Google account email</label>
+<input id="t-email" type="email" name="email" required maxlength="254" autocomplete="email" inputmode="email" aria-describedby="t-hint">
+<p class="hint" id="t-hint">The one your phone uses for the Play Store. The test won’t open with a different one.</p>
+<label for="t-phone">Your phone</label>
+<input id="t-phone" type="text" name="phone" required maxlength="60" placeholder="Galaxy A54 (for example)">
+<label for="t-country">Your country</label>
+<select id="t-country" name="country" required autocomplete="country"><option value="">Pick one</option><option value="AU">Australia</option><option value="AT">Austria</option><option value="BR">Brazil</option><option value="CA">Canada</option><option value="CO">Colombia</option><option value="DK">Denmark</option><option value="FI">Finland</option><option value="FR">France</option><option value="DE">Germany</option><option value="IN">India</option><option value="IE">Ireland</option><option value="IT">Italy</option><option value="MY">Malaysia</option><option value="MX">Mexico</option><option value="NL">Netherlands</option><option value="NZ">New Zealand</option><option value="NO">Norway</option><option value="PK">Pakistan</option><option value="PH">Philippines</option><option value="PL">Poland</option><option value="PT">Portugal</option><option value="SG">Singapore</option><option value="ES">Spain</option><option value="SE">Sweden</option><option value="AE">United Arab Emirates</option><option value="GB">United Kingdom</option><option value="US">United States</option></select>
+<label class="tick"><input type="checkbox" name="ok" required> <span>I’m 18 or older, and I can stay in the test for 14 days.</span></label>
+<input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+<button type="submit">Count me in</button>
+<p id="t-msg" class="hint" role="status" aria-live="polite"></p>
+</form>
+</section>
+<script>
+(() => {
+  const URL = "https://acbiqcxtajhcigczhwri.supabase.co", KEY = "sb_publishable_CRAZXMiPqPDsY-Ewhoc9hw_vUiuwmmg";
+  const SAY = {
+    'bad-email': 'That email doesn’t look right. Check it and try again.',
+    'bad-phone': 'Tell us which phone you have.',
+    'bad-country': 'Pick your country.',
+    'busy': 'Lots of people at once. Try again in a minute.',
+    'testers-full': 'The list is full for now. Thank you, though.',
+  };
+  const form = document.getElementById('t'), msg = document.getElementById('t-msg'), button = form.querySelector('button');
+  const done = () => { form.innerHTML = '<p role="status" tabindex="-1"><strong>You’re on the list.</strong> We’ll email you a link when the test opens.</p>'; form.firstChild.focus(); };
+  const fix = (field, words) => { msg.textContent = words; field.focus(); };
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { email, phone, country, ok, website } = form.elements;
+    if (website.value) return done(); // only a bot fills the hidden field
+    if (!/^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/.test(email.value.trim())) return fix(email, SAY['bad-email']);
+    if (phone.value.trim().length < 2) return fix(phone, SAY['bad-phone']);
+    if (!country.value) return fix(country, SAY['bad-country']);
+    if (!ok.checked) return fix(ok, 'Tick the box if that’s you.');
+    button.disabled = true; msg.textContent = 'Adding you…';
+    try {
+      const res = await fetch(URL + '/rest/v1/rpc/join_testers', {
+        method: 'POST',
+        headers: { apikey: KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_email: email.value.trim(), p_phone: phone.value.trim(), p_country: country.value }),
+      });
+      if (res.ok) return done();
+      const why = (await res.json().catch(() => ({}))).message;
+      msg.textContent = SAY[why] || 'Something went wrong. Try again in a minute.';
+    } catch {
+      msg.textContent = 'Couldn’t reach earshot. Check your connection and try again.';
+    }
+    button.disabled = false;
+  });
+})();
+</script>
+<h2>What you’ll do</h2>
+<p>When the test opens, we email you a link. Open it on your Android phone, tap to join, and install earshot from Google Play.</p>
+<p>Then use it like you normally would. Put a song on, send one to somebody, decorate your room, post to your city. Open it as often as you can.</p>
+<p>Stay in the test for 14 days in a row. If you leave early, you stop counting towards the people Google asks for.</p>
+<p>If something breaks or feels off, write to <a href="mailto:earshot.support@gmail.com">earshot.support@gmail.com</a>. A screenshot helps a lot.</p>
+<p>It’s free, and your account and room stay yours after the test.</p>
+<h2>What we do with your email</h2>
+<p>It goes on the test’s list in Google Play, which is how Google knows to let you in. We use what you write here only for the test, and delete the list when the test is over. To come off it sooner, write to <a href="mailto:earshot.support@gmail.com">earshot.support@gmail.com</a>.</p>
+<p class="meta" style="margin-top:40px"><a href="/">earshot</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/support">Help and contact</a> · <a href="/delete-account">Delete your account</a> · <a href="/child-safety">Child safety</a></p>
+</main>
+</body>
+</html>
