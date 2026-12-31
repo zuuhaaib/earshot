@@ -1,3 +1,4 @@
+import { redirectSystemPath } from '@/app/+native-intent';
 import { handleFromLink, inviteFromLink, inviteLink, roomLink } from '../links';
 
 describe('room links', () => {
@@ -15,6 +16,20 @@ describe('room links', () => {
     expect(handleFromLink('/chat/12')).toBeNull();
     expect(handleFromLink('/@a')).toBeNull(); // too short to be a handle
     expect(handleFromLink('/@anna/room')).toBeNull();
+  });
+});
+
+describe('coming back from a sign-in window', () => {
+  it('opens no page, and the front page if the app had been closed', () => {
+    for (const path of ['earshot://auth?code=x', 'earshot:///auth?code=x', 'earshot://auth#error=y', 'earshot://spotify?code=x&state=z']) {
+      expect(redirectSystemPath({ path, initial: false })).toBeNull();
+      expect(redirectSystemPath({ path, initial: true })).toBe('/');
+    }
+  });
+
+  it('leaves real links alone', () => {
+    expect(redirectSystemPath({ path: 'https://earshot.lol/@auth', initial: false })).toBe('/u/auth');
+    expect(redirectSystemPath({ path: 'earshot://chat/12', initial: false })).toBe('earshot://chat/12');
   });
 });
 

@@ -20,3 +20,9 @@ export function inviteFromLink(path: string): string | null {
   const m = /\/invite\/([A-Za-z0-9-]{4,20})\/?(?:[?#]|$)/.exec(path);
   return m ? m[1].replace(/-/g, '').toUpperCase() : null;
 }
+
+/**
+ * The way back from logging in with Google or linking Spotify (earshot://auth?code=…). The code that opened the
+ * sign-in window is waiting for it; it was never a page.
+ */
+export const isSignInReturn = (path: string) => /^earshot:\/{2,3}(auth|spotify)\/?(?:[?#]|$)/i.test(path);

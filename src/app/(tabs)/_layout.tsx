@@ -50,9 +50,11 @@ function TabBar({ state, navigateToTab }: TabBarProps) {
             }}
             style={{ flex: 1, alignItems: 'center', justifyContent: 'center', height: 44 }}
           >
-            <View style={{ paddingHorizontal: 12, paddingVertical: 6 }}>
-              {focused && <MarkerLoop color={colors.tomato} />}
+            {/* no side padding: on a narrow phone it left “nearby” a hair too little room, and the y fell onto a second line */}
+            <View style={{ paddingVertical: 6 }}>
+              {focused && <MarkerLoop color={colors.tomato} style={{ left: -12, right: -12 }} />}
               <Txt
+                maxFontSizeMultiplier={1.2}
                 style={{ fontFamily: fonts.poster, fontSize: 15, lineHeight: 20 }}
                 color={focused ? colors.ink : colors.inkSoft}
               >
@@ -63,7 +65,7 @@ function TabBar({ state, navigateToTab }: TabBarProps) {
                   style={{
                     position: 'absolute',
                     top: -4,
-                    right: -6,
+                    right: -18,
                     minWidth: 20,
                     height: 20,
                     borderRadius: 10,
