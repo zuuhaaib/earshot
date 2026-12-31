@@ -65,10 +65,10 @@ const fill = (s) => esc(s).split('{android}').join('<a href="/android">sign up h
 
 /** Signing up to test the Android app: a taped index card that calls join_testers (supabase/schema.sql). */
 const COUNTRIES = {
-  AU: 'Australia', AT: 'Austria', BR: 'Brazil', CA: 'Canada', CO: 'Colombia', DK: 'Denmark', FI: 'Finland', FR: 'France', DE: 'Germany',
+  AU: 'Australia', AT: 'Austria', BR: 'Brazil', CA: 'Canada', CL: 'Chile', CO: 'Colombia', DK: 'Denmark', FI: 'Finland', FR: 'France', DE: 'Germany',
   IN: 'India', IE: 'Ireland', IT: 'Italy', MY: 'Malaysia', MX: 'Mexico', NL: 'Netherlands', NZ: 'New Zealand', NO: 'Norway', PK: 'Pakistan',
   PH: 'Philippines', PL: 'Poland', PT: 'Portugal', SG: 'Singapore', ES: 'Spain', SE: 'Sweden', AE: 'United Arab Emirates', GB: 'United Kingdom', US: 'United States',
-}; // where earshot is on the App Store
+}; // where the Android test runs (keep in step with Play Console): the App Store countries, plus Chile
 // The form talks to the same Supabase project as the app, with the publishable key the app already ships.
 const supabaseUrl = env('EXPO_PUBLIC_SUPABASE_URL').replace(/\/+$/, ''), supabaseKey = env('EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY');
 if (!supabaseUrl || !supabaseKey) throw new Error('No Supabase URL and publishable key in .env: the Android tester form would go out broken.');
