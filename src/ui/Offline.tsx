@@ -3,7 +3,7 @@
  * reload when it comes back. Only with the backend: phone-only earshot works offline.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { Modal, View } from 'react-native';
+import { AppState, Modal, View } from 'react-native';
 import { useNetworkState } from 'expo-network';
 import { cloudConfigured } from '@/backend/config';
 import { reloadEverything } from '@/data';
@@ -21,13 +21,21 @@ export function Offline() {
   const shown = down && late;
   const wasShown = useRef(false);
 
+  // Android's battery saver cuts an app off while another is in front (Google's log-in page), so time spent away doesn't count.
+  const [away, setAway] = useState(false);
   useEffect(() => {
-    if (!down) return;
+    const sub = AppState.addEventListener('change', (s) => setAway(s === 'background'));
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!down || away) return;
     const timer = setTimeout(() => setLate(true), GRACE_MS);
-    return () => {
-      clearTimeout(timer);
-      setLate(false);
-    };
+    return () => clearTimeout(timer);
+  }, [down, away]);
+
+  useEffect(() => {
+    if (down) return () => setLate(false);
   }, [down]);
 
   useEffect(() => {
