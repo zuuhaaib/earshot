@@ -416,7 +416,7 @@ export type ReportReason = 'harassment' | 'hate' | 'sexual' | 'spam' | 'imperson
  * What a report is about, beyond the person: a chat with them or one message in
  * it, one of their city posts, a thread they started or one reply, or their room.
  */
-export type ReportContext = { kind: 'chat' | 'message' | 'post' | 'thread' | 'reply' | 'room' | 'comment' | 'jam'; id: string } | null;
+export type ReportContext = { kind: 'chat' | 'message' | 'post' | 'thread' | 'reply' | 'room' | 'comment' | 'jam' | 'tape'; id: string } | null;
 
 // ---- community brackets -----------------------------------------------------
 
@@ -479,9 +479,27 @@ export type Brackets = { current: Bracket | null; next: NextBracket | null; past
 export type NominateResult = 'ok' | 'backed' | 'too-many' | 'closed';
 export type VoteResult = 'ok' | 'already' | 'not-yet' | 'closed';
 /** Under a matchup: a comment, with replies under it (one level deep). */
-export type TalkReply = { id: string; person: Person; body: string; at: number };
+/** `track`: a song they replied with, under a tape. `body` can then be empty. */
+export type TalkReply = { id: string; person: Person; body: string; track?: Track | null; at: number };
 export type TalkComment = TalkReply & { replies: TalkReply[] };
-/** A city post with the comments under it. */
+/** A playlist somebody shared, or (`asking`, with no link or cover) somebody after one. */
+export type Tape = {
+  id: string;
+  person: Person;
+  asking: boolean;
+  title: string;
+  note: string;
+  link: string | null;
+  cover: string | null;
+  postedAt: number;
+  mine: boolean;
+  likes: number;
+  liked: boolean;
+  replies: number;
+};
+export type TapeTalk = { tape: Tape; comments: TalkComment[] };
+/** For the way in on City: how many tapes this week, and what the newest is called. */
+export type TapeNews = { week: number; newest: string | null };
 /** A jam on now, as listed. `playing` only while the host is on air. */
 export type JamSummary = { id: string; name: string; host: Person; startedAt: number; here: number; playing: Track | null };
 /** `replyTo`: the message it answers, cut short. Missing from servers before 20 December 2026. */
@@ -494,4 +512,5 @@ export type GuestbookTalk = {
   canTalk: boolean;
   comments: TalkComment[];
 };
+/** A city post with the comments under it. */
 export type PostTalk = { post: Pick<CityPost, 'id' | 'person' | 'track' | 'note' | 'city' | 'postedAt' | 'mine'>; comments: TalkComment[] };

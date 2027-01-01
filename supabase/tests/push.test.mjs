@@ -607,3 +607,38 @@ describe('muting a chat', () => {
     assert.deepEqual(await pushes(api), []);
   });
 });
+
+describe('tapes', () => {
+  test('the author hears about a like and a reply, and whoever is replied to hears too', async () => {
+    const { api, anna, ben } = await twoPhones();
+    await api.as(anna);
+    const id = await api.rpc('post_tape', {
+      p_title: 'walking home', p_note: '', p_link: 'https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M', p_cover: null,
+    });
+    const ask = await api.rpc('post_tape', { p_title: 'breakup songs', p_note: '', p_link: null, p_cover: null });
+    await pushes(api);
+
+    await api.as(ben);
+    const talk = (tape, body, parent = null, song = null) => api.rpc('talk_on_tape', { p_tape: tape, p_body: body, p_parent: parent, p_track: song });
+    await api.rpc('like_tape', { p_tape: id, p_on: true });
+    await talk(id, '', null, track('r', 'Portishead', 'Roads'));
+    await talk(id, 'one more'); // within the hour: no second buzz
+    await talk(ask, 'on it');
+    assert.deepEqual(await pushes(api), [
+      [TOKEN_A, 'Ben Ito liked your tape', 'walking home', `/tape/${id}`],
+      [TOKEN_A, 'Ben Ito replied to your tape', 'Roads by Portishead', `/tape/${id}`],
+      [TOKEN_A, 'Ben Ito answered you', 'on it', `/tape/${ask}`],
+    ]);
+
+    await api.as(anna);
+    const [c] = (await api.rpc('get_tape', { p_tape: id })).comments;
+    await talk(id, 'good one', c.id);
+    assert.deepEqual(await pushes(api), [[TOKEN_B, 'Anna Lee replied to you', 'good one', `/tape/${id}`]]);
+
+    await api.rpc('set_notify', { p_kind: 'likes', p_on: false });
+    await api.clock.advance(61 * MIN);
+    await api.as(ben);
+    await talk(id, 'hello?');
+    assert.deepEqual(await pushes(api), []);
+  });
+});

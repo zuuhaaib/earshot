@@ -23,6 +23,9 @@ import type {
   Brackets,
   TalkComment,
   PostTalk,
+  Tape,
+  TapeNews,
+  TapeTalk,
   GuestbookTalk,
   Jam,
   JamSummary,
@@ -1167,6 +1170,23 @@ export class LocalApi implements EarshotApi, SimHost {
   }
   async talkOnGuestbook(): Promise<void> {}
   async deleteTalk(): Promise<void> {}
+
+  // ---- tapes: need the server, like jams -----------------------------------
+  async getTapes(): Promise<Tape[]> {
+    return [];
+  }
+  async getTapeNews(): Promise<TapeNews> {
+    return { week: 0, newest: null };
+  }
+  async getTape(): Promise<TapeTalk> {
+    throw new Error('no-such-tape');
+  }
+  async postTape(): Promise<string> {
+    throw new Error('server-only');
+  }
+  async removeTape(): Promise<void> {}
+  async likeTape(): Promise<void> {}
+  async talkOnTape(): Promise<void> {}
 
   // ---- jams: need the server; nobody else is on this phone ------------------
   async getJams(): Promise<JamSummary[]> {

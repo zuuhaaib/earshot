@@ -506,8 +506,35 @@ create index if not exists bracket_talk_by_post on app.bracket_talk (post_id, cr
 -- An entry is one signer in one room, so it's those two. Signing again, or taking it back, clears it.
 alter table app.bracket_talk add column if not exists guest_room text references app.profiles (id) on delete cascade;
 alter table app.bracket_talk add column if not exists guest_signer text references app.profiles (id) on delete cascade;
+-- Tapes: a playlist somebody made, with its cover if there is one, or (asking) somebody after one. Anyone anywhere sees them.
+create table if not exists app.tapes (
+  id bigint generated always as identity primary key,
+  user_id text not null references app.profiles (id) on delete cascade,
+  asking boolean not null,
+  title text not null,
+  note text not null,
+  link text,
+  created_at bigint not null,
+  cover text,
+  constraint tapes_link check (asking = (link is null))
+);
+create index if not exists tapes_by_time on app.tapes (created_at desc, id desc);
+create index if not exists tapes_by_user on app.tapes (user_id, created_at);
+-- As for post_likes: taking one back keeps the row.
+create table if not exists app.tape_likes (
+  tape_id bigint not null references app.tapes (id) on delete cascade,
+  user_id text not null references app.profiles (id) on delete cascade,
+  liked boolean not null default true,
+  created_at bigint not null,
+  primary key (tape_id, user_id)
+);
+create index if not exists tape_likes_by_user on app.tape_likes (user_id);
+-- Replies under a tape: the same comments once more. These can carry a song, with or without words.
+alter table app.bracket_talk add column if not exists tape_id bigint references app.tapes (id) on delete cascade;
+alter table app.bracket_talk add column if not exists track_id text references app.tracks (id);
+create index if not exists bracket_talk_by_tape on app.bracket_talk (tape_id, created_at) where tape_id is not null;
 alter table app.bracket_talk drop constraint if exists bracket_talk_under_one;
-alter table app.bracket_talk add constraint bracket_talk_under_one check (num_nonnulls(matchup_id, bracket_id, post_id, guest_room) = 1);
+alter table app.bracket_talk add constraint bracket_talk_under_one check (num_nonnulls(matchup_id, bracket_id, post_id, guest_room, tape_id) = 1);
 alter table app.bracket_talk drop constraint if exists bracket_talk_guest_pair;
 alter table app.bracket_talk add constraint bracket_talk_guest_pair check ((guest_room is null) = (guest_signer is null));
 create index if not exists bracket_talk_by_guest on app.bracket_talk (guest_room, guest_signer, created_at) where guest_room is not null;
@@ -540,7 +567,7 @@ create index if not exists twins_by_around on app.twins (around_id, kind, week);
 do $$
 declare t text;
 begin
-  foreach t in array array['profiles','tracks','plays','saves','requests','messages','chat_reads','rooms','posts','threads','replies','presence','tastes','openers','sim_state','blocks','reports','chat_hides','push_tokens','song_matches','area_moves','waitlist','chat_mutes','config','invites','invite_tries','brackets','bracket_noms','bracket_backers','bracket_entries','bracket_matchups','bracket_votes','bracket_talk','post_likes','message_reactions','friends','hand_me_downs','twin_tastes','twins','testers']
+  foreach t in array array['profiles','tracks','plays','saves','requests','messages','chat_reads','rooms','posts','threads','replies','presence','tastes','openers','sim_state','blocks','reports','chat_hides','push_tokens','song_matches','area_moves','waitlist','chat_mutes','config','invites','invite_tries','brackets','bracket_noms','bracket_backers','bracket_entries','bracket_matchups','bracket_votes','bracket_talk','post_likes','message_reactions','friends','hand_me_downs','twin_tastes','twins','testers','tapes','tape_likes']
   loop
     execute format('alter table app.%I enable row level security', t);
   end loop;
@@ -2236,6 +2263,8 @@ begin
   perform app.unsign(p_person, v);
   delete from app.post_likes l using app.posts p
     where p.id = l.post_id and ((l.user_id = v and p.user_id = p_person) or (l.user_id = p_person and p.user_id = v));
+  delete from app.tape_likes l using app.tapes p
+    where p.id = l.tape_id and ((l.user_id = v and p.user_id = p_person) or (l.user_id = p_person and p.user_id = v));
   delete from app.friends where (from_id = v and to_id = p_person) or (from_id = p_person and to_id = v);
 end $$;
 
@@ -2292,7 +2321,7 @@ begin
                               from app.replies r join app.threads t on t.id = r.thread_id
                               where r.id = cid::bigint and r.user_id = p_person), '{}'::jsonb);
   elsif kind = 'comment' and cid ~ '^[0-9]+$' then
-    copy := copy || coalesce((select jsonb_build_object('kind', 'comment', 'id', cid, 'matchup', c.matchup_id::text, 'bracket', c.bracket_id::text, 'post', c.post_id::text, 'body', c.body)
+    copy := copy || coalesce((select jsonb_build_object('kind', 'comment', 'id', cid, 'matchup', c.matchup_id::text, 'bracket', c.bracket_id::text, 'post', c.post_id::text, 'tape', c.tape_id::text, 'body', c.body, 'track', c.track_id)
                               from app.bracket_talk c where c.id = cid::bigint and c.user_id = p_person), '{}'::jsonb);
   elsif kind = 'jam' and cid ~ '^[0-9]+$' then
     -- one message of theirs in a jam, with what was said around it
@@ -2303,6 +2332,9 @@ begin
   elsif kind = 'post' and cid ~ '^[0-9]+$' then
     copy := copy || coalesce((select jsonb_build_object('kind', 'post', 'id', cid, 'note', p.note, 'track', p.track_id)
                               from app.posts p where p.id = cid::bigint and p.user_id = p_person), '{}'::jsonb);
+  elsif kind = 'tape' and cid ~ '^[0-9]+$' then
+    copy := copy || coalesce((select jsonb_build_object('kind', 'tape', 'id', cid, 'title', t.title, 'note', t.note, 'link', t.link, 'cover', t.cover)
+                              from app.tapes t where t.id = cid::bigint and t.user_id = p_person), '{}'::jsonb);
   elsif kind = 'thread' and cid ~ '^[0-9]+$' then
     copy := copy || jsonb_build_object('kind', 'thread', 'id', cid,
       'title', (select t.title from app.threads t where t.id = cid::bigint),
@@ -2659,12 +2691,12 @@ begin
 end $$;
 
 -- Brackets: someone replied to your comment. One buzz per comment an hour, however many replies pile in.
--- City posts: someone commented on your post, or replied to your comment there (the "likes" switch covers both).
+-- City posts and tapes: someone commented on yours, or replied to your comment there (the "likes" switch covers both).
 create or replace function app.push_on_talk() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare author text; sender text;
 begin
-  if new.post_id is not null then
+  if new.post_id is not null or new.tape_id is not null then
     perform app.push_on_post_talk(new);
     return null;
   end if;
@@ -2697,24 +2729,28 @@ end $$;
 
 create or replace function app.push_on_post_talk(c app.bracket_talk) returns void
 language plpgsql security definer set search_path = '' as $$
-declare who text; sender text; said text;
+declare who text; sender text; said text; asked boolean;
 begin
-  -- a comment buzzes the post's author; a reply buzzes whoever wrote the comment it's under
-  if c.parent_id is null then select user_id into who from app.posts where id = c.post_id;
+  -- a comment buzzes the author of the post or tape; a reply buzzes whoever wrote the comment it's under
+  if c.tape_id is not null then select user_id, asking into who, asked from app.tapes where id = c.tape_id; end if;
+  if c.parent_id is null then
+    if c.tape_id is null then select user_id into who from app.posts where id = c.post_id; end if;
   else select user_id into who from app.bracket_talk where id = c.parent_id;
   end if;
   if who is null or who = c.user_id or app.i_blocked(who, c.user_id) then return; end if;
   if not (select notify_likes from app.profiles where id = who) then return; end if;
   -- one buzz an hour for the same post or comment, however many pile in
-  if exists (select 1 from app.bracket_talk t where t.post_id = c.post_id and t.id <> c.id and t.user_id <> who
+  if exists (select 1 from app.bracket_talk t where (t.post_id = c.post_id or t.tape_id = c.tape_id) and t.id <> c.id and t.user_id <> who
              and t.parent_id is not distinct from c.parent_id
              and t.created_at > c.created_at - 3600000 and t.created_at <= c.created_at) then
     return;
   end if;
   select name into sender from app.profiles where id = c.user_id;
-  said := case when length(c.body) > 180 then left(c.body, 179) || '…' else c.body end;
-  perform app.push(who, coalesce(sender, 'Someone') || case when c.parent_id is null then ' commented on your post' else ' replied to you' end,
-    said, '/comments/' || c.post_id);
+  said := case when length(c.body) > 180 then left(c.body, 179) || '…' when c.body <> '' then c.body
+    else (select t.title || ' by ' || t.artist from app.tracks t where t.id = c.track_id) end;
+  perform app.push(who, coalesce(sender, 'Someone') || case when c.parent_id is not null then ' replied to you' when asked then ' answered you'
+      when c.tape_id is not null then ' replied to your tape' else ' commented on your post' end,
+    said, case when c.tape_id is null then '/comments/' || c.post_id else '/tape/' || c.tape_id end);
 end $$;
 
 drop trigger if exists push_result on app.bracket_matchups;
@@ -3694,16 +3730,17 @@ end $$;
 -- Nothing from people you've blocked or who blocked you.
 drop function if exists app.talk_json(text, bigint, bigint);
 drop function if exists app.talk_json(text, bigint, bigint, bigint);
-create or replace function app.talk_json(v text, p_matchup bigint, p_bracket bigint, p_post bigint default null, p_room text default null, p_signer text default null) returns jsonb
+drop function if exists app.talk_json(text, bigint, bigint, bigint, text, text);
+create or replace function app.talk_json(v text, p_matchup bigint, p_bracket bigint, p_post bigint default null, p_room text default null, p_signer text default null, p_tape bigint default null) returns jsonb
 language sql stable security definer set search_path = '' as $$
   select coalesce(jsonb_agg(jsonb_build_object(
-      'id', c.id::text, 'person', app.person_by_id(c.user_id), 'body', c.body, 'at', c.created_at,
-      'replies', (select coalesce(jsonb_agg(jsonb_build_object('id', r.id::text, 'person', app.person_by_id(r.user_id), 'body', r.body, 'at', r.created_at)
+      'id', c.id::text, 'person', app.person_by_id(c.user_id), 'body', c.body, 'track', app.track_by_id(c.track_id), 'at', c.created_at,
+      'replies', (select coalesce(jsonb_agg(jsonb_build_object('id', r.id::text, 'person', app.person_by_id(r.user_id), 'body', r.body, 'track', app.track_by_id(r.track_id), 'at', r.created_at)
                     order by r.created_at, r.id), '[]'::jsonb)
                   from app.bracket_talk r where r.parent_id = c.id and not app.blocked(v, r.user_id)))
     order by c.created_at, c.id), '[]'::jsonb)
   from (select * from app.bracket_talk
-        where (matchup_id = p_matchup or bracket_id = p_bracket or post_id = p_post or (guest_room = p_room and guest_signer = p_signer))
+        where (matchup_id = p_matchup or bracket_id = p_bracket or post_id = p_post or tape_id = p_tape or (guest_room = p_room and guest_signer = p_signer))
           and parent_id is null and not app.blocked(v, user_id)
         order by created_at, id limit 300) c
 $$;
@@ -3788,6 +3825,127 @@ begin
     if parent is null then raise exception 'comment-gone'; end if;
   end if;
   insert into app.bracket_talk (post_id, user_id, parent_id, body, created_at) values (p_post, v, parent, left(body, 500), app.now_ms());
+  perform app.tell('person:' || author, 'city');
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- tapes: playlists people share, and people asking for one
+-- ---------------------------------------------------------------------------
+
+-- A playlist on Spotify or Apple Music, with nothing extra on the end. Must match tapeLink in src/data/tapes.ts.
+-- shortcut: a spotify.link short link could be any Spotify share, as in jam_link_ok.
+create or replace function app.tape_link_ok(l text) returns boolean
+language sql immutable set search_path = '' as $$
+  select coalesce(length(l) <= 400 and l ~ '^https://(open\.spotify\.com/playlist/[A-Za-z0-9]{10,40}|spotify\.link/[A-Za-z0-9]{6,32}|music\.apple\.com/[a-z]{2}/playlist/([A-Za-z0-9%._~-]{1,250}/)?pl\.[A-Za-z0-9._-]{4,80})$', false)
+$$;
+
+-- The cover comes from the app, so only from where those services keep theirs.
+create or replace function app.trusted_cover(u text) returns boolean
+language sql immutable set search_path = '' as $$
+  select coalesce(length(u) <= 600 and u ~ '^https://((i|mosaic)\.scdn\.co|image-cdn-[a-z0-9-]+\.spotifycdn\.com|[a-z0-9.-]+\.mzstatic\.com)/[^[:space:]]+$', false)
+$$;
+
+create or replace function app.tape_json(v text, x app.tapes) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('id', x.id::text, 'person', app.person_by_id(x.user_id), 'asking', x.asking, 'title', x.title, 'note', x.note, 'link', x.link, 'cover', x.cover,
+    'postedAt', x.created_at, 'mine', x.user_id = v,
+    'likes', (select count(*) from app.tape_likes l where l.tape_id = x.id and l.liked),
+    'liked', exists (select 1 from app.tape_likes l where l.tape_id = x.id and l.user_id = v and l.liked),
+    'replies', (select count(*) from app.bracket_talk c where c.tape_id = x.id and not app.blocked(v, c.user_id)))
+$$;
+
+-- The newest tapes, from everywhere. p_asking: only the asks, or only the playlists; null for both.
+-- shortcut: the latest 40, page it once that's less than a few days' worth
+create or replace function public.get_tapes(p_asking boolean) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare v text := app.need_me();
+begin
+  return (select coalesce(jsonb_agg(app.tape_json(v, x) order by x.created_at desc, x.id desc), '[]'::jsonb)
+    from (select * from app.tapes t where (p_asking is null or t.asking = p_asking) and not app.blocked(v, t.user_id)
+          order by t.created_at desc, t.id desc limit 40) x);
+end $$;
+
+-- For the card on City: how many this week, and what the newest is called.
+create or replace function public.get_tape_news() returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare v text := app.need_me();
+begin
+  return jsonb_build_object(
+    'week', (select count(*) from app.tapes t where t.created_at > app.now_ms() - 604800000 and not app.blocked(v, t.user_id)),
+    'newest', (select t.title from app.tapes t where not app.blocked(v, t.user_id) order by t.created_at desc, t.id desc limit 1));
+end $$;
+
+-- One tape and the replies under it. Gone if it's been taken down, or either of you blocked the other.
+create or replace function public.get_tape(p_tape bigint) returns jsonb
+language plpgsql volatile security definer set search_path = '' as $$
+declare v text := app.need_me(); x app.tapes;
+begin
+  select * into x from app.tapes where id = p_tape;
+  if x.id is null or app.blocked(v, x.user_id) then raise exception 'no-such-tape'; end if;
+  return jsonb_build_object('tape', app.tape_json(v, x), 'comments', app.talk_json(v, null, null, p_tape => x.id));
+end $$;
+
+-- Post a playlist, or (no link) ask for one. Three a day, both together. A cover from anywhere odd is left off. Answers its id.
+drop function if exists public.post_tape(text, text, text, jsonb);
+create or replace function public.post_tape(p_title text, p_note text, p_link text, p_cover text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); title text := trim(coalesce(p_title, '')); at bigint := app.now_ms(); tid bigint;
+begin
+  perform app.need_member();
+  if title = '' then raise exception 'no-name'; end if;
+  if (select count(*) from app.tapes where user_id = v and created_at > at - 86400000) >= 3 then raise exception 'too-many'; end if;
+  if p_link is not null and not app.tape_link_ok(p_link) then raise exception 'bad-link'; end if;
+  insert into app.tapes (user_id, asking, title, note, link, cover, created_at)
+  values (v, p_link is null, left(title, 60), left(trim(coalesce(p_note, '')), 160), p_link, case when p_link is not null and app.trusted_cover(p_cover) then p_cover end, at) returning id into tid;
+  return tid::text;
+end $$;
+
+create or replace function public.remove_tape(p_tape bigint) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me();
+begin
+  delete from app.tapes where id = p_tape and user_id = v;
+end $$;
+
+-- Like someone's tape, or take it back. The author hears who, as in like_post.
+create or replace function public.like_tape(p_tape bigint, p_on boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); at bigint := app.now_ms(); x app.tapes; first_time boolean;
+begin
+  perform app.need_member();
+  select * into x from app.tapes where id = p_tape for update; -- one like at a time, so the five holds
+  if x.id is null or app.blocked(v, x.user_id) then raise exception 'no-such-tape'; end if;
+  if x.user_id = v then raise exception 'own-tape'; end if;
+  if not coalesce(p_on, false) then
+    update app.tape_likes set liked = false where tape_id = x.id and user_id = v;
+  else
+    insert into app.tape_likes (tape_id, user_id, created_at) values (x.id, v, at) on conflict do nothing;
+    first_time := found;
+    if not first_time then update app.tape_likes set liked = true where tape_id = x.id and user_id = v; end if;
+    if first_time and (select notify_likes from app.profiles where id = x.user_id)
+       and (select count(*) from app.tape_likes l where l.tape_id = x.id and l.created_at > at - 3600000) <= 5 then
+      perform app.push(x.user_id, (select name from app.profiles where id = v) || ' liked your tape', x.title, '/tape/' || x.id);
+    end if;
+  end if;
+  perform app.tell('person:' || x.user_id, 'city');
+end $$;
+
+-- Reply to a tape, or to a reply there, with words, a song or both.
+create or replace function public.talk_on_tape(p_tape bigint, p_body text, p_parent bigint, p_track jsonb) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := app.need_me(); body text := trim(coalesce(p_body, '')); author text; parent bigint; tid text; song boolean := coalesce(jsonb_typeof(p_track), 'null') <> 'null';
+begin
+  perform app.need_member();
+  if body = '' and not song then return; end if;
+  if (select count(*) from app.bracket_talk where user_id = v and created_at > app.now_ms() - 86400000) >= 60 then raise exception 'too-many'; end if;
+  select user_id into author from app.tapes where id = p_tape;
+  if author is null or app.blocked(v, author) then raise exception 'no-such-tape'; end if;
+  if p_parent is not null then
+    select coalesce(t.parent_id, t.id) into parent from app.bracket_talk t where t.id = p_parent and t.tape_id = p_tape;
+    if parent is null then raise exception 'comment-gone'; end if;
+  end if;
+  if song then tid := app.put_track(p_track); end if;
+  insert into app.bracket_talk (tape_id, user_id, parent_id, body, track_id, created_at) values (p_tape, v, parent, left(body, 500), tid, app.now_ms());
   perform app.tell('person:' || author, 'city');
 end $$;
 

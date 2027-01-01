@@ -14,7 +14,7 @@ const KINDS: { kind: NotifyKind; title: string; what: string }[] = [
   { kind: 'jams', title: 'Jams', what: 'What people say in a jam you’re in. After a few in a row, the rest come without a sound.' },
   { kind: 'friends', title: 'Friends', what: 'When someone asks to be your friend.' },
   { kind: 'guestbook', title: 'Guestbook', what: 'When someone signs your guestbook.' },
-  { kind: 'likes', title: 'Likes and comments', what: 'When someone likes or comments on your city post, or replies to your comment there.' },
+  { kind: 'likes', title: 'Likes and comments', what: 'When someone likes or comments on your city post or tape, or replies to your comment there.' },
   { kind: 'brackets', title: 'Brackets', what: 'When your nomination makes the bracket, how your picks do, and replies to what you said.' },
 ];
 

@@ -99,6 +99,10 @@ export default function RootLayout() {
                 <Stack.Screen name="comments/[id]" options={{ animation: 'slide_from_right' }} />
                 <Stack.Screen name="guestbook/[id]" options={{ animation: 'slide_from_right' }} />
                 <Stack.Screen name="nominations/[id]" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="hangout" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="tapes" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="tape/[id]" options={{ animation: 'slide_from_right' }} />
+                <Stack.Screen name="new-tape" options={{ presentation: 'modal' }} />
                 <Stack.Screen name="jams" options={{ animation: 'slide_from_right' }} />
                 <Stack.Screen name="jam/[id]" options={{ animation: 'slide_from_right' }} />
                 <Stack.Screen name="start-jam" options={{ presentation: 'modal' }} />

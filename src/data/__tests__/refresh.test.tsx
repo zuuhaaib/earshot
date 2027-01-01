@@ -56,7 +56,7 @@ const loads = (files: string[]) =>
 const FILES: Record<string, string[]> = {
   tabs: ['app/(tabs)/_layout.tsx'],
   nearby: ['app/(tabs)/index.tsx', 'ui/WorldPosts.tsx'],
-  city: ['app/(tabs)/city.tsx', 'ui/BracketStrip.tsx', 'ui/JamStrip.tsx', 'ui/ArtistSearch.tsx'],
+  city: ['app/(tabs)/city.tsx', 'ui/HangoutCard.tsx', 'ui/ArtistSearch.tsx'],
   inbox: ['app/(tabs)/inbox.tsx'],
   chat: ['app/chat/[id].tsx'],
 };
@@ -136,7 +136,7 @@ test('on a tab, a message costs the number on the inbox', async () => {
 
 test('a song request still reaches the cards in front of you, and the hidden ones when you get to them', async () => {
   await show('city', 'tabs');
-  expect(await cost(() => mockNotice('inbox'))).toEqual(['find_artists', 'get_brackets', 'get_city_feed', 'get_inbox_badge', 'get_jams']);
+  expect(await cost(() => mockNotice('inbox'))).toEqual(['find_artists', 'get_brackets', 'get_city_feed', 'get_inbox_badge', 'get_jams', 'get_tape_news']);
   expect(await show('nearby', 'tabs')).toEqual(['get_busy_areas', 'get_city_feed', 'get_friends', 'get_nearby']);
 });
 

@@ -16,9 +16,8 @@ import { useSlip } from '@/ui/Slip';
 import { SEND_LABEL } from '@/ui/SongCard';
 import { useSave } from '@/ui/useSave';
 
-/** The heart on a post: tap to like. On your own it opens who liked it, and stays away until somebody has. */
-function LikeHeart({ post }: { post: CityPost }) {
-  const api = useApi();
+/** The heart on a post or a tape: tap to like. On your own it opens who liked it, if there's a page for that, and stays away until somebody has. */
+export function LikeHeart({ post, like, onWho }: { post: Pick<CityPost, 'mine' | 'liked' | 'likes' | 'person'>; like: (on: boolean) => Promise<void>; onWho?: () => void }) {
   const slip = useSlip();
   // what you just tapped, shown before the server has answered
   const [tapped, setTapped] = useState<boolean | null>(null);
@@ -36,8 +35,7 @@ function LikeHeart({ post }: { post: CityPost }) {
     setBusy(true);
     if (on) size.set(withSequence(withTiming(1.35, { duration: 90 }), withSpring(1, { damping: 9, stiffness: 320 })));
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    api
-      .likePost(post.id, on)
+    like(on)
       .catch(() => {
         setTapped(null);
         slip('That like didn’t go through. Try again.');
@@ -48,9 +46,10 @@ function LikeHeart({ post }: { post: CityPost }) {
 
   return (
     <Pressable
-      onPress={post.mine ? () => router.push({ pathname: '/likes/[id]', params: { id: post.id } }) : tap}
+      onPress={post.mine ? onWho : tap}
+      disabled={post.mine && !onWho}
       accessibilityRole="button"
-      accessibilityLabel={post.mine ? `${likes}. See who` : `Like ${post.person.name}’s post. ${likes}`}
+      accessibilityLabel={post.mine ? (onWho ? `${likes}. See who` : likes) : `Like ${post.person.name}’s post. ${likes}`}
       accessibilityState={post.mine ? undefined : { selected: liked }}
       hitSlop={10}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 38, paddingLeft: 6 }}
@@ -67,7 +66,7 @@ function LikeHeart({ post }: { post: CityPost }) {
         </Svg>
       </Animated.View>
       {count ? (
-        <Txt variant="titleSm" style={post.mine && { textDecorationLine: 'underline' }}>
+        <Txt variant="titleSm" style={post.mine && !!onWho && { textDecorationLine: 'underline' }}>
           {String(count)}
         </Txt>
       ) : null}
@@ -142,7 +141,7 @@ export const PostCard = React.memo(function PostCard({
             </View>
           </Pressable>
           <CommentBubble post={post} />
-          <LikeHeart post={post} />
+          <LikeHeart post={post} like={(on) => api.likePost(post.id, on)} onWho={() => router.push({ pathname: '/likes/[id]', params: { id: post.id } })} />
         </View>
 
         {/* the reason comes first: that's the post */}

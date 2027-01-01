@@ -21,7 +21,7 @@ const REASONS: { id: ReportReason; label: string }[] = [
   { id: 'other', label: 'Something else' },
 ];
 const NOTE_MAX = 500;
-const KINDS = ['chat', 'message', 'post', 'thread', 'reply', 'room', 'comment', 'jam'] as const;
+const KINDS = ['chat', 'message', 'post', 'thread', 'reply', 'room', 'comment', 'jam', 'tape'] as const;
 /** What gets copied into the report for whoever reads it, by where the report was started. */
 const COPIED: Record<(typeof KINDS)[number], string> = {
   chat: 'your recent chat with them and their profile',
@@ -32,6 +32,7 @@ const COPIED: Record<(typeof KINDS)[number], string> = {
   room: 'their room and profile',
   comment: 'that comment and their profile',
   jam: 'that message, what was said in the jam just before it and their profile',
+  tape: 'what they posted there and their profile',
 };
 const ABOUT: Record<(typeof KINDS)[number], string> = {
   chat: 'your chat with them',
@@ -40,8 +41,9 @@ const ABOUT: Record<(typeof KINDS)[number], string> = {
   thread: 'a thread they started',
   reply: 'a reply they wrote',
   room: 'their room',
-  comment: 'a comment they left on a bracket matchup',
+  comment: 'a comment they left',
   jam: 'something they said in a jam',
+  tape: 'something they posted in tapes',
 };
 
 /** Leave every screen that was showing this person; they no longer exist as far as you can see. */

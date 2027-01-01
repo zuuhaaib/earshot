@@ -11,6 +11,9 @@ import type {
   Bracket,
   Brackets,
   TalkComment,
+  Tape,
+  TapeNews,
+  TapeTalk,
   PostTalk,
   GuestbookTalk,
   Jam,
@@ -262,6 +265,20 @@ export interface EarshotApi {
   talkOnGuestbook(ownerId: string, signerId: string, body: string, parentId: string | null): Promise<void>;
   /** Delete one of your own comments or replies under a matchup or a post. A comment takes its replies with it. */
   deleteTalk(id: string): Promise<void>;
+
+  // ---- tapes -----------------------------------------------------------
+  /** The newest tapes, from everywhere. `asking`: only the asks, or only the playlists; null for both. */
+  getTapes(asking: boolean | null): Promise<Tape[]>;
+  getTapeNews(): Promise<TapeNews>;
+  /** One tape and its replies, oldest first. Throws 'no-such-tape' once it's gone, or either of you blocked the other. */
+  getTape(id: string): Promise<TapeTalk>;
+  /** Post a playlist, or ask for one (`link` null). Answers its id. Throws 'bad-link' or 'too-many' (three a day). */
+  postTape(title: string, note: string, link: string | null, cover: string | null): Promise<string>;
+  /** Take down one of your own. */
+  removeTape(id: string): Promise<void>;
+  likeTape(id: string, on: boolean): Promise<void>;
+  /** Reply with words, a song or both. Throws 'too-many' past the daily limit. */
+  talkOnTape(id: string, body: string, parentId: string | null, track: Track | null): Promise<void>;
 
   // ---- jams ------------------------------------------------------------
   /** The jams on now, anywhere: the busiest first. */

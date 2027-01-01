@@ -1,5 +1,5 @@
 /** Words for brackets: which round it is, and how long is left. */
-import type { BracketKind } from './types';
+import type { Bracket, BracketKind, NextBracket } from './types';
 import type { Track } from '@/music/types';
 
 /** "the final", "the semifinals", "the quarterfinals", else "round of 16". */
@@ -25,3 +25,8 @@ export function timeLeft(at: number, now = Date.now()): string {
 export function shown(kind: BracketKind, track: Track): Track {
   return kind === 'artist' ? { ...track, title: track.artist, artist: 'artist', album: '' } : track;
 }
+
+/** The matchup open for votes right now, if there is one. */
+export const liveMatchup = (b: Bracket) => (b.champion ? undefined : b.matchups.find((m) => m.play === b.playing && !m.closed));
+/** Whether you've put one in. Hosts have no count, so look for theirs. */
+export const hasNominated = (n: NextBracket) => (n.nomsLeft === null ? n.noms.some((x) => x.mine) : n.nomsLeft < 3);

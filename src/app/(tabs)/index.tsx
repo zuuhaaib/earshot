@@ -489,7 +489,7 @@ export default function NearbyScreen() {
             <NowPlayingStrip session={session} />
             {!onFriends && areaId && session.hoppable ? <HopNote meId={session.me.id} /> : null}
             {!onFriends && session.twinnable ? <TwinNote meId={session.me.id} /> : null}
-            {onFriends ? null : <JamStrip note />}
+            {onFriends ? null : <JamStrip />}
             {onFriends ? null : <BracketStrip onVoted={() => setVoted(true)} />}
             {!onFriends && (session.nowPlaying || voted) ? <PushCard once /> : null}
           </View>

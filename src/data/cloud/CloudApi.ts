@@ -16,6 +16,9 @@ import type {
   Bracket,
   Brackets,
   TalkComment,
+  Tape,
+  TapeNews,
+  TapeTalk,
   PostTalk,
   GuestbookTalk,
   Jam,
@@ -502,6 +505,30 @@ export class CloudApi implements EarshotApi {
   }
   talkOnGuestbook(ownerId: string, signerId: string, body: string, parentId: string | null) {
     return this.write<void>('talk_on_guestbook', { p_person: ownerId, p_signer: signerId, p_body: body, p_parent: parentId }, 'room');
+  }
+
+  // ---- tapes --------------------------------------------------------------
+
+  getTapes(asking: boolean | null) {
+    return this.read<Tape[]>('get_tapes', { p_asking: asking });
+  }
+  getTapeNews() {
+    return this.read<TapeNews>('get_tape_news');
+  }
+  getTape(id: string) {
+    return this.read<TapeTalk>('get_tape', { p_tape: id });
+  }
+  postTape(title: string, note: string, link: string | null, cover: string | null) {
+    return this.write<string>('post_tape', { p_title: title, p_note: note, p_link: link, p_cover: cover }, 'city');
+  }
+  removeTape(id: string) {
+    return this.write<void>('remove_tape', { p_tape: id }, 'city');
+  }
+  likeTape(id: string, on: boolean) {
+    return this.write<void>('like_tape', { p_tape: id, p_on: on }, 'city');
+  }
+  talkOnTape(id: string, body: string, parentId: string | null, track: Track | null) {
+    return this.write<void>('talk_on_tape', { p_tape: id, p_body: body, p_parent: parentId, p_track: track }, 'city');
   }
 
   // ---- jams ---------------------------------------------------------------

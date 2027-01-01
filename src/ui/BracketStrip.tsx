@@ -9,7 +9,7 @@ import { router, type Href } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { useApi, useLive } from '@/data';
-import { roundName, shown, timeLeft } from '@/data/brackets';
+import { hasNominated, liveMatchup, roundName, shown, timeLeft } from '@/data/brackets';
 import type { Bracket, BracketEntry, BracketKind, Matchup, NextBracket } from '@/data/types';
 import { colors } from '@/theme';
 import { Card, PinBadge, PosterButton, Stamp, Tape, Txt } from './print';
@@ -160,12 +160,8 @@ function Stub({ b, m }: { b: Bracket; m: Matchup }) {
   );
 }
 
-/**
- * Between brackets: a call for entries, with three empty sleeves waiting for yours. Once you've nominated (the City
- * tab keeps showing it), the sleeves are the three most backed so far.
- */
-function CallForEntries({ n, nominated }: { n: NextBracket; nominated: boolean }) {
-  const top = nominated ? n.noms.slice(0, 3) : [];
+/** Between brackets: a call for entries, with three empty sleeves waiting for yours. */
+function CallForEntries({ n }: { n: NextBracket }) {
   return (
     <View style={{ marginTop: 26 }}>
       <Card rotate={0.8} fill={colors.pink} innerStyle={{ padding: 14 }}>
@@ -179,12 +175,7 @@ function CallForEntries({ n, nominated }: { n: NextBracket; nominated: boolean }
           {n.title.toUpperCase()}
         </Txt>
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 12, marginTop: 14 }}>
-          {[-5, 2, 6].map((lean, i) =>
-            top[i] ? (
-              <View key={lean} style={{ padding: 3, backgroundColor: colors.card, borderWidth: 2, borderColor: colors.ink, borderRadius: 3, transform: [{ rotate: `${lean}deg` }] }}>
-                <Sleeve track={top[i].track} size={50} record={false} />
-              </View>
-            ) : (
+          {[-5, 2, 6].map((lean) => (
             <View
               key={lean}
               style={{
@@ -204,61 +195,25 @@ function CallForEntries({ n, nominated }: { n: NextBracket; nominated: boolean }
                 +
               </Txt>
             </View>
-            ),
-          )}
+          ))}
         </View>
         <Txt variant="hand" center style={{ marginTop: 8 }}>
-          {top.length ? 'the most backed so far.' : `three ${n.kind}s. most backed get in.`}
+          {`three ${n.kind}s. most backed get in.`}
         </Txt>
-        <PosterButton label={nominated ? 'see the nominations' : 'nominate yours'} small onPress={open} style={{ alignSelf: 'center', marginTop: 10 }} />
+        <PosterButton label="nominate yours" small onPress={open} style={{ alignSelf: 'center', marginTop: 10 }} />
       </Card>
       <Tape rotate={-4} width={60} style={{ top: -8, left: '40%' }} />
     </View>
   );
 }
 
-/** The bracket's over: a small champion poster. */
-function Winner({ b }: { b: Bracket }) {
-  const champ = b.champion!;
-  const t = shown(b.kind, champ.track);
-  return (
-    <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={`${t.title} won ${b.title}. Open the bracket`} style={{ marginTop: 26 }}>
-      <Card rotate={-0.8} fill={colors.tomato} innerStyle={{ padding: 14, flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-        <View style={{ padding: 3, backgroundColor: colors.card, borderWidth: 2, borderColor: colors.ink, borderRadius: 3, transform: [{ rotate: '-4deg' }] }}>
-          <Sleeve track={champ.track} size={72} record={false} playable={false} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Stamp filled color={colors.ink} rotate={-3}>
-            we have a winner
-          </Stamp>
-          <Txt variant="posterSm" color={colors.card} numberOfLines={2} style={{ marginTop: 8 }}>
-            {t.title.toUpperCase()}
-          </Txt>
-          <Txt variant="meta" color={colors.card} numberOfLines={1} style={{ textDecorationLine: 'underline' }}>
-            {`won ${b.title} →`}
-          </Txt>
-        </View>
-      </Card>
-      <Tape rotate={5} width={56} style={{ top: -8, right: '12%' }} />
-    </Pressable>
-  );
-}
-
-/**
- * `always`: the City tab's way in to the bracket, so it never disappears there; it also shows the champion, and the
- * nominations after you've put yours in. Nearby only shows what you've still got to do.
- */
-export function BracketStrip({ always = false, onVoted }: { always?: boolean; onVoted?: () => void }) {
+export function BracketStrip({ onVoted }: { onVoted?: () => void }) {
   const { data } = useLive((a) => a.getBrackets(), ['city']);
   const b = data?.current;
   const n = data?.next;
-  const live = b && !b.champion ? b.matchups.find((m) => m.play === b.playing && !m.closed) : undefined;
+  const live = b && liveMatchup(b);
 
   if (b && live) return live.picked ? <Stub b={b} m={live} /> : <FightCard b={b} m={live} onVoted={onVoted} />;
-  // between brackets: the call for nominations, until you've put one in (hosts have no count, so look for theirs)
-  const nominated = !!n && (n.nomsLeft === null ? n.noms.some((x) => x.mine) : n.nomsLeft < 3);
-  if (n && (always || !nominated)) return <CallForEntries n={n} nominated={nominated} />;
-  // nothing left to do: the City tab still shows who won
-  if (always && b?.champion) return <Winner b={b} />;
-  return null;
+  // between brackets: the call for nominations, until you've put one in
+  return n && !hasNominated(n) ? <CallForEntries n={n} /> : null;
 }
