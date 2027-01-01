@@ -22,6 +22,7 @@ import { Sleeve } from '@/ui/Sleeve';
 import { useSpotify } from '@/spotify/sync';
 import { useSlip } from '@/ui/Slip';
 import { SongCard } from '@/ui/SongCard';
+import { TapeNote } from '@/ui/TapeNote';
 import { TwinNote } from '@/ui/TwinCards';
 import { usePull } from '@/ui/usePull';
 import { WorldPosts } from '@/ui/WorldPosts';
@@ -488,6 +489,7 @@ export default function NearbyScreen() {
             <OnAir on={session.sharing} onFlick={flick} />
             <NowPlayingStrip session={session} />
             {!onFriends && areaId && session.hoppable ? <HopNote meId={session.me.id} /> : null}
+            {!onFriends && api.kind === 'server' ? <TapeNote meId={session.me.id} hopFirst={!!areaId && !!session.hoppable} /> : null}
             {!onFriends && session.twinnable ? <TwinNote meId={session.me.id} /> : null}
             {onFriends ? null : <JamStrip />}
             {onFriends ? null : <BracketStrip onVoted={() => setVoted(true)} />}

@@ -72,7 +72,7 @@ export function TwinCard() {
   );
 }
 
-/** On Nearby until it's answered, or for two days. Waits for the room hopping one, so there's one at a time. */
+/** On Nearby until it's answered, or for two days. Waits for the room hopping and playlist ones, so there's one at a time. */
 export function TwinNote({ meId }: { meId: string }) {
   const [show, setShow] = useState(false);
   const { set, busy } = useSetTwinnable();
@@ -82,7 +82,7 @@ export function TwinNote({ meId }: { meId: string }) {
   useEffect(() => {
     let left = false;
     (async () => {
-      if ((await seen(key)) || (hoppable && !(await seen(`hop-note.${meId}`)))) return;
+      if ((await seen(key)) || (hoppable && !(await seen(`hop-note.${meId}`))) || !(await seen(`tape-note.${meId}`))) return;
       if (!left && (await onFewDays(`${key}.days`, 2)) && !left) setShow(true);
     })();
     return () => {
