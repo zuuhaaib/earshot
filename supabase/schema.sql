@@ -107,6 +107,8 @@ begin
     update app.profiles set lastfm_live_at = (extract(epoch from now()) * 1000)::bigint where lastfm_key is not null; -- it's showing one for them now
   end if;
 end $$;
+-- When the last play of their Last.fm song started, as far as it's been counted: one starting later is the song on repeat. 0: don't count.
+alter table app.profiles add column if not exists lastfm_loop_at bigint not null default 0;
 alter table app.profiles drop constraint if exists handle_shape;
 alter table app.profiles add constraint handle_shape check (handle ~ '^[a-z0-9._]{2,28}$');
 create unique index if not exists profiles_handle_unique on app.profiles (lower(handle));
@@ -3304,19 +3306,21 @@ begin
     for update of q skip locked
   ), stamped as (
     update app.profiles p set lastfm_checked_at = at from due where p.id = due.id
-    returning p.id, p.lastfm_user, p.lastfm_key, p.home_city, p.lastfm_live_at
+    returning p.id, p.lastfm_user, p.lastfm_key, p.home_city, p.lastfm_live_at, p.lastfm_loop_at
   )
   -- country: which iTunes store to look their songs up in
   -- finished: Last.fm never shows what they have on right now, so go by the song they just finished
-  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'user', lastfm_user, 'key', lastfm_key, 'country', app.city_country(home_city), 'finished', lastfm_live_at < at - 1209600000)), '[]'::jsonb) into result from stamped;
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'user', lastfm_user, 'key', lastfm_key, 'country', app.city_country(home_city), 'finished', lastfm_live_at < at - 1209600000, 'since', lastfm_loop_at)), '[]'::jsonb) into result from stamped;
   return result;
 end $$;
 
 -- What Last.fm said for one person. p_key is the song Last.fm has on (null: nothing);
--- p_track is earshot's copy of it, or null when there's no cover for it anywhere. p_live: false for a song they've just finished.
+-- p_track is earshot's copy of it, or null when there's no cover for it anywhere. p_live: false for a song they've just finished,
+-- and p_started is when they started it.
 drop function if exists public.lastfm_set(text, text, jsonb);
 drop function if exists public.lastfm_set(text, text, jsonb, text);
-create or replace function public.lastfm_set(p_id text, p_key text, p_track jsonb, p_user text default null, p_live boolean default true) returns void
+drop function if exists public.lastfm_set(text, text, jsonb, text, boolean);
+create or replace function public.lastfm_set(p_id text, p_key text, p_track jsonb, p_user text default null, p_live boolean default true, p_started bigint default null) returns void
 language plpgsql security definer set search_path = '' as $$
 declare p app.profiles;
 begin
@@ -3332,14 +3336,36 @@ begin
   if jsonb_typeof(p_track) = 'object' then
     begin
       perform app.play(p_id, p_track, null);
-      update app.profiles set lastfm_key = p_key, lastfm_track = left(p_track ->> 'id', 120) where id = p_id;
+      update app.profiles set lastfm_key = p_key, lastfm_track = left(p_track ->> 'id', 120), lastfm_loop_at = coalesce(p_started, app.now_ms()) where id = p_id;
       update app.tracks set lastfm_key = left(p_key, 300) where id = p_track ->> 'id' and id like 'itunes:%' and lastfm_key is null;
       return;
     exception when others then
       raise warning 'Last.fm song for % not put on: %', p_id, sqlerrm;
     end;
   end if;
-  update app.profiles set lastfm_key = p_key where id = p_id; -- don't try this song again until it changes
+  update app.profiles set lastfm_key = p_key, lastfm_loop_at = 0 where id = p_id; -- don't try this song again until it changes
+end $$;
+
+-- The song that's on started again (p_starts: when, each time, from Last.fm): a play for each.
+create or replace function public.lastfm_again(p_id text, p_key text, p_user text, p_starts bigint[]) returns void
+language plpgsql security definer set search_path = '' as $$
+declare p app.profiles; s bigint; at bigint := app.now_ms(); counted bigint; mine boolean;
+begin
+  select * into p from app.profiles where id = p_id for update; -- so unlinking waits its turn
+  if not found or p.lastfm_user is distinct from p_user or p.lastfm_key is distinct from p_key or p.lastfm_loop_at = 0 then return; end if;
+  counted := p.lastfm_loop_at;
+  -- not when they've since picked a song by hand, or taken this one off
+  mine := exists (select 1 from app.plays where user_id = p_id and ended_at is null and kind = 'play' and track_id = p.lastfm_track);
+  for s in select x from unnest(p_starts) x where x <= at + 60000 order by x loop
+    if s <= counted + 30000 then continue; end if; -- the same play sent twice, by two apps
+    counted := s;
+    if mine then
+      update app.plays set ended_at = at where user_id = p_id and ended_at is null;
+      insert into app.plays (user_id, track_id, kind, area_id, started_at, on_air)
+      values (p_id, p.lastfm_track, 'play', case when p.sharing then p.area_id end, at, p.sharing and p.area_id is not null);
+    end if;
+  end loop;
+  update app.profiles set lastfm_loop_at = counted where id = p_id;
 end $$;
 
 -- For lastfm-sync: the Apple song someone else's Last.fm already matched this one to, or null.
@@ -4594,8 +4620,8 @@ grant execute on function public.handle_available(text) to anon, authenticated;
 grant execute on function public.get_session() to anon, authenticated;
 grant execute on function public.join_testers(text, text, text) to anon, authenticated;
 revoke execute on function public.lastfm_due(integer) from authenticated;
-revoke execute on function public.lastfm_set(text, text, jsonb, text, boolean) from authenticated;
-grant execute on function public.lastfm_due(integer), public.lastfm_set(text, text, jsonb, text, boolean) to service_role;
+revoke execute on function public.lastfm_set(text, text, jsonb, text, boolean, bigint), public.lastfm_again(text, text, text, bigint[]) from authenticated;
+grant execute on function public.lastfm_due(integer), public.lastfm_set(text, text, jsonb, text, boolean, bigint), public.lastfm_again(text, text, text, bigint[]) to service_role;
 revoke execute on function public.lastfm_top_due(integer) from authenticated;
 revoke execute on function public.lastfm_set_top(text, text[], text[], text, text[]) from authenticated;
 grant execute on function public.lastfm_top_due(integer), public.lastfm_set_top(text, text[], text[], text, text[]) to service_role;

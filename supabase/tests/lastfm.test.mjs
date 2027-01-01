@@ -23,11 +23,11 @@ describe('Last.fm, checked by the server', () => {
     assert.deepEqual(await api.rpc('lastfm_due', { p_limit: 10 }), [], 'sharing but not linked');
     await api.rpc('set_lastfm', { p_user: 'ana_listens' });
 
-    assert.deepEqual(await api.rpc('lastfm_due', { p_limit: 10 }), [{ id: ana, user: 'ana_listens', key: null, country: 'CA', finished: true }], 'with the iTunes store to look songs up in');
+    assert.deepEqual(await api.rpc('lastfm_due', { p_limit: 10 }), [{ id: ana, user: 'ana_listens', key: null, country: 'CA', finished: true, since: 0 }], 'with the iTunes store to look songs up in');
     assert.ok(quiet);
 
     const may = async (role, fn) => (await api.db.query(`select has_function_privilege('${role}', '${fn}', 'execute') as ok`)).rows[0].ok;
-    for (const fn of ['public.lastfm_due(integer)', 'public.lastfm_set(text, text, jsonb, text, boolean)', 'public.lastfm_set_top(text, text[], text[], text, text[])', 'public.lastfm_known(text)']) {
+    for (const fn of ['public.lastfm_due(integer)', 'public.lastfm_set(text, text, jsonb, text, boolean, bigint)', 'public.lastfm_again(text, text, text, bigint[])', 'public.lastfm_set_top(text, text[], text[], text, text[])', 'public.lastfm_known(text)']) {
       assert.equal(await may('authenticated', fn), false, `${fn} is not for phones`);
       assert.equal(await may('service_role', fn), true);
     }
@@ -97,6 +97,46 @@ describe('Last.fm, checked by the server', () => {
     await api.rpc('lastfm_set', { p_id: ana, p_key: 'e|f', p_track: track('itunes:3') });
     await api.rpc('set_lastfm', { p_user: 'ana_new' });
     assert.equal(await finished(), true, 'another account starts over');
+  });
+
+  test('a song on repeat is a play each time, and only for the song Last.fm put on', async () => {
+    const api = await freshDb({ seed: false });
+    const ana = await api.signUp({ handle: 'ana' });
+    await api.rpc('set_area', QW);
+    await api.rpc('set_sharing', { p_on: true });
+    await api.rpc('set_lastfm', { p_user: 'ana_listens' });
+    const since = async () => Number((await api.db.query('select lastfm_loop_at as t from app.profiles where id = $1', [ana])).rows[0].t);
+    const again = (starts, key = 'a|b', user = 'ana_listens') => api.rpc('lastfm_again', { p_id: ana, p_key: key, p_user: user, p_starts: starts });
+    await api.rpc('lastfm_set', { p_id: ana, p_key: 'a|b', p_track: track('itunes:1') });
+    const t0 = await since();
+    await again([t0 - 20_000]); // the first play, sent once it finished
+    assert.equal(await plays(api, ana), 1);
+
+    await api.clock.advance(8 * MIN);
+    const [two, three] = [t0 + 3 * MIN, t0 + 6 * MIN];
+    await again([three, two + 4_000, two]); // newest first, one of them sent by two apps
+    assert.equal(await plays(api, ana), 3);
+    assert.deepEqual(await open(api, ana), ['itunes:1'], 'still one song on');
+    await again([three, two]);
+    assert.equal(await plays(api, ana), 3, 'never counted twice');
+    await again([t0 + 7 * MIN], 'c|d');
+    await again([t0 + 7 * MIN], 'a|b', 'someone_else');
+    await again([t0 + 60 * MIN]); // a clock that's wrong
+    assert.equal(await plays(api, ana), 3);
+
+    await api.rpc('set_now_playing', { p_track: track('itunes:2'), p_note: null });
+    await again([t0 + 7 * MIN]);
+    assert.deepEqual(await open(api, ana), ['itunes:2'], 'a song picked by hand stays');
+    assert.equal(await plays(api, ana), 4);
+
+    // a finished song starts counting from when it started, so the next time round isn't missed
+    await api.rpc('lastfm_set', { p_id: ana, p_key: 'e|f', p_track: track('itunes:3'), p_live: false, p_started: t0 + 4 * MIN });
+    await again([t0 + 7 * MIN, t0 + 4 * MIN], 'e|f');
+    assert.equal(await plays(api, ana), 6);
+    // one that couldn't be put on doesn't count as the song before it
+    await api.rpc('lastfm_set', { p_id: ana, p_key: 'x|y', p_track: null });
+    await again([t0 + 8 * MIN], 'x|y');
+    assert.equal(await plays(api, ana), 6);
   });
 
   test('puts songs on and takes them off, without doubling up with the phone or touching a hand-picked song', async () => {

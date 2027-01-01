@@ -62,7 +62,7 @@ test('top artists come back in order, trimmed, at most fifty, whatever shape Las
 async function runJob(people, lastfm) {
   const { handle } = await import('../functions/lastfm-sync/index.ts');
   const real = { fetch: globalThis.fetch, log: console.log, error: console.error };
-  const seen = { lastfm: 0, apple: 0, set: [], args: [], errors: [] };
+  const seen = { lastfm: 0, apple: 0, set: [], args: [], again: [], errors: [] };
   const queue = [...people];
   const reply = (body, status = 200) => new Response(JSON.stringify(body), { status });
   globalThis.Deno = { env: { get: (k) => ({ CRON_SECRET: 's', LASTFM_API_KEY: 'k', SUPABASE_URL: 'https://db.test', SUPABASE_SERVICE_ROLE_KEY: 'x' })[k] } };
@@ -78,6 +78,7 @@ async function runJob(people, lastfm) {
       seen.set.push(args.p_id);
       seen.args.push(args);
     }
+    if (u.pathname.endsWith('/lastfm_again')) seen.again.push(args);
     return reply(u.pathname.endsWith('/lastfm_top_due') || u.pathname.endsWith('/tracks_to_check') ? [] : null);
   };
   try {
@@ -102,6 +103,22 @@ test('a finished song is used only for people Last.fm never shows one live for, 
     Object.fromEntries(r.args.map((a) => [a.p_id, [a.p_key, a.p_live]])),
     { apple: ['someone|done', false], both: ['someone|on now', true], stopped: [null, undefined] },
   );
+});
+
+test('a song on repeat is counted from when each play started', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const song = (name, mins) => ({ name, artist: { '#text': 'Someone' }, album: { '#text': '' }, image: [], ...(mins === null ? { '@attr': { nowplaying: 'true' } } : { date: { uts: String(now - mins * 60) } }) });
+  const songs = {
+    loop: [song('A', null), song('A', 3), song('A', 6), song('B', 9), song('A', 12)],
+    apple: [song('A', 3), song('A', 6)],
+    once: [song('A', null), song('B', 3)],
+    old: [song('A', null), song('A', 3)],
+  };
+  const ms = (mins) => (now - mins * 60) * 1000;
+  const who = (id, since, finished = false) => ({ id, user: id, key: 'someone|a', country: 'CA', finished, since });
+  const r = await runJob([who('loop', ms(7)), who('apple', ms(6), true), who('once', ms(7)), who('old', undefined)], (user, reply) => reply({ recenttracks: { track: songs[user] } }));
+  assert.deepEqual(Object.fromEntries(r.again.map((a) => [a.p_id, a.p_starts])), { loop: [ms(3), ms(6)], apple: [ms(3)] });
+  assert.deepEqual([r.set, r.report.failed], [[], 0]);
 });
 
 test('when Last.fm refuses, the run stops and says so in the logs', async () => {

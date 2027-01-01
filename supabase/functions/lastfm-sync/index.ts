@@ -67,6 +67,19 @@ export function readJustPlayed(json: unknown, now = Date.now()): Playing | null 
   return readNowPlaying({ recenttracks: { track: { ...last, '@attr': { nowplaying: 'true' } } } });
 }
 
+/** When each finished play of this song started, newest first, back to the last different song. */
+export function startsOf(json: unknown, key: string): number[] {
+  const list = (json as { recenttracks?: { track?: unknown } } | null)?.recenttracks?.track;
+  const starts: number[] = [];
+  for (const t of (Array.isArray(list) ? list : list ? [list] : []) as { date?: { uts?: string }; '@attr'?: { nowplaying?: string } }[]) {
+    if (t['@attr']?.nowplaying === 'true') continue; // on now: it has no start time yet
+    if (readNowPlaying({ recenttracks: { track: { ...t, '@attr': { nowplaying: 'true' } } } })?.key !== key) break;
+    const started = Number(t.date?.uts) * 1000;
+    if (started > 0) starts.push(started);
+  }
+  return starts;
+}
+
 const norm = (s: string) => {
   const bare = s
     .normalize('NFD')
@@ -131,8 +144,9 @@ async function rpc(fn: string, args: Record<string, unknown>): Promise<unknown> 
 
 // The stores of the countries earshot is in (COUNTRIES in src/data/places.ts); anything else looks in Canada's.
 const STORES = ['CA', 'US', 'GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK', 'PH', 'NL', 'SE', 'DK', 'FI', 'MY', 'BR', 'CO', 'MX', 'IT', 'BE', 'CH', 'CZ', 'RO', 'AR', 'CL', 'PE'];
-/** `finished`: Last.fm hasn't shown a song of theirs as playing in 14 days, so go by the one they just finished. */
-type Due = { id: string; user: string; key: string | null; country?: string; finished?: boolean };
+/** `finished`: Last.fm hasn't shown a song of theirs as playing in 14 days, so go by the one they just finished.
+ * `since`: when the last play of their song that's been counted started. */
+type Due = { id: string; user: string; key: string | null; country?: string; finished?: boolean; since?: number };
 
 /** The artist names in a user.getTopArtists answer, most-played first. */
 export function readTopArtists(json: unknown): string[] {
@@ -190,7 +204,7 @@ async function paced<T>(items: T[], job: (item: T) => Promise<void>, size = AT_O
 const APPLE_PER_RUN = 15;
 
 async function checkOne(person: Due, apiKey: string, run: Run): Promise<void> {
-  const json = await lastfm({ method: 'user.getrecenttracks', user: person.user, api_key: apiKey, limit: '1' }, run);
+  const json = await lastfm({ method: 'user.getrecenttracks', user: person.user, api_key: apiKey, limit: '5' }, run);
   if (!json) return; // private, renamed or Last.fm is busy: try next time
   const live = readNowPlaying(json);
   const playing = live ?? (person.finished ? readJustPlayed(json) : null);
@@ -198,7 +212,13 @@ async function checkOne(person: Due, apiKey: string, run: Run): Promise<void> {
     if (person.key) await rpc('lastfm_set', { p_id: person.id, p_key: null, p_track: null, p_user: person.user });
     return;
   }
-  if (playing.key === person.key) return; // same song as last time
+  const starts = startsOf(json, playing.key);
+  if (playing.key === person.key) {
+    // same song as last time: on repeat, if it has started again since (30 seconds apart, as two apps can send the same play)
+    const again = person.since ? starts.filter((s) => s > person.since! + 30_000) : [];
+    if (again.length) await rpc('lastfm_again', { p_id: person.id, p_key: playing.key, p_user: person.user, p_starts: again });
+    return;
+  }
   // shortcut: a song matched in one person's store is reused for everyone; one not sold in their country may not preview for them
   let track = (await rpc('lastfm_known', { p_key: playing.key })) as Track | null;
   if (!track) {
@@ -211,7 +231,7 @@ async function checkOne(person: Due, apiKey: string, run: Run): Promise<void> {
     if (!found) return; // Apple refused or is down: same, try next run rather than settle for Last.fm's cover
     track = pickTrack(playing, found);
   }
-  await rpc('lastfm_set', { p_id: person.id, p_key: playing.key, p_track: track, p_user: person.user, p_live: !!live });
+  await rpc('lastfm_set', { p_id: person.id, p_key: playing.key, p_track: track, p_user: person.user, p_live: !!live, p_started: live ? null : (starts[0] ?? null) });
 }
 
 // ---------------------------------------------------------------------------
