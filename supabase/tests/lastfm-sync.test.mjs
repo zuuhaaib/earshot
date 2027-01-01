@@ -3,7 +3,7 @@
 //   npm run test:server
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickTrack, readNowPlaying } from '../functions/lastfm-sync/index.ts';
+import { pickTrack, readJustPlayed, readNowPlaying } from '../functions/lastfm-sync/index.ts';
 
 const answer = (attr, image = 'https://lastfm-img.freetls.fastly.net/i/u/300x300/abc.jpg') => ({
   recenttracks: { track: [{ name: 'Regulate', artist: { '#text': 'Racing Mount Pleasant' }, album: { '#text': 'Grip' }, image: [{ '#text': image }], '@attr': attr }] },
@@ -14,6 +14,19 @@ test('only a song marked as playing right now counts', () => {
   assert.equal(readNowPlaying(answer(undefined)), null, 'finished earlier');
   assert.equal(readNowPlaying({ recenttracks: { track: [] } }), null);
   assert.equal(readNowPlaying(answer({ nowplaying: 'true' })).key, 'racing mount pleasant|regulate');
+});
+
+test('a song counts as just finished only if it started in the last quarter of an hour', () => {
+  const now = Date.UTC(2026, 11, 31, 18, 0);
+  const at = (mins) => {
+    const json = answer(undefined);
+    json.recenttracks.track[0].date = { uts: String((now - mins * 60_000) / 1000) };
+    return json;
+  };
+  assert.equal(readJustPlayed(at(7), now).key, 'racing mount pleasant|regulate');
+  assert.equal(readJustPlayed({ recenttracks: { track: at(7).recenttracks.track[0] } }, now).title, 'Regulate', 'one song comes without a list');
+  for (const mins of [16, 600, -30]) assert.equal(readJustPlayed(at(mins), now), null, `${mins} minutes ago`);
+  for (const json of [answer(undefined), { recenttracks: { track: [] } }, null]) assert.equal(readJustPlayed(json, now), null);
 });
 
 test('an iTunes copy wins; otherwise Last.fm’s cover; with no cover, nothing', () => {
@@ -49,7 +62,7 @@ test('top artists come back in order, trimmed, at most fifty, whatever shape Las
 async function runJob(people, lastfm) {
   const { handle } = await import('../functions/lastfm-sync/index.ts');
   const real = { fetch: globalThis.fetch, log: console.log, error: console.error };
-  const seen = { lastfm: 0, apple: 0, set: [], errors: [] };
+  const seen = { lastfm: 0, apple: 0, set: [], args: [], errors: [] };
   const queue = [...people];
   const reply = (body, status = 200) => new Response(JSON.stringify(body), { status });
   globalThis.Deno = { env: { get: (k) => ({ CRON_SECRET: 's', LASTFM_API_KEY: 'k', SUPABASE_URL: 'https://db.test', SUPABASE_SERVICE_ROLE_KEY: 'x' })[k] } };
@@ -61,7 +74,10 @@ async function runJob(people, lastfm) {
     if (u.host === 'itunes.apple.com') return (seen.apple++, reply({ results: [] }));
     const args = JSON.parse(init.body);
     if (u.pathname.endsWith('/lastfm_due')) return reply(queue.splice(0, args.p_limit));
-    if (u.pathname.endsWith('/lastfm_set')) seen.set.push(args.p_id);
+    if (u.pathname.endsWith('/lastfm_set')) {
+      seen.set.push(args.p_id);
+      seen.args.push(args);
+    }
     return reply(u.pathname.endsWith('/lastfm_top_due') || u.pathname.endsWith('/tracks_to_check') ? [] : null);
   };
   try {
@@ -74,6 +90,19 @@ async function runJob(people, lastfm) {
   }
 }
 const crowd = (n) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, user: `u${i}`, key: null, country: 'CA' }));
+
+test('a finished song is used only for people Last.fm never shows one live for, and a live one always wins', async () => {
+  const song = (name, extra) => ({ name, artist: { '#text': 'Someone' }, album: { '#text': '' }, image: [{ '#text': 'https://lastfm-img.freetls.fastly.net/a.jpg' }], ...extra });
+  const uts = (mins) => ({ date: { uts: String(Math.floor(Date.now() / 1000) - mins * 60) } });
+  const on = { '@attr': { nowplaying: 'true' } };
+  const songs = { apple: [song('Done', uts(5))], spotify: [song('Done', uts(5))], both: [song('On Now', on), song('Done', uts(5))], stopped: [song('Done', uts(30))] };
+  const who = (id, finished, key = null) => ({ id, user: id, key, country: 'CA', finished });
+  const r = await runJob([who('apple', true), who('spotify', false), who('both', true), who('stopped', true, 'someone|done')], (user, reply) => reply({ recenttracks: { track: songs[user] } }));
+  assert.deepEqual(
+    Object.fromEntries(r.args.map((a) => [a.p_id, [a.p_key, a.p_live]])),
+    { apple: ['someone|done', false], both: ['someone|on now', true], stopped: [null, undefined] },
+  );
+});
 
 test('when Last.fm refuses, the run stops and says so in the logs', async () => {
   const r = await runJob(crowd(60), (_user, reply) => reply({ error: 29, message: 'Rate Limit Exceeded' }, 429));

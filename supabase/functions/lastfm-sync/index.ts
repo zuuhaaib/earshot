@@ -55,6 +55,18 @@ export function readNowPlaying(json: unknown): Playing | null {
   return { key: `${artist.toLowerCase()}|${title.toLowerCase()}`, title, artist, album: text(first.album), artworkUrl: covers[covers.length - 1] ?? '' };
 }
 
+// A song scrobbled as finished carries the time it started, so this allows for most of it plus the one on now.
+const JUST_MS = 15 * 60_000;
+
+/** The song that finished in the last few minutes, for someone whose app never tells Last.fm what's on right now. */
+export function readJustPlayed(json: unknown, now = Date.now()): Playing | null {
+  const list = (json as { recenttracks?: { track?: unknown } } | null)?.recenttracks?.track;
+  const last = (Array.isArray(list) ? list[0] : list) as { date?: { uts?: string } } | undefined;
+  const started = Number(last?.date?.uts) * 1000;
+  if (!(started > now - JUST_MS && started <= now + 60_000)) return null; // old, or a phone sending a day's songs at once
+  return readNowPlaying({ recenttracks: { track: { ...last, '@attr': { nowplaying: 'true' } } } });
+}
+
 const norm = (s: string) => {
   const bare = s
     .normalize('NFD')
@@ -119,7 +131,8 @@ async function rpc(fn: string, args: Record<string, unknown>): Promise<unknown> 
 
 // The stores of the countries earshot is in (COUNTRIES in src/data/places.ts); anything else looks in Canada's.
 const STORES = ['CA', 'US', 'GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK', 'PH', 'NL', 'SE', 'DK', 'FI', 'MY', 'BR', 'CO', 'MX', 'IT', 'BE', 'CH', 'CZ', 'RO', 'AR', 'CL', 'PE'];
-type Due = { id: string; user: string; key: string | null; country?: string };
+/** `finished`: Last.fm hasn't shown a song of theirs as playing in 14 days, so go by the one they just finished. */
+type Due = { id: string; user: string; key: string | null; country?: string; finished?: boolean };
 
 /** The artist names in a user.getTopArtists answer, most-played first. */
 export function readTopArtists(json: unknown): string[] {
@@ -179,7 +192,8 @@ const APPLE_PER_RUN = 15;
 async function checkOne(person: Due, apiKey: string, run: Run): Promise<void> {
   const json = await lastfm({ method: 'user.getrecenttracks', user: person.user, api_key: apiKey, limit: '1' }, run);
   if (!json) return; // private, renamed or Last.fm is busy: try next time
-  const playing = readNowPlaying(json);
+  const live = readNowPlaying(json);
+  const playing = live ?? (person.finished ? readJustPlayed(json) : null);
   if (!playing) {
     if (person.key) await rpc('lastfm_set', { p_id: person.id, p_key: null, p_track: null, p_user: person.user });
     return;
@@ -197,7 +211,7 @@ async function checkOne(person: Due, apiKey: string, run: Run): Promise<void> {
     if (!found) return; // Apple refused or is down: same, try next run rather than settle for Last.fm's cover
     track = pickTrack(playing, found);
   }
-  await rpc('lastfm_set', { p_id: person.id, p_key: playing.key, p_track: track, p_user: person.user });
+  await rpc('lastfm_set', { p_id: person.id, p_key: playing.key, p_track: track, p_user: person.user, p_live: !!live });
 }
 
 // ---------------------------------------------------------------------------

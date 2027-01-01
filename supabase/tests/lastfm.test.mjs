@@ -23,11 +23,11 @@ describe('Last.fm, checked by the server', () => {
     assert.deepEqual(await api.rpc('lastfm_due', { p_limit: 10 }), [], 'sharing but not linked');
     await api.rpc('set_lastfm', { p_user: 'ana_listens' });
 
-    assert.deepEqual(await api.rpc('lastfm_due', { p_limit: 10 }), [{ id: ana, user: 'ana_listens', key: null, country: 'CA' }], 'with the iTunes store to look songs up in');
+    assert.deepEqual(await api.rpc('lastfm_due', { p_limit: 10 }), [{ id: ana, user: 'ana_listens', key: null, country: 'CA', finished: true }], 'with the iTunes store to look songs up in');
     assert.ok(quiet);
 
     const may = async (role, fn) => (await api.db.query(`select has_function_privilege('${role}', '${fn}', 'execute') as ok`)).rows[0].ok;
-    for (const fn of ['public.lastfm_due(integer)', 'public.lastfm_set(text, text, jsonb, text)', 'public.lastfm_set_top(text, text[], text[], text, text[])', 'public.lastfm_known(text)']) {
+    for (const fn of ['public.lastfm_due(integer)', 'public.lastfm_set(text, text, jsonb, text, boolean)', 'public.lastfm_set_top(text, text[], text[], text, text[])', 'public.lastfm_known(text)']) {
       assert.equal(await may('authenticated', fn), false, `${fn} is not for phones`);
       assert.equal(await may('service_role', fn), true);
     }
@@ -72,6 +72,31 @@ describe('Last.fm, checked by the server', () => {
       if ((await due()).includes(ana)) after++;
     }
     assert.equal(after, 1, 'quiet for half an hour: every ten');
+  });
+
+  test('knows who Last.fm never shows a live song for', async () => {
+    const api = await freshDb({ seed: false });
+    const ana = await api.signUp({ handle: 'ana' });
+    await api.rpc('set_area', QW);
+    await api.rpc('set_sharing', { p_on: true });
+    await api.rpc('set_lastfm', { p_user: 'ana_listens' });
+    const finished = async () => {
+      await api.clock.advance(11 * MIN);
+      return (await api.rpc('lastfm_due', { p_limit: 10 }))[0].finished;
+    };
+    await api.rpc('lastfm_set', { p_id: ana, p_key: 'a|b', p_track: track('itunes:1'), p_live: false });
+    assert.deepEqual(await open(api, ana), ['itunes:1'], 'the finished song is put on');
+    assert.equal(await finished(), true, 'and doesn’t count as a live one');
+    await api.rpc('lastfm_set', { p_id: ana, p_key: 'c|d', p_track: track('itunes:2') });
+    assert.equal(await finished(), false);
+    await api.rpc('lastfm_set', { p_id: ana, p_key: null, p_track: null });
+    await api.clock.advance(13 * 24 * 60 * MIN);
+    assert.equal(await finished(), false, 'still remembered after 13 days');
+    await api.clock.advance(24 * 60 * MIN);
+    assert.equal(await finished(), true, 'not after 14');
+    await api.rpc('lastfm_set', { p_id: ana, p_key: 'e|f', p_track: track('itunes:3') });
+    await api.rpc('set_lastfm', { p_user: 'ana_new' });
+    assert.equal(await finished(), true, 'another account starts over');
   });
 
   test('puts songs on and takes them off, without doubling up with the phone or touching a hand-picked song', async () => {

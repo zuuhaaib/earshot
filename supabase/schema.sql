@@ -98,6 +98,15 @@ alter table app.profiles add column if not exists lastfm_top_at bigint not null 
 alter table app.profiles add column if not exists lastfm_top_all text[];
 -- And the past month's, for the twin of the week.
 alter table app.profiles add column if not exists lastfm_month text[];
+-- When Last.fm last showed a song as playing right now. Some apps, mostly for Apple Music, only send songs once they've
+-- finished; for someone it hasn't shown one for in 14 days, the song they just finished is used instead.
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'app' and table_name = 'profiles' and column_name = 'lastfm_live_at') then
+    alter table app.profiles add column lastfm_live_at bigint not null default 0;
+    update app.profiles set lastfm_live_at = (extract(epoch from now()) * 1000)::bigint where lastfm_key is not null; -- it's showing one for them now
+  end if;
+end $$;
 alter table app.profiles drop constraint if exists handle_shape;
 alter table app.profiles add constraint handle_shape check (handle ~ '^[a-z0-9._]{2,28}$');
 create unique index if not exists profiles_handle_unique on app.profiles (lower(handle));
@@ -2911,7 +2920,7 @@ language plpgsql security definer set search_path = '' as $$
 declare v text := app.need_me(); u text := nullif(trim(coalesce(p_user, '')), '');
 begin
   if u is not null and u !~ '^[A-Za-z][A-Za-z0-9_-]{1,14}$' then raise exception 'bad-username'; end if;
-  update app.profiles set lastfm_user = u, lastfm_key = null, lastfm_track = null, lastfm_top = null, lastfm_top_all = null, lastfm_month = null, lastfm_top_at = 0
+  update app.profiles set lastfm_user = u, lastfm_key = null, lastfm_track = null, lastfm_top = null, lastfm_top_all = null, lastfm_month = null, lastfm_top_at = 0, lastfm_live_at = 0
     where id = v and lastfm_user is distinct from u;
   if found then delete from app.twin_tastes where user_id = v; end if;
 end $$;
@@ -3259,17 +3268,19 @@ begin
     for update of q skip locked
   ), stamped as (
     update app.profiles p set lastfm_checked_at = at from due where p.id = due.id
-    returning p.id, p.lastfm_user, p.lastfm_key, p.home_city
+    returning p.id, p.lastfm_user, p.lastfm_key, p.home_city, p.lastfm_live_at
   )
   -- country: which iTunes store to look their songs up in
-  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'user', lastfm_user, 'key', lastfm_key, 'country', app.city_country(home_city))), '[]'::jsonb) into result from stamped;
+  -- finished: Last.fm never shows what they have on right now, so go by the song they just finished
+  select coalesce(jsonb_agg(jsonb_build_object('id', id, 'user', lastfm_user, 'key', lastfm_key, 'country', app.city_country(home_city), 'finished', lastfm_live_at < at - 1209600000)), '[]'::jsonb) into result from stamped;
   return result;
 end $$;
 
 -- What Last.fm said for one person. p_key is the song Last.fm has on (null: nothing);
--- p_track is earshot's copy of it, or null when there's no cover for it anywhere.
+-- p_track is earshot's copy of it, or null when there's no cover for it anywhere. p_live: false for a song they've just finished.
 drop function if exists public.lastfm_set(text, text, jsonb);
-create or replace function public.lastfm_set(p_id text, p_key text, p_track jsonb, p_user text default null) returns void
+drop function if exists public.lastfm_set(text, text, jsonb, text);
+create or replace function public.lastfm_set(p_id text, p_key text, p_track jsonb, p_user text default null, p_live boolean default true) returns void
 language plpgsql security definer set search_path = '' as $$
 declare p app.profiles;
 begin
@@ -3281,6 +3292,7 @@ begin
     update app.profiles set lastfm_key = null, lastfm_track = null where id = p_id;
     return;
   end if;
+  if p_live then update app.profiles set lastfm_live_at = app.now_ms() where id = p_id; end if;
   if jsonb_typeof(p_track) = 'object' then
     begin
       perform app.play(p_id, p_track, null);
@@ -4424,8 +4436,8 @@ grant execute on function public.handle_available(text) to anon, authenticated;
 grant execute on function public.get_session() to anon, authenticated;
 grant execute on function public.join_testers(text, text, text) to anon, authenticated;
 revoke execute on function public.lastfm_due(integer) from authenticated;
-revoke execute on function public.lastfm_set(text, text, jsonb, text) from authenticated;
-grant execute on function public.lastfm_due(integer), public.lastfm_set(text, text, jsonb, text) to service_role;
+revoke execute on function public.lastfm_set(text, text, jsonb, text, boolean) from authenticated;
+grant execute on function public.lastfm_due(integer), public.lastfm_set(text, text, jsonb, text, boolean) to service_role;
 revoke execute on function public.lastfm_top_due(integer) from authenticated;
 revoke execute on function public.lastfm_set_top(text, text[], text[], text, text[]) from authenticated;
 grant execute on function public.lastfm_top_due(integer), public.lastfm_set_top(text, text[], text[], text, text[]) to service_role;
