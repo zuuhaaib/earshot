@@ -1,5 +1,6 @@
 /**
  * Where's home: your location in one tap, a search, or a country, then a state, province or region, then a city.
+ * One list at a time: each answer folds into a line, and so does the whole thing once there's a home.
  * Used at sign-up and when moving home from the City tab.
  */
 import React, { useEffect, useState } from 'react';
@@ -9,7 +10,7 @@ import { locateHome } from '@/data/locate';
 import { citiesIn, COUNTRIES, homeKey, preparePlaces, REGIONS, regionOf, regionsIn, regionWord, searchPlaces, type Country, type PlaceHit } from '@/data/places';
 import { colors } from '@/theme';
 import { Field } from './Field';
-import { PosterButton, Stamp, Txt } from './print';
+import { InkLink, PosterButton, Stamp, Txt } from './print';
 
 const WHY_NOT: Record<string, string> = {
   denied: 'Location is off for earshot. Pick from the list instead, or allow it in Settings.',
@@ -19,14 +20,14 @@ const WHY_NOT: Record<string, string> = {
   unavailable: 'Couldn’t tell where you are just now. Pick from the list instead.',
 };
 
-function Chip({ label, sub, on, onPress, role = 'radio' }: { label: string; sub?: string; on: boolean; onPress: () => void; role?: 'radio' | 'tab' }) {
+function Chip({ label, sub, on, onPress }: { label: string; sub?: string; on: boolean; onPress: () => void }) {
   return (
     <Pressable
       onPress={() => {
         Haptics.selectionAsync().catch(() => {});
         onPress();
       }}
-      accessibilityRole={role}
+      accessibilityRole="radio"
       accessibilityLabel={sub ? `${label}, ${sub}` : undefined}
       accessibilityState={{ selected: on }}
       style={{
@@ -50,17 +51,51 @@ function Chip({ label, sub, on, onPress, role = 'radio' }: { label: string; sub?
   );
 }
 
+/** An answer already given, folded into a line, and the way to give another. */
+function Answer({ label, onChange }: { label: string; onChange?: () => void }) {
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 12,
+        borderWidth: 2,
+        borderColor: colors.ink,
+        backgroundColor: colors.card,
+        borderRadius: 3,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        minHeight: 48,
+      }}
+    >
+      <Txt variant="titleSm" style={{ flexShrink: 1 }}>
+        {label}
+      </Txt>
+      {onChange ? <InkLink label="change" onPress={onChange} /> : null}
+    </View>
+  );
+}
+
 /** lockCountry: when moving home, another country only through your location; by hand you stay in the one you're in. */
 export function HomePicker({ home, onChange, lockCountry }: { home: string | null; onChange: (home: string) => void; lockCountry?: boolean }) {
   const start = REGIONS.find((r) => r.name === (home && regionOf(home))) ?? null;
   const [country, setCountry] = useState<Country | null>(start?.country ?? null);
   const [region, setRegion] = useState<string | null>(start?.name ?? null);
+  const [picking, setPicking] = useState(!home || !!lockCountry); // moving home: you've just said you want another
+  const [listed, setListed] = useState(false);
   const [locating, setLocating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
   useEffect(() => void preparePlaces(), []); // ready before the first letter
   const hits = searchPlaces(typed, lockCountry && start ? start.country : null);
   const countryName = (c: Country) => COUNTRIES.find((x) => x.code === c)?.name ?? c;
+
+  const choose = (h: string) => {
+    setListed(false);
+    setPicking(!!lockCountry); // moving home closes this itself once it's saved
+    onChange(h);
+  };
 
   // Singapore has no states: choosing it goes straight to its one city
   const pickCountry = (c: Country) => {
@@ -71,11 +106,12 @@ export function HomePicker({ home, onChange, lockCountry }: { home: string | nul
 
   const pickHit = (h: PlaceHit) => {
     setTyped('');
+    setListed(true);
     if (h.kind === 'country') return pickCountry(h.country);
     setCountry(h.country);
     if (h.kind === 'region') return setRegion(h.name);
     setRegion(h.region);
-    onChange(homeKey(h.name, h.region));
+    choose(homeKey(h.name, h.region));
   };
 
   const useLocation = async () => {
@@ -87,8 +123,10 @@ export function HomePicker({ home, onChange, lockCountry }: { home: string | nul
     const found = REGIONS.find((x) => x.name === regionOf(r.home));
     setCountry(found?.country ?? null);
     setRegion(found?.name ?? null);
-    onChange(r.home);
+    choose(r.home);
   };
+
+  if (home && !picking) return <Answer label={`Home: ${home}`} onChange={() => setPicking(true)} />;
 
   return (
     <View style={{ gap: 14 }}>
@@ -98,7 +136,7 @@ export function HomePicker({ home, onChange, lockCountry }: { home: string | nul
           {notice}
         </Txt>
       ) : null}
-      {home ? <Stamp rotate={-2}>{`Home: ${home}`}</Stamp> : null}
+      {home && !lockCountry ? <Stamp rotate={-2}>{`Home: ${home}`}</Stamp> : null}
 
       <Field
         value={typed}
@@ -129,46 +167,53 @@ export function HomePicker({ home, onChange, lockCountry }: { home: string | nul
         )
       ) : null}
 
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {COUNTRIES.filter((c) => !(lockCountry && start) || c.code === start.country).map((c) => (
-          <Chip key={c.code} label={c.name} on={c.code === country} role="tab" onPress={() => pickCountry(c.code)} />
-        ))}
-      </View>
-      {lockCountry && start ? (
-        <Txt variant="small" tone="soft">
-          Moved to another country? Use where you are and it’ll find your new city.
-        </Txt>
-      ) : null}
+      <InkLink label={listed ? 'put the list away' : 'pick from a list'} onPress={() => setListed((l) => !l)} style={{ alignSelf: 'flex-start' }} />
 
-      {country && regionsIn(country).length > 1 ? (
-        <View>
-          <Txt variant="label" tone="soft" style={{ marginBottom: 8 }}>
-            {regionWord(country)}
-          </Txt>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {regionsIn(country).map((r) => (
-              <Chip key={r.name} label={r.name} on={r.name === region} role="tab" onPress={() => setRegion(r.name)} />
-            ))}
-          </View>
+      {!listed ? null : !country ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {COUNTRIES.map((c) => (
+            <Chip key={c.code} label={c.name} on={false} onPress={() => pickCountry(c.code)} />
+          ))}
         </View>
-      ) : null}
-
-      {region ? (
-        <View>
-          <Txt variant="label" tone="soft" style={{ marginBottom: 8 }}>
-            City
-          </Txt>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {citiesIn(region).map((c) => {
-              const key = homeKey(c, region);
-              return <Chip key={key} label={c} on={key === home} onPress={() => onChange(key)} />;
-            })}
+      ) : (
+        <>
+          <Answer
+            label={countryName(country)}
+            onChange={
+              lockCountry && start
+                ? undefined
+                : () => {
+                    setCountry(null);
+                    setRegion(null);
+                  }
+            }
+          />
+          {lockCountry && start ? (
+            <Txt variant="small" tone="soft">
+              Moved to another country? Use where you are and it’ll find your new city.
+            </Txt>
+          ) : null}
+          {region && regionsIn(country).length > 1 ? <Answer label={region} onChange={() => setRegion(null)} /> : null}
+          <View>
+            <Txt variant="label" tone="soft" style={{ marginBottom: 8 }}>
+              {region ? 'City' : regionWord(country)}
+            </Txt>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {region
+                ? citiesIn(region).map((c) => {
+                    const key = homeKey(c, region);
+                    return <Chip key={key} label={c} on={key === home} onPress={() => choose(key)} />;
+                  })
+                : regionsIn(country).map((r) => <Chip key={r.name} label={r.name} on={false} onPress={() => setRegion(r.name)} />)}
+            </View>
+            {region ? (
+              <Txt variant="small" tone="soft" style={{ marginTop: 8 }}>
+                Not listed? Pick the nearest one, or use where you are.
+              </Txt>
+            ) : null}
           </View>
-          <Txt variant="small" tone="soft" style={{ marginTop: 8 }}>
-            Not listed? Pick the nearest one, or use where you are.
-          </Txt>
-        </View>
-      ) : null}
+        </>
+      )}
     </View>
   );
 }

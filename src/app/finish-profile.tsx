@@ -77,16 +77,10 @@ export default function FinishProfile() {
           }}
         >
           <Heading>nearly in</Heading>
-          <Txt variant="body" tone="soft">
-            Google’s vouched for your email, so there’s no code to type. earshot just needs a badge for your song cards and to
-            know which city’s board is yours.
-          </Txt>
-
-          <View style={{ alignItems: 'center', marginVertical: 20 }}>
-            <PinBadge label={shownBadge || '?'} color={color} size={92} rotate={-6} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 6 }}>
+            <PinBadge label={shownBadge || '?'} color={color} size={64} rotate={-6} />
+            <Field label="Name" value={shownName} onChangeText={setName} maxLength={40} autoCorrect={false} containerStyle={{ flex: 1 }} />
           </View>
-
-          <Field label="Name" value={shownName} onChangeText={setName} maxLength={40} autoCorrect={false} />
           <View style={{ flexDirection: 'row', gap: 12, marginTop: 16 }}>
             <Field
               label="Handle"
