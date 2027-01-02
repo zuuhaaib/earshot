@@ -1,5 +1,6 @@
 import { citiesIn, homeKey, placeNames, REGIONS } from '../places';
-import { BIG, placeNamesAt } from '../placeNamesAt';
+import { latin } from '../greek';
+import { BIG, inLatin, placeNamesAt } from '../placeNamesAt';
 
 const at = (isoCountryCode: string, region: string | null, city: string | null, lat: number, lng: number) => {
   const n = placeNamesAt({ isoCountryCode, region, city }, lat, lng);
@@ -48,4 +49,28 @@ test('Android puts the city in other slots, or nowhere (answers from its geocode
   expect(android('SE', 'Stockholms län', null, null, null, 59.3293, 18.0686)).toBe('Stockholm, Stockholm');
   expect(android('DK', null, null, 'København', 'Indre By', 55.6761, 12.5683)).toMatch(/^København, /);
   expect(android('US', 'New York', 'Hamilton County', null, null, 43.9, -74.4)).toBeNull(); // upstate, not New York City
+});
+
+test('Greek names are spelled the way Greece spells them in English letters', () => {
+  const pairs = {
+    Εξάρχεια: 'Exarcheia', Κουκάκι: 'Koukaki', Ψυρρή: 'Psyrri', 'Άγιος Παύλος': 'Agios Pavlos', Εύοσμος: 'Evosmos', Ναύπλιο: 'Nafplio', Ελευσίνα: 'Elefsina',
+    Πτολεμαΐδα: 'Ptolemaida', Μεσολόγγι: 'Mesolongi', Μπουρνάζι: 'Bournazi', 'ΑΓΙΑ ΠΑΡΑΣΚΕΥΗ': 'AGIA PARASKEVI', 'Άνω Πόλη': 'Ano Poli', Χανιά: 'Chania', 'Île-de-France': 'Île-de-France',
+  };
+  expect(Object.fromEntries(Object.keys(pairs).map((k) => [k, latin(k)]))).toEqual(pairs);
+});
+
+test('in Greece a phone in Greek and one in English are in the same place', () => {
+  const in_ = (region: string | null, subregion: string | null, city: string | null, district: string | null, lat: number, lng: number) => {
+    const p = inLatin({ isoCountryCode: 'GR', region, subregion, city, district });
+    const n = placeNamesAt(p, lat, lng);
+    return `${n.city && n.region ? homeKey(n.city, n.region.name) : n.city} / ${p.district}`;
+  };
+  expect(in_('Αττική', null, 'Αθήνα', 'Εξάρχεια', 37.986, 23.735)).toBe('Athens, Attica / Exarcheia');
+  expect(in_('Attica', null, 'Athens', 'Exarcheia', 37.986, 23.735)).toBe('Athens, Attica / Exarcheia');
+  expect(in_('Αποκεντρωμένη Διοίκηση Μακεδονίας - Θράκης', 'Κεντρική Μακεδονία', 'Θεσσαλονίκη', null, 40.64, 22.944)).toBe('Thessaloniki, Central Macedonia / null');
+  expect(in_('Decentralized Administration of Macedonia and Thrace', null, 'Kavala', null, 40.9376, 24.4129)).toBe('Kavala, Eastern Macedonia and Thrace / null');
+  expect(in_('Περιφέρεια Κρήτης', null, 'Ηράκλειο', null, 35.3387, 25.1442)).toBe('Heraklion, Crete / null');
+  expect(in_('Attica', null, null, null, 37.9838, 23.7275)).toBe('Athens, Attica / null');
+  expect(in_('Νότιο Αιγαίο', null, 'Ρόδος', null, 36.4349, 28.2176)).toBe('Rhodes, South Aegean / null');
+  expect(inLatin({ isoCountryCode: 'CY', city: 'Λευκωσία' }).city).toBe('Λευκωσία');
 });

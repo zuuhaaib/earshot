@@ -2,7 +2,7 @@
  * The countries beyond Canada and the US: their regions (as the home picker shows them), the cities you can pick by
  * hand, and the other spellings phones use for them. places.ts merges these after Canada and the US.
  *
- * Names: English-speaking countries and the UAE in English. Elsewhere in the local language ("Bayern", "München"),
+ * Names: English-speaking countries, the UAE and Greece in English. Elsewhere in the local language ("Bayern", "München"),
  * because that is what most phones there call them, and an id has to come out the same from every phone; `also`
  * lists what an English-language phone says instead. supabase/schema.sql (app.regions) has the same regions in the
  * same order; a test checks.
@@ -819,6 +819,27 @@ export const WORLD: WorldCountry[] = [
       { name: 'Ucayali', abbr: 'UCA', cities: ['Pucallpa'] },
     ],
   },
+  {
+    // in English letters whatever the phone is set to: names in the Greek alphabet are turned into them first (inLatin in placeNamesAt.ts)
+    code: 'GR',
+    name: 'Greece',
+    word: 'Region',
+    regions: [
+      { name: 'Attica', abbr: 'I', cities: ['Athens', 'Piraeus', 'Peristeri', 'Kallithea', 'Acharnes', 'Nikaia', 'Glyfada', 'Ilio', 'Ilioupoli', 'Keratsini', 'Chalandri', 'Nea Smyrni', 'Marousi', 'Agios Dimitrios', 'Zografou', 'Egaleo', 'Nea Ionia', 'Palaio Faliro', 'Korydallos', 'Vyronas', 'Galatsi', 'Agia Paraskevi', 'Petroupoli', 'Kifisia', 'Voula', 'Alimos', 'Nea Filadelfeia', 'Gerakas', 'Elefsina', 'Megara'], also: ['Attiki', 'Attikis', 'Decentralized Administration of Attica', 'Apokentromeni Dioikisi Attikis'] },
+      { name: 'Central Greece', abbr: 'H', cities: ['Chalkida', 'Lamia', 'Livadeia', 'Thiva', 'Amfissa', 'Karpenisi'], also: ['Sterea Ellada', 'Stereas Elladas'] },
+      { name: 'Central Macedonia', abbr: 'B', cities: ['Thessaloniki', 'Kalamaria', 'Evosmos', 'Stavroupoli', 'Serres', 'Katerini', 'Veria', 'Giannitsa', 'Naousa', 'Kilkis', 'Edessa', 'Polygyros'], also: ['Kentriki Makedonia', 'Kentrikis Makedonias'] },
+      { name: 'Crete', abbr: 'M', cities: ['Heraklion', 'Chania', 'Rethymno', 'Ierapetra', 'Agios Nikolaos', 'Sitia'], also: ['Kriti', 'Kritis', 'Decentralized Administration of Crete', 'Apokentromeni Dioikisi Kritis'] },
+      { name: 'Eastern Macedonia and Thrace', abbr: 'A', cities: ['Alexandroupoli', 'Kavala', 'Xanthi', 'Komotini', 'Drama', 'Orestiada'], also: ['East Macedonia and Thrace', 'Anatoliki Makedonia kai Thraki', 'Anatolikis Makedonias kai Thrakis', 'Anatoliki Makedonia - Thraki'] },
+      { name: 'Epirus', abbr: 'D', cities: ['Ioannina', 'Arta', 'Preveza', 'Igoumenitsa'], also: ['Ipeiros', 'Ipeirou'] },
+      { name: 'Ionian Islands', abbr: 'F', cities: ['Corfu', 'Zakynthos', 'Argostoli', 'Lefkada'], also: ['Ionia Nisia', 'Ionion Nison', 'Ionioi Nisoi'] },
+      { name: 'North Aegean', abbr: 'K', cities: ['Mytilene', 'Chios', 'Samos', 'Myrina'], also: ['Northern Aegean', 'Voreio Aigaio', 'Voreiou Aigaiou'] },
+      { name: 'Peloponnese', abbr: 'J', cities: ['Kalamata', 'Corinth', 'Tripoli', 'Argos', 'Sparta', 'Nafplio'], also: ['Peloponnisos', 'Peloponnisou'] },
+      { name: 'South Aegean', abbr: 'L', cities: ['Rhodes', 'Kos', 'Ermoupoli', 'Mykonos', 'Thira', 'Naxos', 'Paros'], also: ['Southern Aegean', 'Notio Aigaio', 'Notiou Aigaiou'] },
+      { name: 'Thessaly', abbr: 'E', cities: ['Larissa', 'Volos', 'Trikala', 'Karditsa'], also: ['Thessalia', 'Thessalias'] },
+      { name: 'Western Greece', abbr: 'G', cities: ['Patras', 'Agrinio', 'Pyrgos', 'Aigio', 'Mesolongi', 'Nafpaktos'], also: ['West Greece', 'Dytiki Ellada', 'Dytikis Elladas'] },
+      { name: 'Western Macedonia', abbr: 'C', cities: ['Kozani', 'Ptolemaida', 'Kastoria', 'Florina', 'Grevena'], also: ['West Macedonia', 'Dytiki Makedonia', 'Dytikis Makedonias'] },
+    ],
+  },
 ];
 
 /**
@@ -1003,6 +1024,41 @@ export const CITY_ALSO: Record<string, string> = {
   Surco: 'Santiago de Surco',
   'Cercado de Lima': 'Lima',
   'Lima Metropolitana': 'Lima',
+  Athina: 'Athens',
+  Athinai: 'Athens',
+  'Dimos Athinaion': 'Athens',
+  'Municipality of Athens': 'Athens',
+  Peiraias: 'Piraeus',
+  Pireas: 'Piraeus',
+  Ilion: 'Ilio',
+  Halandri: 'Chalandri',
+  Amarousio: 'Marousi',
+  Maroussi: 'Marousi',
+  Aigaleo: 'Egaleo',
+  'Paleo Faliro': 'Palaio Faliro',
+  Kifissia: 'Kifisia',
+  Chalcis: 'Chalkida',
+  Halkida: 'Chalkida',
+  Thebes: 'Thiva',
+  Salonica: 'Thessaloniki',
+  Saloniki: 'Thessaloniki',
+  Veroia: 'Veria',
+  Irakleio: 'Heraklion',
+  Iraklio: 'Heraklion',
+  Iraklion: 'Heraklion',
+  Hania: 'Chania',
+  Rethimno: 'Rethymno',
+  Alexandroupolis: 'Alexandroupoli',
+  Kerkyra: 'Corfu',
+  Zante: 'Zakynthos',
+  Mytilini: 'Mytilene',
+  Korinthos: 'Corinth',
+  Sparti: 'Sparta',
+  Rodos: 'Rhodes',
+  Santorini: 'Thira',
+  Fira: 'Thira',
+  Larisa: 'Larissa',
+  Patra: 'Patras',
   // Brussels is its 19 communes, by either name; one board for the lot
   ...Object.fromEntries(
     [

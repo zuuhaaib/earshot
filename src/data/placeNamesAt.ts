@@ -5,6 +5,7 @@
  * separate city with a board of its own. A name in another alphabet, or none at all, becomes the nearest city earshot knows.
  */
 import { gtaArea, km } from './areas';
+import { latin } from './greek';
 import { citiesIn, placeNames, REGIONS } from './places';
 import { TOWNS } from './towns';
 
@@ -74,13 +75,34 @@ export const BIG: typeof TOWNS = [
   ['Malmö', 55.605, 13.0038],
   ['Brno', 49.1951, 16.6068],
   ['Ostrava', 49.8209, 18.2625],
+  ['Athens', 37.9838, 23.7275],
+  ['Thessaloniki', 40.6401, 22.9444],
+  ['Patras', 38.2466, 21.7346],
+  ['Heraklion', 35.3387, 25.1442],
+  ['Larissa', 39.639, 22.4191],
+  ['Volos', 39.3622, 22.9422],
+  ['Ioannina', 39.665, 20.8537],
+  ['Chania', 35.5138, 24.018],
+  ['Rhodes', 36.4349, 28.2176],
+  ['Kalamata', 37.0389, 22.1142],
+  ['Kavala', 40.9376, 24.4129],
+  ['Corfu', 39.6243, 19.9217],
 ];
 
 /** Whether a name has letters from outside the Latin alphabet (accents and typographic punctuation are fine). */
 export const otherAlphabet = (s: string) => /[^\u0000-\u036F\u1E00-\u1EFF\u2000-\u206F]/.test(s);
 
+type Named = Parameters<typeof placeNames>[0];
+
+/** In Greece, a place's names in English letters, so a phone set to Greek and one set to English agree on where they are. */
+export const inLatin = <T extends Named>(p: T): T => {
+  if (p.isoCountryCode?.toUpperCase() !== 'GR') return p;
+  const said = (s?: string | null) => (s ? latin(s) : s);
+  return { ...p, region: said(p.region), subregion: said(p.subregion), city: said(p.city), district: said(p.district) };
+};
+
 /** `city` is null when the phone's name can't be used and nothing earshot knows is near. */
-export function placeNamesAt(p: Parameters<typeof placeNames>[0], lat: number, lng: number): ReturnType<typeof placeNames> {
+export function placeNamesAt(p: Named, lat: number, lng: number): ReturnType<typeof placeNames> {
   const said = placeNames(p);
   if (said.city && !otherAlphabet(said.city)) return said;
   const gta = gtaArea(lat, lng)?.city;

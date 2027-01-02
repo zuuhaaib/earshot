@@ -37,10 +37,10 @@ describe('home cities', () => {
 
 describe('the rest of the world', () => {
   test('every country and its regions, with names unique across all of them (a name is the key on both sides)', () => {
-    const counts = ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK', 'PH', 'NL', 'SE', 'DK', 'FI', 'MY', 'BR', 'CO', 'MX', 'IT', 'BE', 'CH', 'CZ', 'RO', 'AR', 'CL', 'PE'].map((c) => regionsIn(c as never).length);
-    expect(counts).toEqual([4, 26, 8, 16, 1, 7, 16, 13, 19, 20, 9, 15, 16, 36, 7, 18, 12, 21, 5, 19, 16, 27, 33, 32, 20, 3, 26, 14, 42, 24, 16, 25]);
+    const counts = ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK', 'PH', 'NL', 'SE', 'DK', 'FI', 'MY', 'BR', 'CO', 'MX', 'IT', 'BE', 'CH', 'CZ', 'RO', 'AR', 'CL', 'PE', 'GR'].map((c) => regionsIn(c as never).length);
+    expect(counts).toEqual([4, 26, 8, 16, 1, 7, 16, 13, 19, 20, 9, 15, 16, 36, 7, 18, 12, 21, 5, 19, 16, 27, 33, 32, 20, 3, 26, 14, 42, 24, 16, 25, 13]);
     expect(new Set(REGIONS.map((r) => r.name)).size).toBe(REGIONS.length);
-    for (const c of ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK', 'PH', 'NL', 'SE', 'DK', 'FI', 'MY', 'BR', 'CO', 'MX', 'IT', 'BE', 'CH', 'CZ', 'RO', 'AR', 'CL', 'PE'])
+    for (const c of ['GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK', 'PH', 'NL', 'SE', 'DK', 'FI', 'MY', 'BR', 'CO', 'MX', 'IT', 'BE', 'CH', 'CZ', 'RO', 'AR', 'CL', 'PE', 'GR'])
       expect(new Set(regionsIn(c as never).map((r) => r.abbr)).size).toBe(regionsIn(c as never).length);
   });
 
@@ -107,6 +107,7 @@ describe('the rest of the world', () => {
       'Región Metropolitana', 'Región Metropolitana', 'Valparaíso', 'Biobío', "O'Higgins", 'La Araucanía',
     ]);
     expect([at('Amazonas', 'PE'), at('Lima Province', 'PE'), at('Provincia de Lima', 'PE'), at('Cuzco', 'PE'), at('Región de Murcia', 'ES')]).toEqual(['Amazonas (Perú)', 'Lima', 'Lima', 'Cusco', 'Región de Murcia']);
+    expect([at('Attica', 'GR'), at('Attiki', 'GR'), at('Perifereia Attikis', 'GR'), at('Region of Crete', 'GR'), at('I', 'GR'), at('Central Macedonia', 'GR')]).toEqual(['Attica', 'Attica', 'Attica', 'Crete', 'Attica', 'Central Macedonia']);
     expect([at('دبي', 'AE'), at('Abu Zaby', 'AE'), at('Dubai Emirate', 'AE')]).toEqual(['Dubai', 'Abu Dhabi', 'Dubai']);
   });
 
@@ -131,6 +132,9 @@ describe('the rest of the world', () => {
     expect([cityName('Antwerp', 'Vlaanderen'), cityName('Ixelles', 'Brussels'), cityName('Elsene', 'Brussels'), cityName('Geneva', 'Genève'), cityName('Geneva', 'New York'), cityName('Biel/Bienne', 'Bern'), cityName('Praha 5', 'Praha'), cityName('Pilsen', 'Plzeňský kraj'), cityName('Sector 3', 'București'), cityName('Bucharest', 'București'), cityName('Santiago de Chile', 'Región Metropolitana'), cityName('Cuzco', 'Cusco')]).toEqual([
       'Antwerpen', 'Brussels', 'Brussels', 'Genève', 'Geneva', 'Biel', 'Praha', 'Plzeň', 'București', 'București', 'Santiago', 'Cusco',
     ]);
+    expect([cityName('Athina', 'Attica'), cityName('Iraklio', 'Crete'), cityName('Irakleio', 'Attica'), cityName('Patra', 'Western Greece')]).toEqual(['Athens', 'Heraklion', 'Irakleio', 'Patras']);
+    for (const typed of ['Αθήνα', 'αθην', 'athens']) expect(searchPlaces(typed, 'GR')[0]).toMatchObject({ country: 'GR', name: 'Athens' });
+    expect(searchPlaces('greece')[0]).toMatchObject({ kind: 'country', name: 'Greece' });
     // Buenos Aires is a city and the province around it
     const ba = (region: string, city: string) => placeNames({ isoCountryCode: 'AR', region, city });
     expect([ba('Buenos Aires', 'Buenos Aires'), ba('CABA', 'Ciudad Autónoma de Buenos Aires'), ba('Buenos Aires', 'La Plata')].map((p) => `${p.city}, ${p.region?.name}`)).toEqual([

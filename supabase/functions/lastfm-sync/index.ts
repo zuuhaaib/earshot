@@ -143,7 +143,7 @@ async function rpc(fn: string, args: Record<string, unknown>): Promise<unknown> 
 }
 
 // The stores of the countries earshot is in (COUNTRIES in src/data/places.ts); anything else looks in Canada's.
-const STORES = ['CA', 'US', 'GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK', 'PH', 'NL', 'SE', 'DK', 'FI', 'MY', 'BR', 'CO', 'MX', 'IT', 'BE', 'CH', 'CZ', 'RO', 'AR', 'CL', 'PE'];
+const STORES = ['CA', 'US', 'GB', 'IE', 'AU', 'NZ', 'SG', 'AE', 'DE', 'FR', 'ES', 'PT', 'AT', 'NO', 'PL', 'IN', 'PK', 'PH', 'NL', 'SE', 'DK', 'FI', 'MY', 'BR', 'CO', 'MX', 'IT', 'BE', 'CH', 'CZ', 'RO', 'AR', 'CL', 'PE', 'GR'];
 /** `finished`: Last.fm hasn't shown a song of theirs as playing in 14 days, so go by the one they just finished.
  * `since`: when the last play of their song that's been counted started. */
 type Due = { id: string; user: string; key: string | null; country?: string; finished?: boolean; since?: number };

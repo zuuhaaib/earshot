@@ -7,9 +7,10 @@
  * and its list of regions must match REGIONS here.
  */
 import { cities as GTA, REGION } from './areas';
+import { latin } from './greek';
 import { CITY_ALSO, WORLD } from './world';
 
-export type Country = 'CA' | 'US' | 'GB' | 'IE' | 'AU' | 'NZ' | 'SG' | 'AE' | 'DE' | 'FR' | 'ES' | 'PT' | 'AT' | 'NO' | 'PL' | 'IN' | 'PK' | 'PH' | 'NL' | 'SE' | 'DK' | 'FI' | 'MY' | 'BR' | 'CO' | 'MX' | 'IT' | 'BE' | 'CH' | 'CZ' | 'RO' | 'AR' | 'CL' | 'PE';
+export type Country = 'CA' | 'US' | 'GB' | 'IE' | 'AU' | 'NZ' | 'SG' | 'AE' | 'DE' | 'FR' | 'ES' | 'PT' | 'AT' | 'NO' | 'PL' | 'IN' | 'PK' | 'PH' | 'NL' | 'SE' | 'DK' | 'FI' | 'MY' | 'BR' | 'CO' | 'MX' | 'IT' | 'BE' | 'CH' | 'CZ' | 'RO' | 'AR' | 'CL' | 'PE' | 'GR';
 export type Region = { name: string; abbr: string; country: Country };
 
 export const COUNTRIES: { code: Country; name: string }[] = [
@@ -128,7 +129,7 @@ const plain = (s: string) =>
   s
     .toLowerCase()
     .replace(/^m[eé]xico city$/, 'mexicocity') // before "city" goes: Mexico City isn't the state of México
-    .replace(/^(county|co\.|województwo|județul|(république et )?canton( of| de| du)?|kanton|cantone|provincia( de| del)?|región( de| del)?)\s+/, '')
+    .replace(/^(county|co\.|region of|perifereia|województwo|județul|(république et )?canton( of| de| du)?|kanton|cantone|provincia( de| del)?|región( de| del)?)\s+/, '')
     .replace(/\s+(region|emirate|city|city and county|county|voivodeship|kraj|province)$/, '')
     .replace(/ø/g, 'o')
     .replace(/ł/g, 'l')
@@ -166,11 +167,13 @@ export const cityName = (said: string, region: string) => {
  * city (Singapore) is that city even when the phone names none.
  *
  * Android often leaves the city out, or puts a postcode there, and has its name in another slot: Brooklyn is the
- * district, São Paulo the subregion, Buenos Aires the region. In København it's the region that's missing.
+ * district, São Paulo the subregion, Buenos Aires the region. In København it's the region that's missing. In Greece
+ * it can be a group of regions (Macedonia and Thrace), with the one you're in under it.
  */
 export function placeNames(p: { isoCountryCode?: string | null; region?: string | null; subregion?: string | null; city?: string | null; district?: string | null }) {
   const from = p.isoCountryCode?.toUpperCase();
-  const found = findRegion(p.region, p.isoCountryCode) ?? (p.city && !p.region ? (REGIONS.find((r) => r.country === from && citiesIn(r.name).includes(cityName(p.city!.trim(), r.name))) ?? null) : null);
+  const greek = from === 'GR';
+  const found = findRegion(p.region, p.isoCountryCode) ?? (greek ? findRegion(p.subregion, 'GR') : null) ?? (p.city && (!p.region || greek) ? (REGIONS.find((r) => r.country === from && citiesIn(r.name).includes(cityName(p.city!.trim(), r.name))) ?? null) : null);
   // the capital and the province around it are both "Buenos Aires"; the city by that name is only ever the capital
   const region = found?.name === 'Buenos Aires' && plain(p.city ?? '') === 'buenosaires' ? findRegion('CABA', 'AR') : found;
   const only = region && regionsIn(region.country).length === 1 ? citiesIn(region.name)[0] : null;
@@ -211,7 +214,7 @@ export const preparePlaces = (): Listed[] => {
  * has what was typed in it, the ones starting with it first, up to `max`. `country` keeps it to one country.
  */
 export function searchPlaces(typed: string, country?: Country | null, max = 8): PlaceHit[] {
-  const q = plain(typed);
+  const q = plain(latin(typed));
   if (q.length < 2) return [];
   const hits: { hit: PlaceHit; s: number }[] = [];
   for (const { hit, names, after } of preparePlaces()) {

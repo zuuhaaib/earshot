@@ -10,7 +10,7 @@
 import * as Location from 'expo-location';
 import { areaFromCoords, gtaArea, namedArea } from './areas';
 import { COUNTRIES, homeKey, placeNames } from './places';
-import { placeNamesAt } from './placeNamesAt';
+import { inLatin, placeNamesAt } from './placeNamesAt';
 import type { Area } from './types';
 
 export type LocateResult = { ok: true; area: Area } | { ok: false; reason: 'denied' | 'off' | 'unavailable' };
@@ -28,8 +28,10 @@ async function coords() {
   return { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
 }
 
-const placeAt = async (at: { latitude: number; longitude: number }) =>
-  (await Promise.race([Location.reverseGeocodeAsync(at), timeout<Location.LocationGeocodedAddress[]>(8_000)]).catch(() => []))[0] ?? null;
+const placeAt = async (at: { latitude: number; longitude: number }) => {
+  const [p] = await Promise.race([Location.reverseGeocodeAsync(at), timeout<Location.LocationGeocodedAddress[]>(8_000)]).catch(() => []);
+  return p ? inLatin(p) : null;
+};
 
 async function read(): Promise<Area> {
   const at = await coords();
